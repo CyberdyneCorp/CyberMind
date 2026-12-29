@@ -9,6 +9,7 @@ use std::path::Path;
 use cybermind_update::{Installed, Source, check, system, to_hex};
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
+use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
 /// Serves the files until the test ends. Returns the address.
@@ -42,7 +43,10 @@ fn serve(files: impl Fn(&str) -> HashMap<String, Vec<u8>>) -> String {
 fn archive(files: &[(&str, &str)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in files {
-        let options = SimpleFileOptions::default().unix_permissions(0o755);
+        // Stored as it is, so that a test can damage it.
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored)
+            .unix_permissions(0o755);
         zip.start_file(*name, options).unwrap();
         zip.write_all(text.as_bytes()).unwrap();
     }
@@ -55,6 +59,8 @@ struct Release {
     /// What the manifest says about the archive.
     hash: String,
     signer: SigningKey,
+    /// What the server says instead of the signed notes.
+    changed_notes: Option<&'static str>,
 }
 
 impl Release {
@@ -65,6 +71,7 @@ impl Release {
             hash: to_hex(&Sha256::digest(&archive)),
             archive,
             signer: SigningKey::from_bytes(&[7; 32]),
+            changed_notes: None,
         }
     }
 
@@ -74,10 +81,13 @@ impl Release {
                 "version": self.version, "notes": "Better",
                 "files": { system(): { "url": format!("{address}/a.zip"), "sha256": self.hash } },
             });
-            let manifest = manifest.to_string().into_bytes();
-            let signature = to_hex(&self.signer.sign(&manifest).to_bytes());
+            let mut manifest = manifest.to_string();
+            let signature = to_hex(&self.signer.sign(manifest.as_bytes()).to_bytes());
+            if let Some(notes) = self.changed_notes {
+                manifest = manifest.replace("Better", notes);
+            }
             HashMap::from([
-                ("/latest.json".into(), manifest),
+                ("/latest.json".into(), manifest.into_bytes()),
                 ("/latest.json.sig".into(), signature.into_bytes()),
                 ("/a.zip".into(), self.archive.clone()),
             ])
@@ -123,15 +133,28 @@ async fn old_versions_and_strangers_are_refused() {
     assert!(error.to_string().contains("not signed"), "{error}");
 
     let mut release = Release::new("2.0.0");
-    release.hash = "0".repeat(64);
-    let update = check(&release.source(), "1.0.0").await.unwrap().unwrap();
-    assert!(update.download().await.is_err());
+    release.changed_notes = Some("Worse!");
+    let error = check(&release.source(), "1.0.0").await.unwrap_err();
+    assert!(error.to_string().contains("not signed"), "{error}");
 
     let source = Source {
         url: "http://example.com/latest.json".into(),
         key: "00".repeat(32),
     };
     assert!(check(&source, "1.0.0").await.is_err());
+}
+
+#[tokio::test]
+async fn a_broken_download_is_refused() {
+    let mut other = Release::new("2.0.0");
+    other.hash = "0".repeat(64);
+    let mut half = Release::new("2.0.0");
+    half.archive.truncate(half.archive.len() / 2);
+    for release in [other, half] {
+        let update = check(&release.source(), "1.0.0").await.unwrap().unwrap();
+        let error = update.download().await.unwrap_err();
+        assert!(error.to_string().contains("damaged"), "{error}");
+    }
 }
 
 #[test]
@@ -165,7 +188,11 @@ fn a_bad_archive_leaves_the_old_version() {
     let installed = Installed::of(&program).unwrap();
     let outside = archive(&[("../escaped", "x")]);
     let two_tops = archive(&[("A/cybermind", "new"), ("B/x", "")]);
-    for bad in [outside, two_tops, b"not a zip".to_vec()] {
+    // Stops after the first file is unpacked, as it does when the disk is full.
+    let mut half = archive(&[("A/cybermind", "new"), ("A/large", "0123456789")]);
+    let content = half.windows(10).position(|part| part == b"0123456789");
+    half[content.unwrap()] = b'x';
+    for bad in [outside, two_tops, half, b"not a zip".to_vec()] {
         assert!(installed.replace(&bad).is_err());
         assert_eq!(fs::read_to_string(&program).unwrap(), "old");
         assert_eq!(names(folder.path()), ["cybermind"]);
