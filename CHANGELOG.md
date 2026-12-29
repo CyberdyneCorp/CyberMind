@@ -1,0 +1,39 @@
+# Changelog
+
+What is new for people who use CyberMind, by version.
+
+## 0.1.0 (not published yet)
+
+The first version, for Mac, Windows, Linux and the browser. It is free, and needs no account and no server.
+
+### Mind maps
+
+- Eleven structures for the same topics, from mind map and org chart to fishbone, timeline and matrix, also mixed in one map.
+- Notes, images, equations, links, attached files, labels, callouts, stickers, relationships, boundaries and summaries.
+- To-dos with dates, people, priority and progress, on a timeline and on a task board.
+- Ten themes, and your own.
+- Search, outline, overview map, zen mode, and presenting a map branch by branch.
+
+### Diagrams
+
+- Flowcharts, swimlanes, concept maps, state, database, class and sequence diagrams, as sheets beside the maps.
+- Diagrams arrange themselves until you move a shape. They can be pasted from Mermaid text and copied as Mermaid text.
+
+### Files
+
+- Opens CyberMind, XMind, Markdown, Mermaid, OPML, FreeMind and plain text.
+- Exports 21 formats, among them PDF, PNG, SVG, Word, PowerPoint, XMind and Markdown.
+- The open map is stored as you work and is back after a restart.
+
+### Assistants
+
+- An assistant that expands, summarises and reorganises maps with your own Claude API key. You keep or discard what it changed.
+- An MCP server, with which other assistants can read and change maps on your computer.
+
+### Good to know
+
+- The desktop packages are for Macs with Apple silicon, for Windows 10 and 11 on x86-64, and for Linux on x86-64 from the
+  age of Ubuntu 22.04 on. The Windows app has been tried less than the others.
+- There is no co-editing and no cloud storage.
+- "Licences…" in the File menu and the command palette shows the licences of all libraries in the app.
+- The [known limits](https://cyberdynecorp.github.io/CyberMind/docs/roadmap.html#known-limits) are in the documentation.

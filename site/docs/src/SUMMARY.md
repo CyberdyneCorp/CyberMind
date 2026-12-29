@@ -6,6 +6,7 @@
 
 - [Your first map](first-map.md)
 - [Web and desktop](web-and-desktop.md)
+- [Installing the desktop app](install.md)
 - [Finding your way](window.md)
 
 # Maps
@@ -54,6 +55,7 @@
 - [File format](file-format.md)
 - [Contributing](contributing.md)
 - [Packages and updates](packaging.md)
+- [Publishing a version](releasing.md)
 - [Roadmap](roadmap.md)
 
 ---

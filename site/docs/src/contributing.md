@@ -25,7 +25,8 @@ Then try it, on the desktop and in a browser. Both use the same code, but fonts,
 | `crates/cybermind-app/src/editor/tests.rs`, `diagram_tests.rs` | The editor, driven by simulated keys and clicks |
 | `crates/cybermind-agent/tests/` | The assistant, against a simulated Claude |
 | `crates/cybermind-mcp/tests/` | The MCP server |
-| `crates/cybermind-update/tests/` | Finding and checking updates |
+| `crates/cybermind-update/tests/` | Finding, checking and installing updates |
+| `packaging/tests.py` | Collecting the licences |
 
 To see how a diagram is drawn without starting the app:
 

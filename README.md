@@ -26,8 +26,9 @@ cd CyberMind
 cargo run --release -p cybermind-app
 ```
 
-It is developed and tested on a Mac and in Chrome. The Windows and Linux builds are set up but not tested yet.
-See [Desktop](#desktop) for installers and [Web](#web) for the version that runs in a browser.
+It is developed and tested on a Mac and in Chrome. The Linux packages were tried on Ubuntu 22.04 and Debian 13 in containers; on Windows
+only the automatic tests run. [CHANGELOG.md](CHANGELOG.md) says what is in version 0.1.0.
+See [Desktop](#desktop) for installers, [what they will be like](site/docs/src/install.md), and [Web](#web) for the version that runs in a browser.
 
 ## Features
 
@@ -279,7 +280,11 @@ python3 packaging/package.py build    # into dist/, for the system it runs on
 | Linux | `.tar.gz` with `install.sh` for the current user, and `.deb` where `dpkg-deb` exists |
 | Windows | installer if [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc`) exists |
 
-`.github/workflows/packages.yml` builds all three and publishes nothing. Without
+Every package, and the web app, contains the licence texts of the libraries, fonts and icons in it; "Licences…" in the app opens
+them. `packaging/licences.py` collects them, and the build stops if one is missing.
+
+`.github/workflows/packages.yml` builds all three and publishes nothing.
+[Publishing a version](site/docs/src/releasing.md) lists all steps, and which of them need the owner. Without
 `CYBERMIND_SIGN_IDENTITY` the Mac app is signed ad hoc, and macOS warns people who download it.
 Notarising is a separate step.
 
@@ -302,7 +307,7 @@ from the `.deb` is updated with a newer `.deb`.
 
 ## Web
 
-Needs [Trunk](https://trunkrs.dev).
+Needs [Trunk](https://trunkrs.dev) and Python 3.11 or newer, which collects the licences.
 
 ```sh
 cd crates/cybermind-app
@@ -394,7 +399,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 4 | Sequence diagrams | Done |
 | 5 | Tasks of a map as a kanban board | Done |
 | 6 | [Project site](https://cyberdynecorp.github.io/CyberMind/) with documentation, a presentation and the web app | Done |
-| 7 | First release with signed installers | Planned |
+| 7 | First release with installers | Prepared, not published |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
 | 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits done, server planned |
 | 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
@@ -441,3 +446,4 @@ CyberMind is free to use, change and share under the [MIT License](LICENSE).
 ## Bundled assets
 
 Fonts: IBM Plex Sans (OFL), and the KaTeX fonts (OFL) through the RaTeX crates (MIT). Icons: Lucide (ISC). Their licences are next to the files.
+The licences of all libraries are in the packages, see [Installers](#installers).

@@ -15,4 +15,6 @@ this site:
 | clipboard.js 2.0.4, © Zeno Rocha | Copy buttons | [MIT](licences/mit.txt) |
 | Font Awesome Free icons, © Fonticons | Buttons | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
+The licences of the app itself are [beside it](../app/licences/index.html), and in every package.
+
 Fonts and logo are listed with the [licences of the site](../shared/licences.html).
