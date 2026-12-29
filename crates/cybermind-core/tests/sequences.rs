@@ -636,14 +636,8 @@ fn every_export_has_the_picture() {
     // The task board needs a task.
     document.sheets[0].edit(step, |content| content.markers.task = Some(false));
     let sheet = &document.sheets[0];
-    let of_tasks = [
-        Format::Timeline,
-        Format::BoardPng,
-        Format::BoardPdf,
-        Format::MermaidKanban,
-    ];
     for format in Format::ALL {
-        if format.fits(sheet) && !of_tasks.contains(&format) {
+        if format.fits(sheet) && format != Format::Timeline {
             let bytes = export(&document, 0, None, format).unwrap();
             assert!(bytes.len() > 40, "{}", format.name());
         }
