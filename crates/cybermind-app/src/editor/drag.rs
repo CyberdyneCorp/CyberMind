@@ -226,7 +226,7 @@ impl Editor {
             }))
         } else {
             let ids = self.current().topmost(self.topics());
-            Drag::Topics(Carried::new(ids, event.position))
+            Drag::Topics(Carried::new(ids, event.position, at, self.layout.clone()))
         };
     }
 

@@ -267,7 +267,55 @@ fn a_topic_waits_for_a_pointer_on_its_way(cx: &mut TestAppContext) {
     assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\t\tA1\n\tB\n");
 }
 
-/// When the map closes a gap, another topic can come under the pointer.
+/// A mind map balances its sides again when a branch is gone, so everything
+/// would move at the moment a topic is picked up.
+#[gpui::test]
+fn a_map_stands_still_until_the_pointer_rests_on_a_topic(cx: &mut TestAppContext) {
+    let branch = |title: &str| {
+        let leaves = [1, 2, 3].map(|n| TopicTree::new(format!("{title}{n}")));
+        TopicTree::new(title).with(leaves)
+    };
+    let tree = TopicTree::new("Root").with(["A", "B", "C", "D"].map(branch));
+    let (editor, cx) = open_sheet(Sheet::from_tree("Test", tree), cx);
+    let before = outline(&editor, cx);
+    let a = find(&editor, "A", cx);
+    let others = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            let is_other = |id| id != a && !editor.current().is_ancestor(a, id);
+            let nodes = editor.layout.nodes.values();
+            let nodes = nodes.filter(|node| is_other(node.id));
+            let mut places: Vec<_> = nodes
+                .map(|node| (node.id, node.rect, node.link, editor.shown[&node.id]))
+                .collect();
+            places.sort_by_key(|place| place.0);
+            places
+        })
+    };
+    let still = others(cx);
+    let (home, passed) = (screen(&editor, "A", cx), screen(&editor, "C2", cx));
+    let empty = editor.read_with(cx, |editor, _| editor.viewport.get().origin);
+    let empty = empty + point(px(4.), px(4.));
+    pick_up(&editor, "A", cx);
+    for at in [
+        home + point(px(12.), px(4.)),
+        empty,
+        empty + point(px(9.), px(2.)),
+    ] {
+        drag_to(at, cx);
+        assert_eq!(others(cx), still);
+    }
+    // Passing a topic is no reason to move either.
+    cx.simulate_mouse_move(passed, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(empty, MouseButton::Left, Modifiers::none());
+    assert_eq!(others(cx), still);
+    // Over its gap, the topic goes back.
+    drag_to(home, cx);
+    cx.simulate_mouse_up(home, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), before);
+    assert_eq!(others(cx), still);
+}
+
+/// When the map goes back, another topic can come under the pointer.
 #[gpui::test]
 fn a_dragged_topic_never_floats_over_another(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);

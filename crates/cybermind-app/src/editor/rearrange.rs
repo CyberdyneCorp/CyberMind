@@ -1,6 +1,9 @@
-//! Dragging topics to another place in the map, which shows itself as it will
-//! be after the drop.
+//! Dragging topics to another place in the map. It stands still until the
+//! pointer rests on a new place, and then shows itself as it will be after the
+//! drop.
 
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use cybermind_core::layout::Link;
@@ -11,8 +14,9 @@ use super::Editor;
 use super::drag::Drag;
 
 /// How long the pointer stays on a target before the map makes room there.
-/// Without it, topics would jump away from a pointer on its way to them.
-pub(super) const REST: Duration = Duration::from_millis(150);
+/// Without it, topics would jump away from a pointer on its way to them, and
+/// the map would move at every topic that is passed.
+pub(super) const REST: Duration = Duration::from_millis(250);
 
 /// Topics that follow the pointer.
 #[derive(Clone, Debug)]
@@ -20,6 +24,10 @@ pub struct Carried {
     pub ids: Vec<TopicId>,
     /// Where the button was pressed.
     pub start: gpui::Point<Pixels>,
+    /// The same in map coordinates.
+    from: Point,
+    /// The map before the drag.
+    pub base: Rc<Layout>,
     /// Pointer in map coordinates, once the drag has really begun.
     pub at: Option<Point>,
     pub target: DropTarget,
@@ -54,15 +62,66 @@ impl DropTarget {
 }
 
 impl Carried {
-    pub fn new(ids: Vec<TopicId>, start: gpui::Point<Pixels>) -> Self {
+    pub fn new(
+        ids: Vec<TopicId>,
+        start: gpui::Point<Pixels>,
+        from: Point,
+        base: Rc<Layout>,
+    ) -> Self {
         Carried {
             ids,
             start,
+            from,
+            base,
             at: None,
             target: DropTarget::Nowhere,
             shown: DropTarget::Nowhere,
             zone: None,
         }
+    }
+
+    /// Whether the topics hang on the pointer, and the map is as before.
+    pub fn is_lifted(&self) -> bool {
+        self.shown.parent().is_none()
+    }
+
+    /// The dragged topics that were visible, where they were.
+    pub fn home(&self) -> impl Iterator<Item = &Node> {
+        self.ids.iter().filter_map(|id| self.base.nodes.get(id))
+    }
+
+    /// Where a topic at `rect` is after it has followed the pointer.
+    fn follow(&self, rect: Rect) -> Rect {
+        let at = self.at.unwrap_or(self.from);
+        Rect::new(
+            rect.x + at.x - self.from.x,
+            rect.y + at.y - self.from.y,
+            rect.w,
+            rect.h,
+        )
+    }
+
+    /// The map before the drag, with only the dragged topics elsewhere.
+    fn lifted(&self, sheet: &Sheet) -> Layout {
+        let mut layout = (*self.base).clone();
+        // Summaries go when nothing is left of what they cover.
+        layout.order.retain(|id| sheet.get(*id).is_some());
+        layout.nodes.retain(|id, _| sheet.get(*id).is_some());
+        let moved = self.ids.iter().flat_map(|id| sheet.subtree(*id));
+        let moved: HashSet<TopicId> = moved.collect();
+        for id in &moved {
+            if let Some(node) = layout.nodes.get_mut(id) {
+                node.rect = self.follow(node.rect);
+            }
+        }
+        // On top of the others.
+        layout.order.sort_by_key(|id| moved.contains(id));
+        for id in &self.ids {
+            if let Some(node) = layout.nodes.get_mut(id) {
+                (node.parent, node.link) = (None, Link::None);
+            }
+        }
+        layout
     }
 
     /// Does to a sheet what dropping the topics on a target does.
@@ -84,8 +143,10 @@ impl Carried {
                 }
             }
             DropTarget::Free => {
-                for (n, id) in self.ids.iter().enumerate() {
-                    sheet.move_floating(*id, (at.x, at.y + n as f32 * 60.));
+                for id in &self.ids {
+                    let home = self.base.nodes.get(id);
+                    let center = home.map_or(at, |node| self.follow(node.rect).center());
+                    sheet.move_floating(*id, (center.x, center.y));
                 }
             }
         }
@@ -104,14 +165,13 @@ impl Editor {
         carried.at = Some(at);
         let before = carried.target;
         self.aim(&mut carried, at);
-        if carried.target == DropTarget::Free && carried.shown != DropTarget::Free {
-            // The map closes the gap that they leave, which can bring another
-            // topic under the pointer.
-            self.preview_drop(&mut carried, DropTarget::Free);
+        if carried.target.parent().is_none() && !carried.is_lifted() {
+            // The map goes back, which can bring another topic under the pointer.
+            self.lift(&mut carried);
             self.aim(&mut carried, at);
         }
-        if carried.shown == DropTarget::Free {
-            self.preview_drop(&mut carried, DropTarget::Free);
+        if carried.is_lifted() {
+            self.lift(&mut carried);
         }
         if carried.target != before {
             self.make_room_soon(cx);
@@ -132,8 +192,10 @@ impl Editor {
             cx.background_executor().timer(REST).await;
             let show = |editor: &mut Editor, cx: &mut Context<Editor>| {
                 if let Drag::Topics(carried) = &editor.drag {
-                    let (mut carried, target) = (carried.clone(), carried.target);
-                    editor.preview_drop(&mut carried, target);
+                    let mut carried = carried.clone();
+                    if carried.target.parent().is_some() {
+                        editor.make_room(&mut carried);
+                    }
                     editor.drag = Drag::Topics(carried);
                     cx.notify();
                 }
@@ -150,18 +212,28 @@ impl Editor {
         }
     }
 
-    fn preview_drop(&mut self, carried: &mut Carried, target: DropTarget) {
-        carried.shown = target;
+    /// Shows the map as it will be after a drop on the target.
+    fn make_room(&mut self, carried: &mut Carried) {
+        carried.shown = carried.target;
         let mut sheet = self.current().clone();
-        carried.drop_on(&mut sheet, target);
+        carried.drop_on(&mut sheet, carried.target);
         let layout = Layout::compute(&sheet, sheet.look(), self.focus);
         self.show_layout(layout, true);
-        if target == DropTarget::Free {
-            // Without gliding, so they stay under the pointer.
-            for id in carried.ids.iter().flat_map(|id| sheet.subtree(*id)) {
-                if let Some(node) = self.layout.nodes.get(&id) {
-                    self.shown.insert(id, node.rect);
-                }
+        self.preview = Some(sheet);
+    }
+
+    /// Shows the topics under the pointer. The gap that they leave closes only
+    /// after the drop: a map that arranged itself anew whenever something is
+    /// picked up would be hard to aim at.
+    fn lift(&mut self, carried: &mut Carried) {
+        carried.shown = DropTarget::Free;
+        let mut sheet = self.current().clone();
+        carried.drop_on(&mut sheet, DropTarget::Free);
+        self.show_layout(carried.lifted(&sheet), true);
+        // Without gliding, so they stay under the pointer.
+        for id in carried.ids.iter().flat_map(|id| sheet.subtree(*id)) {
+            if let Some(node) = self.layout.nodes.get(&id) {
+                self.shown.insert(id, node.rect);
             }
         }
         self.preview = Some(sheet);
@@ -191,7 +263,10 @@ impl Editor {
                 (target, Some(zone))
             }
             // Over the place that was made for them.
-            None if !own.is_empty() => (carried.shown, None),
+            None if !own.is_empty() && !carried.is_lifted() => (carried.shown, None),
+            None if carried.home().any(|node| node.rect.contains(at)) => {
+                (DropTarget::Nowhere, None)
+            }
             None => (DropTarget::Free, None),
         }
     }
