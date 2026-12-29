@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Share a map
-The owner of a map SHALL be able to share it as editor or viewer with their organization, with single members of it, or with registered users outside it. Before the first share the app SHALL say that the map will be stored on the server and that its operator can read it.
+The owner of a map SHALL be able to share it as editor, commenter or viewer with their organization, with single members of it, or with registered users outside it. Before the first share the app SHALL say that the map will be stored at Cyberdyne and that its operator can read it.
 
 #### Scenario: Share with the organization
 - **WHEN** an owner shares a map with their organization as viewer

@@ -252,6 +252,9 @@ impl Editor {
     /// The whole map first, then every topic that has something to show.
     fn slides(&self) -> Vec<Option<TopicId>> {
         let sheet = self.current();
+        if sheet.is_diagram() {
+            return vec![None];
+        }
         let has_children = |id: &TopicId| !sheet.topic(*id).children.is_empty();
         let topics = sheet.all().into_iter().filter(|id| *id != sheet.root);
         std::iter::once(None)

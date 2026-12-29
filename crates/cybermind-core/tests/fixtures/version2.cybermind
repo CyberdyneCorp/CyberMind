@@ -1,0 +1,116 @@
+{
+  "version": 2,
+  "sheets": [
+    {
+      "title": "Map",
+      "root": 1,
+      "floating": [
+        7
+      ],
+      "topics": [
+        {
+          "id": 1,
+          "children": [
+            2,
+            5
+          ],
+          "title": "Root",
+          "markers": {},
+          "style": {}
+        },
+        {
+          "id": 2,
+          "parent": 1,
+          "children": [
+            3,
+            4
+          ],
+          "title": "A $x^2$",
+          "note": "A **note**",
+          "labels": [
+            "one"
+          ],
+          "markers": {
+            "priority": 2
+          },
+          "style": {
+            "shape": "diamond"
+          },
+          "boundaries": [
+            {
+              "first": 3,
+              "last": 4,
+              "title": ""
+            }
+          ],
+          "summaries": [
+            {
+              "first": 3,
+              "last": 4,
+              "topic": 6
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "parent": 2,
+          "title": "B",
+          "link": {
+            "topic": 5
+          },
+          "start": "2026-01-05",
+          "due": "2026-01-09",
+          "markers": {},
+          "style": {}
+        },
+        {
+          "id": 4,
+          "parent": 2,
+          "title": "C",
+          "markers": {},
+          "style": {}
+        },
+        {
+          "id": 5,
+          "parent": 1,
+          "title": "D",
+          "link": "https://example.com",
+          "callouts": [
+            {
+              "title": "Hi"
+            }
+          ],
+          "markers": {},
+          "style": {}
+        },
+        {
+          "id": 6,
+          "parent": 2,
+          "title": "Sum",
+          "markers": {},
+          "style": {}
+        },
+        {
+          "id": 7,
+          "title": "Floating",
+          "markers": {},
+          "style": {},
+          "position": [
+            300.0,
+            200.0
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "from": 3,
+          "to": 5,
+          "title": "leads to"
+        }
+      ],
+      "structure": "tree",
+      "theme": "",
+      "next_id": 8
+    }
+  ]
+}

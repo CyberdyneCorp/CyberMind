@@ -3,6 +3,10 @@
 mod assistant;
 mod camera;
 mod canvas;
+mod clipboard;
+mod diagram;
+#[cfg(test)]
+mod diagram_tests;
 mod dialogs;
 mod drag;
 mod files;
@@ -25,14 +29,16 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use cybermind_agent::Model;
+use cybermind_core::diagram::Kind;
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
-    Content, Document, History, Layout, Rect, Scene, Sheet, Theme, TopicId, TopicStyle, TopicTree,
+    Content, Document, History, Layout, Rect, Scene, Shape, Sheet, Theme, TopicId, TopicStyle,
+    TopicTree,
 };
 use gpui::prelude::*;
 use gpui::{
-    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, Pixels, Subscription, Task,
+    Bounds, Context, Entity, FocusHandle, Focusable, Pixels, Subscription, Task,
     UniformListScrollHandle, Window,
 };
 use web_time::Instant;
@@ -42,6 +48,7 @@ use crate::text_input::{InputEvent, Mode, TextInput};
 use crate::ui::Palette;
 use assistant::Assistant;
 use camera::Camera;
+use clipboard::Copied;
 use dialogs::Dialog;
 use drag::Drag;
 pub use files::Session;
@@ -66,6 +73,15 @@ enum Selection {
     Boundary(TopicId, usize),
     /// Topic and index in its list of callouts.
     Callout(TopicId, usize),
+}
+
+/// Which list of commands is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Menu {
+    /// For what is selected.
+    Selection,
+    /// Kinds of new sheets.
+    Sheets,
 }
 
 /// What a click on a second topic adds.
@@ -122,7 +138,7 @@ pub struct Editor {
     connecting: Option<(Connect, TopicId)>,
     drag: Drag,
     hovered: Option<TopicId>,
-    clipboard: Option<(String, Vec<TopicTree>)>,
+    clipboard: Option<Copied>,
     style_clipboard: Option<TopicStyle>,
 
     layout: Rc<Layout>,
@@ -154,7 +170,7 @@ pub struct Editor {
     /// Current slide while presenting.
     slide: Option<usize>,
     dialog: Option<Dialog>,
-    menu: Option<gpui::Point<Pixels>>,
+    menu: Option<(gpui::Point<Pixels>, Menu)>,
     message: Option<String>,
     assistant: Assistant,
     pending: Option<Pending>,
@@ -227,14 +243,19 @@ impl Editor {
         ];
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
-        let root = document.sheets[0].root;
+        let first = &document.sheets[0];
+        let selection = if first.is_diagram() {
+            Selection::None
+        } else {
+            Selection::Topics(vec![first.root])
+        };
         let mut editor = Editor {
             history: History::new(document),
             sheet: 0,
             file_name: session.file_name,
             path: session.path,
             unsaved: session.unsaved,
-            selection: Selection::Topics(vec![root]),
+            selection,
             focus: None,
             title_edit: None,
             connecting: None,
@@ -406,11 +427,20 @@ impl Editor {
 
     fn relayout(&mut self, animate: bool) {
         let layout = Layout::compute(self.current(), self.theme(), self.focus);
+        self.show_layout(layout, animate);
+    }
+
+    fn show_layout(&mut self, layout: Layout, animate: bool) {
         if animate {
-            // New topics grow out of their parent.
+            // New topics grow out of their parent, shapes out of the one before.
             for node in layout.iter() {
                 if !self.shown.contains_key(&node.id) {
-                    let origin = node.parent.and_then(|parent| self.shown.get(&parent));
+                    let before = if self.in_diagram() {
+                        self.previous_shape(node.id)
+                    } else {
+                        node.parent
+                    };
+                    let origin = before.and_then(|before| self.shown.get(&before));
                     let start = match origin {
                         Some(parent) => Rect::centered(parent.center(), node.rect.w, node.rect.h),
                         None => node.rect,
@@ -456,11 +486,19 @@ impl Editor {
     /// Moves the selection to the closest topic in a direction.
     fn navigate(&mut self, dx: f32, dy: f32, extend: bool, cx: &mut Context<Self>) {
         let Some(from) = self.primary().and_then(|id| self.layout.nodes.get(&id)) else {
-            let root = self.focus.unwrap_or(self.current().root);
-            return self.select_topic(root, cx);
+            if let Some(home) = self.home() {
+                self.select_topic(home, cx);
+            }
+            return;
         };
+        let sheet = self.current();
         let center = from.rect.center();
         let related = |id: TopicId| {
+            if sheet.is_diagram() {
+                let mut lines = sheet.relationships.iter();
+                let ends = [(id, from.id), (from.id, id)];
+                return lines.any(|line| ends.contains(&(line.from, line.to)));
+            }
             let other = &self.layout.nodes[&id];
             other.parent == Some(from.id) || from.parent == Some(id) || other.parent == from.parent
         };
@@ -468,6 +506,7 @@ impl Editor {
             .layout
             .iter()
             .filter(|node| node.id != from.id)
+            .filter(|node| !(sheet.is_diagram() && sheet.is_group(node.id)))
             .filter_map(|node| {
                 // Compare edges, so wide topics do not look far away.
                 let to = node.rect.center();
@@ -624,7 +663,11 @@ impl Editor {
             topic.is_some_and(|t| t.content.title.is_empty())
         };
         if edit.merge_key.starts_with(NEW_TOPIC) && untouched(self.current()) {
-            let parent = self.current().topic(edit.id).parent;
+            let parent = if self.in_diagram() {
+                self.previous_shape(edit.id)
+            } else {
+                self.current().topic(edit.id).parent
+            };
             self.history.undo();
             self.document_changed(cx);
             if let Some(parent) = parent.filter(|id| self.current().get(*id).is_some()) {
@@ -662,6 +705,12 @@ impl Editor {
         if self.run_in_timeline(command, cx) {
             return;
         }
+        let in_diagram = self.in_diagram();
+        if !command.fits(in_diagram) {
+            let what = if in_diagram { "mind maps" } else { "diagrams" };
+            let name = command.name(in_diagram);
+            return self.show_message(format!("“{name}” is for {what}"), cx);
+        }
         match command {
             Command::New => self.open_dialog(Dialog::Templates, window, cx),
             Command::Open => self.open_file(window, cx),
@@ -680,6 +729,7 @@ impl Editor {
                 self.run_clipboard(command, cx)
             }
             Command::Delete => self.delete_selection(cx),
+            Command::DeleteSingle if in_diagram => self.ungroup(cx),
             Command::DeleteSingle => self.delete_single(cx),
             Command::SelectAll => {
                 let all = self.layout.order.clone();
@@ -698,6 +748,9 @@ impl Editor {
                 self.edit_selected(cx, |content| content.style = TopicStyle::default())
             }
 
+            Command::AddChild | Command::AddSibling | Command::AddFloating if in_diagram => {
+                self.add_shape(command, window, cx)
+            }
             Command::AddChild
             | Command::AddSibling
             | Command::AddSiblingBefore
@@ -713,11 +766,19 @@ impl Editor {
             Command::AddImage => self.add_image(cx),
             Command::AddEquation => self.add_equation(window, cx),
             Command::AddCallout => self.add_callout(window, cx),
-            Command::LinkTopic => self.connect(Connect::Link, cx),
+            Command::LinkTopic => self.connect(Connect::Link, window, cx),
+            Command::LinkSheet => self.link_sheet(window, cx),
             Command::AttachFile => self.attach_file(cx),
             Command::OpenLink => self.open_link(cx),
             Command::ToggleTask => self.toggle_task(cx),
-            Command::Relationship => self.connect(Connect::Line, cx),
+            Command::Relationship => self.connect(Connect::Line, window, cx),
+            Command::Boundary if in_diagram => self.group_shapes(window, cx),
+            Command::AddLane => self.add_lane(window, cx),
+            Command::TidyUp => self.tidy_up(cx),
+            Command::Align(how) => self.align(how, cx),
+            Command::CopyMermaid => self.copy_mermaid(cx),
+            Command::TurnIntoFlowchart => self.turn_into(Kind::Flowchart, cx),
+            Command::TurnIntoConceptMap => self.turn_into(Kind::ConceptMap, cx),
             Command::Boundary => self.add_boundary(cx),
             Command::MoveUp => self.move_among_siblings(-1, cx),
             Command::MoveDown => self.move_among_siblings(1, cx),
@@ -737,9 +798,10 @@ impl Editor {
             Command::ExtendUp => self.navigate(0., -1., true, cx),
             Command::ExtendDown => self.navigate(0., 1., true, cx),
             Command::GoToRoot => {
-                let root = self.focus.unwrap_or(self.current().root);
-                self.select_topic(root, cx);
-                self.center_on(root, cx);
+                if let Some(home) = self.home() {
+                    self.select_topic(home, cx);
+                    self.center_on(home, cx);
+                }
             }
 
             Command::ZoomIn => self.zoom_by(1.25, cx),
@@ -764,6 +826,8 @@ impl Editor {
             Command::Present => self.present(cx),
 
             Command::AddSheet
+            | Command::AddFlowchart
+            | Command::AddConceptMap
             | Command::DuplicateSheet
             | Command::DeleteSheet
             | Command::NextSheet
@@ -806,6 +870,7 @@ impl Editor {
         } else if self.connecting.is_some() || self.drag.is_active() {
             self.connecting = None;
             self.drag = Drag::None;
+            self.relayout(true);
         } else if self.zen {
             self.zen = false;
         } else if self.focus.is_some() {
@@ -900,7 +965,8 @@ impl Editor {
             let previous = index.checked_sub(1).and_then(|i| siblings.get(i));
             siblings.get(index + 1).or(previous).copied()
         });
-        neighbour.or(Some(parent))
+        let parent = (!sheet.is_diagram()).then_some(parent);
+        neighbour.or(parent)
     }
 
     fn delete_single(&mut self, cx: &mut Context<Self>) {
@@ -974,85 +1040,6 @@ impl Editor {
         self.fit(cx);
     }
 
-    // ---- clipboard -----------------------------------------------------
-
-    fn run_clipboard(&mut self, command: Command, cx: &mut Context<Self>) {
-        let ids = self.current().topmost(self.topics());
-        match command {
-            Command::Cut => {
-                self.copy(&ids, cx);
-                self.delete_selection(cx);
-            }
-            Command::Copy => self.copy(&ids, cx),
-            Command::Paste => self.paste(cx),
-            Command::Duplicate => {
-                let copies = self.edit(cx, |sheet| {
-                    let copy = |id: &TopicId| duplicate(sheet, *id);
-                    ids.iter().filter_map(copy).collect::<Vec<_>>()
-                });
-                if !copies.is_empty() {
-                    self.select(Selection::Topics(copies), cx);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Other programs get an indented outline, CyberMind keeps the full topics.
-    fn copy(&mut self, ids: &[TopicId], cx: &mut Context<Self>) {
-        if ids.is_empty() {
-            return;
-        }
-        let sheet = self.current();
-        let outline = |id: &TopicId| cybermind_core::export::plain_text(sheet, *id);
-        // `plain_text` adds floating topics to the root's outline.
-        let text: String = ids.iter().map(outline).collect();
-        let mut trees: Vec<TopicTree> = ids.iter().map(|id| sheet.tree(*id)).collect();
-        trees.iter_mut().for_each(TopicTree::drop_outside_links);
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        self.clipboard = Some((text, trees));
-    }
-
-    fn paste(&mut self, cx: &mut Context<Self>) {
-        let read = cx.read_from_clipboard_async();
-        cx.spawn(async move |this, cx| {
-            let item = read.await;
-            this.update(cx, |this, cx| {
-                let item = item.ok().flatten();
-                if !this.paste_image(item.as_ref(), cx) {
-                    this.paste_text(item.and_then(|item| item.text()), cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// `None` means the system clipboard was not readable.
-    fn paste_text(&mut self, text: Option<String>, cx: &mut Context<Self>) {
-        let same = |a: &str, b: &str| a.replace("\r\n", "\n").trim() == b.trim();
-        let trees = match (&self.clipboard, text) {
-            (Some((_, trees)), None) => trees.clone(),
-            (Some((copied, trees)), Some(text)) if same(&text, copied) => trees.clone(),
-            (_, Some(text)) if !text.trim().is_empty() => {
-                let tree = cybermind_core::import::tree_from_text(&text, "");
-                // Several top-level lines come wrapped in an untitled topic.
-                if tree.content.title.is_empty() {
-                    tree.children
-                } else {
-                    vec![tree]
-                }
-            }
-            _ => return,
-        };
-        let parent = self.primary().unwrap_or(self.current().root);
-        let added = self.edit(cx, |sheet| {
-            let add = |tree| sheet.append(parent, tree);
-            trees.into_iter().map(add).collect::<Vec<_>>()
-        });
-        self.select(Selection::Topics(added), cx);
-    }
-
     // ---- sheets --------------------------------------------------------
 
     fn run_sheet_command(&mut self, command: Command, cx: &mut Context<Self>) {
@@ -1071,24 +1058,56 @@ impl Editor {
                 self.show_sheet(index.min(count - 2), cx);
                 self.document_changed(cx);
             }
-            Command::AddSheet | Command::DuplicateSheet => {
-                self.stop_answer(cx);
+            Command::DuplicateSheet => {
                 let mut sheet = self.current().clone();
-                if command == Command::AddSheet {
-                    let theme = std::mem::take(&mut sheet.theme);
-                    let own_theme = sheet.own_theme.take();
-                    let title = format!("Map {}", count + 1);
-                    sheet = Sheet::from_tree(title, TopicTree::new("Central Topic"));
-                    sheet.theme = theme;
-                    sheet.own_theme = own_theme;
-                } else {
-                    sheet.title.push_str(" copy");
+                sheet.title.push_str(" copy");
+                // Links lead to the original.
+                sheet.id = 0;
+                self.add_sheet(sheet, cx);
+            }
+            Command::AddSheet | Command::AddFlowchart | Command::AddConceptMap => {
+                let number = count + 1;
+                let mut sheet = match command {
+                    Command::AddFlowchart => {
+                        let mut first = TopicTree::new("Start");
+                        first.content.style.shape = Some(Shape::Pill);
+                        first_shape(Kind::Flowchart, number, first)
+                    }
+                    Command::AddConceptMap => {
+                        first_shape(Kind::ConceptMap, number, TopicTree::new("Idea"))
+                    }
+                    _ => Sheet::from_tree(format!("Map {number}"), TopicTree::new("Central Topic")),
+                };
+                let old = self.current();
+                sheet.theme.clone_from(&old.theme);
+                sheet.own_theme.clone_from(&old.own_theme);
+                self.add_sheet(sheet, cx);
+                if let Some(home) = self.home() {
+                    self.select(Selection::Topics(vec![home]), cx);
                 }
-                self.history.change(|d| d.sheets.insert(index + 1, sheet));
-                self.show_sheet(index + 1, cx);
-                self.document_changed(cx);
             }
             _ => {}
+        }
+    }
+
+    /// Adds a sheet after the open one and shows it.
+    fn add_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
+        // Sheets the assistant knows by number shift.
+        self.stop_answer(cx);
+        let index = self.sheet + 1;
+        self.history.change(|d| d.sheets.insert(index, sheet));
+        self.show_sheet(index, cx);
+        self.document_changed(cx);
+    }
+
+    /// Picks a sheet that the selected topics lead to.
+    fn link_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.topics().is_empty() {
+            self.show_message("Select what should lead to a sheet", cx);
+        } else if self.history.document().sheets.len() == 1 {
+            self.show_message("There is no other sheet yet", cx);
+        } else {
+            self.open_dialog(Dialog::sheets(), window, cx);
         }
     }
 
@@ -1101,7 +1120,13 @@ impl Editor {
         self.timeline = None;
         self.shown.clear();
         self.relayout(false);
-        self.select(Selection::Topics(vec![self.current().root]), cx);
+        let sheet = self.current();
+        let selection = if sheet.is_diagram() {
+            Selection::None
+        } else {
+            Selection::Topics(vec![sheet.root])
+        };
+        self.select(selection, cx);
         self.camera_goal = None;
         self.fit_pending = true;
         self.fitted = true;
@@ -1125,16 +1150,9 @@ impl Editor {
     }
 }
 
-/// Copies a topic next to the original.
-fn duplicate(sheet: &mut Sheet, id: TopicId) -> Option<TopicId> {
-    if id == sheet.root {
-        return None;
-    }
-    let tree = sheet.tree(id);
-    let topic = sheet.topic(id);
-    match (topic.parent, sheet.index_in_parent(id), topic.position) {
-        (Some(parent), Some(index), _) => Some(sheet.insert(parent, index + 1, tree)),
-        (None, _, Some((x, y))) => Some(sheet.insert_floating((x + 40., y + 60.), tree)),
-        _ => None,
-    }
+/// A diagram with one shape to go on from.
+fn first_shape(kind: Kind, number: usize, shape: TopicTree) -> Sheet {
+    let mut sheet = Sheet::new_diagram(format!("{} {number}", kind.name()), kind);
+    sheet.append(sheet.root, shape);
+    sheet
 }

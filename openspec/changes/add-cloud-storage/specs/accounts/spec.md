@@ -1,10 +1,15 @@
 ## ADDED Requirements
 
-### Requirement: Sign-in is optional
-The app SHALL offer sign-in only for features that need an account. Signing in or out SHALL NOT change or remove local maps.
+### Requirement: Connect to Cyberdyne
+The app SHALL offer one optional action, "Connect to Cyberdyne", which signs the user in. Cloud files, sharing, co-editing and comments SHALL be reached only through it. The app SHALL NOT ask for it, except when the user picks one of these features. Connecting or disconnecting SHALL NOT change or remove local maps.
 
-#### Scenario: Sign out
-- **WHEN** a signed-in user signs out
+#### Scenario: Never connected
+- **WHEN** a user never connects
+- **THEN** every feature that works on local files SHALL be available
+- **AND** the app SHALL NOT remind them to connect
+
+#### Scenario: Disconnect
+- **WHEN** a connected user disconnects
 - **THEN** local files and the open map SHALL stay
 - **AND** the app SHALL hold no usable token afterwards
 
@@ -35,9 +40,10 @@ The app SHALL renew its access without asking while that is allowed. When it no 
 - **THEN** the app SHALL ask to sign in again
 - **AND** the change SHALL be saved after signing in
 
-### Requirement: Self-hosted cloud
-A user SHALL be able to enter the address of their own cloud. Addresses other than HTTPS SHALL be refused, except on the same computer.
+### Requirement: No server settings
+The app SHALL NOT show or ask for addresses or other settings of servers. An organization with its own installation SHALL be able to set them when it builds or installs the app. Addresses other than HTTPS SHALL be refused, except on the same computer.
 
 #### Scenario: Build without a cloud
-- **WHEN** a build names no cloud and the user has entered none
-- **THEN** no request to an identity or storage service SHALL be made
+- **WHEN** a build names no cloud
+- **THEN** "Connect to Cyberdyne" SHALL NOT be shown
+- **AND** no request to an identity or storage service SHALL be made

@@ -11,13 +11,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
 use crate::date::Date;
+use crate::diagram::{Connector, Diagram};
 use crate::original::Original;
 use crate::picture::Picture;
 use crate::target::Target;
 use crate::theme::Theme;
 
 /// 2: links to topics and files, callouts, dates, tables and own themes.
-pub const FORMAT_VERSION: u32 = 2;
+/// 3: diagrams and links to sheets.
+pub const FORMAT_VERSION: u32 = 3;
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
@@ -88,9 +90,26 @@ pub enum Shape {
     Hexagon,
     Underline,
     Plain,
+    // Mostly for diagrams.
+    Parallelogram,
+    ParallelogramBack,
+    Trapezoid,
+    TrapezoidBack,
+    Cylinder,
+    Document,
+    Subprocess,
+    Circle,
+    DoubleCircle,
+    Flag,
+    Note,
+    /// A group with a border.
+    Frame,
+    /// A group that shares its length with the lanes next to it.
+    Lane,
 }
 
 impl Shape {
+    /// For the topics of a map.
     pub const ALL: [Shape; 8] = [
         Shape::Rounded,
         Shape::Rectangle,
@@ -112,6 +131,19 @@ impl Shape {
             Shape::Hexagon => "Hexagon",
             Shape::Underline => "Underline",
             Shape::Plain => "No shape",
+            Shape::Parallelogram => "Parallelogram",
+            Shape::ParallelogramBack => "Parallelogram (Back)",
+            Shape::Trapezoid => "Trapezoid",
+            Shape::TrapezoidBack => "Trapezoid (Back)",
+            Shape::Cylinder => "Cylinder",
+            Shape::Document => "Document",
+            Shape::Subprocess => "Subprocess",
+            Shape::Circle => "Circle",
+            Shape::DoubleCircle => "Double Circle",
+            Shape::Flag => "Flag",
+            Shape::Note => "Note",
+            Shape::Frame => "Group",
+            Shape::Lane => "Lane",
         }
     }
 }
@@ -137,6 +169,9 @@ pub struct TopicStyle {
     pub italic: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub strike: bool,
+    /// Least size of a shape in a diagram.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -337,7 +372,7 @@ pub struct Topic {
     pub children: Vec<TopicId>,
     #[serde(flatten)]
     pub content: Content,
-    /// Centre of a floating topic, in map coordinates.
+    /// Centre of a floating topic, or of a shape that was placed by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<(f32, f32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -352,6 +387,9 @@ pub struct Relationship {
     pub to: TopicId,
     #[serde(default)]
     pub title: String,
+    /// How it looks in a diagram; all relationships of a map look the same.
+    #[serde(default, skip_serializing_if = "Connector::is_plain")]
+    pub style: Connector,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Arc<Original>>,
 }
@@ -371,6 +409,8 @@ pub struct TopicTree {
     /// The topic this is a copy of, so that links between copies can follow.
     pub copy_of: Option<TopicId>,
     pub content: Content,
+    /// Only used by diagrams.
+    pub position: Option<(f32, f32)>,
     pub children: Vec<TopicTree>,
     /// Titled frames.
     pub boundaries: Vec<Span<String>>,
@@ -421,6 +461,12 @@ impl TopicTree {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
     pub title: String,
+    /// Given to sheets that something links to.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub id: u64,
+    /// Turns the topics into shapes; without it the sheet is a mind map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram: Option<Diagram>,
     pub root: TopicId,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub floating: Vec<TopicId>,
@@ -469,7 +515,7 @@ impl Document {
     }
 
     pub fn from_json(json: &str) -> Result<Self> {
-        let document: Document = serde_json::from_str(json)?;
+        let mut document: Document = serde_json::from_str(json)?;
         ensure!(
             document.version <= FORMAT_VERSION,
             "this file was made by a newer version (format {})",
@@ -479,8 +525,13 @@ impl Document {
         for sheet in &document.sheets {
             sheet.validate()?;
         }
+        document.version = FORMAT_VERSION;
         Ok(document)
     }
+}
+
+fn is_zero(id: &u64) -> bool {
+    *id == 0
 }
 
 /// Topics are stored as a list; the map key would only repeat each topic's id.
@@ -513,6 +564,8 @@ impl Sheet {
     pub fn from_tree(title: impl Into<String>, tree: TopicTree) -> Self {
         let mut sheet = Sheet {
             title: title.into(),
+            id: 0,
+            diagram: None,
             root: TopicId(0),
             floating: Vec::new(),
             topics: BTreeMap::new(),
@@ -642,6 +695,7 @@ impl Sheet {
         TopicTree {
             copy_of: Some(id),
             content: topic.content.clone(),
+            position: topic.position,
             children: topic.children.iter().map(|c| self.tree(*c)).collect(),
             boundaries: topic
                 .boundaries
@@ -686,6 +740,39 @@ impl Sheet {
         let first = self.next_id;
         let mut copies = HashMap::new();
         let id = self.add_topics(parent, tree, &mut copies);
+        self.redirect_links(first, &copies);
+        id
+    }
+
+    /// Adds copies at the end of `parent`, and those of `lines` that join them.
+    pub fn paste(
+        &mut self,
+        parent: TopicId,
+        trees: Vec<TopicTree>,
+        lines: &[Relationship],
+    ) -> Vec<TopicId> {
+        let first = self.next_id;
+        let mut copies = HashMap::new();
+        let mut added = Vec::new();
+        for tree in trees {
+            let id = self.add_topics(Some(parent), tree, &mut copies);
+            self.attach(id, parent, usize::MAX);
+            added.push(id);
+        }
+        self.redirect_links(first, &copies);
+        let copy = |line: &Relationship| {
+            Some(Relationship {
+                from: *copies.get(&line.from)?,
+                to: *copies.get(&line.to)?,
+                ..line.clone()
+            })
+        };
+        self.relationships.extend(lines.iter().filter_map(copy));
+        added
+    }
+
+    /// For the topics from number `first` on.
+    fn redirect_links(&mut self, first: u64, copies: &HashMap<TopicId, TopicId>) {
         for new in (first..self.next_id).map(TopicId) {
             let Some(old) = self.content(new).linked_topic() else {
                 continue;
@@ -695,7 +782,6 @@ impl Sheet {
             let link = self.get(topic).map(|_| Target::Topic { topic });
             self.edit(new, |content| content.link = link);
         }
-        id
     }
 
     fn add_topics(
@@ -742,7 +828,7 @@ impl Sheet {
             parent,
             children,
             content: tree.content,
-            position: None,
+            position: tree.position.filter(|_| self.diagram.is_some()),
             boundaries,
             summaries,
         };
@@ -768,9 +854,10 @@ impl Sheet {
     }
 
     fn attach(&mut self, id: TopicId, parent: TopicId, index: usize) {
+        let in_diagram = self.diagram.is_some();
         if let Some(topic) = self.topic_mut(id) {
             topic.parent = Some(parent);
-            topic.position = None;
+            topic.position = topic.position.filter(|_| in_diagram);
         }
         if let Some(topic) = self.topic_mut(parent) {
             let index = index.min(topic.children.len());
@@ -977,6 +1064,7 @@ impl Sheet {
             from,
             to,
             title: String::new(),
+            style: Connector::default(),
             original: None,
         });
         true
@@ -1054,14 +1142,19 @@ impl Sheet {
                 "topic {} links to a missing topic",
                 id.0
             );
+            let sound = |(x, y): (f32, f32)| x.is_finite() && y.is_finite();
+            ensure!(
+                topic.position.is_none_or(sound) && topic.content.style.size.is_none_or(sound),
+                "topic {} has an invalid position or size",
+                id.0
+            );
             stack.extend(topic.children.iter().map(|c| (*c, Some(id))));
             stack.extend(topic.summaries.iter().map(|s| (s.topic, Some(id))));
         }
         ensure!(seen.len() == self.topics.len(), "some topics are orphaned");
         for id in &self.floating {
-            let position = self.topic(*id).position;
             ensure!(
-                position.is_some_and(|(x, y)| x.is_finite() && y.is_finite()),
+                self.topic(*id).position.is_some(),
                 "floating topic {} has no position",
                 id.0
             );
@@ -1070,6 +1163,10 @@ impl Sheet {
         ensure!(
             self.relationships.iter().all(linked),
             "a relationship points to a missing topic"
+        );
+        ensure!(
+            self.diagram.is_none() || self.is_sound_diagram(),
+            "the diagram has parts that only maps can have"
         );
         Ok(())
     }

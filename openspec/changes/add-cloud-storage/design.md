@@ -26,8 +26,10 @@ Desktop: refresh token in the system keychain, access token in memory. Web: both
 The app remembers the version that it opened. Before saving it asks for the current one. If it differs, nothing is overwritten and the user chooses.
 A small gap stays between the question and the upload, because Rustdrive's upload of a new version does not take `If-Match` today. Nothing is lost in that case, since Rustdrive keeps both versions, but the user would not be told. **We ask Rustdrive to accept `If-Match` on uploads that name a `fileId`**, and use it once it is there.
 
-### D5. Which cloud
-A build can name a default cloud (identity service, client id, Rustdrive address). The user can enter another one for self-hosted installations. A build without a default shows no cloud features until one is entered.
+### D5. One button, no server settings
+"Connect to Cyberdyne" is the only entry. Addresses and the client id are fixed when the app is built. Someone who never uses it sees no other cloud feature and no setting about servers.
+Organizations that run their own installation build the app with their addresses, or set them in the environment (desktop) or in the page's configuration (web). The app has no form for it. A build without addresses does not show the button.
+*Rejected:* a field for the server address in the app. It confuses everyone for the sake of a few, and an attacker could talk people into entering a false one.
 
 ## Risks / Trade-offs
 

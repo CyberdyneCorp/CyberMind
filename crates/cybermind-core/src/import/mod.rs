@@ -8,6 +8,7 @@ mod xml;
 
 use anyhow::{Context, Result, bail, ensure};
 
+use crate::mermaid::{Flowchart, is_flowchart};
 use crate::model::{Document, Sheet, TopicTree};
 use crate::xmind::Report;
 
@@ -47,21 +48,83 @@ pub fn open_with_report(name: &str, bytes: &[u8]) -> Result<(Document, Report)> 
     if extension == "xmind" || bytes.starts_with(b"PK") {
         return crate::xmind::read(bytes);
     }
-    Ok((open_text(stem, &extension, bytes)?, Report::default()))
-}
-
-fn open_text(stem: &str, extension: &str, bytes: &[u8]) -> Result<Document> {
     let text = std::str::from_utf8(bytes).context("the file is not UTF-8 text")?;
     let text = text.trim_start_matches('\u{feff}');
+    match extension.as_str() {
+        "md" | "markdown" if !starts_like_mermaid(text) => return open_markdown(stem, text),
+        "cybermind" | "json" | "opml" | "mm" | "xml" => {}
+        _ if is_flowchart(text) => {
+            let (sheet, skipped) = diagram(text, stem)?;
+            return Ok((Document::from_sheet(sheet), Report::skipped(skipped)));
+        }
+        _ => {}
+    }
+    Ok((open_text(stem, &extension, text)?, Report::default()))
+}
+
+/// A sheet from a Mermaid flowchart, and the lines that were left out.
+pub fn diagram(text: &str, title: &str) -> Result<(Sheet, Vec<String>)> {
+    let mut chart = Flowchart::read(text)?;
+    let skipped = std::mem::take(&mut chart.skipped);
+    Ok((chart.into_sheet(title), skipped))
+}
+
+/// A map from the headings and lists, and a diagram from every flowchart.
+fn open_markdown(stem: &str, text: &str) -> Result<(Document, Report)> {
+    let mut rest = String::new();
+    let mut sheets = Vec::new();
+    let mut skipped = Vec::new();
+    // Text and the insides of code fences alternate.
+    let mut block: Option<String> = None;
+    let mut heading = stem.to_owned();
+    for line in text.split_inclusive('\n') {
+        let fence = line.trim_start().starts_with("```");
+        match &mut block {
+            Some(code) => {
+                code.push_str(line);
+                if !fence {
+                    continue;
+                }
+                let code = block.take().unwrap_or_default();
+                match diagram(&code, &heading) {
+                    Ok((sheet, lines)) => {
+                        sheets.push(sheet);
+                        skipped.extend(lines);
+                    }
+                    // Not a flowchart, or one with a mistake.
+                    Err(_) => rest.push_str(&code),
+                }
+            }
+            None if fence => block = Some(line.to_owned()),
+            None => {
+                if let Some(title) = line.strip_prefix('#') {
+                    heading = title.trim_start_matches('#').trim().to_owned();
+                }
+                rest.push_str(line);
+            }
+        }
+    }
+    rest.push_str(&block.unwrap_or_default());
+    let mut lines = rest.lines().filter(|line| !line.trim().is_empty());
+    let only_title = lines.next().is_none_or(|line| line.starts_with('#'));
+    if sheets.is_empty() || !only_title || lines.next().is_some() {
+        let map = Sheet::from_tree(stem, checked(markdown(&rest, stem))?);
+        sheets.insert(0, map);
+    }
+    let mut document = Document::from_sheet(sheets.remove(0));
+    document.sheets.extend(sheets);
+    Ok((document, Report::skipped(skipped)))
+}
+
+fn open_text(stem: &str, extension: &str, text: &str) -> Result<Document> {
     let tree = match extension {
         "cybermind" | "json" => return Document::from_json(text),
-        "md" | "markdown" if !starts_like_mermaid(text) => markdown(text, stem),
-        "mmd" | "mermaid" => mermaid(text)?,
+        "mmd" | "mermaid" | "md" | "markdown" => mermaid(text)?,
         "opml" => opml(text)?,
         "mm" => freemind(text)?,
         "xml" if text.contains("<opml") => opml(text)?,
         "xml" if text.contains("<map") => freemind(text)?,
-        "txt" | "md" | "markdown" | "" => tree_from_text(text, stem),
+        "txt" | "" => tree_from_text(text, stem),
         other => bail!("files of type .{other} cannot be opened"),
     };
     let sheet = Sheet::from_tree(stem, checked(tree)?);

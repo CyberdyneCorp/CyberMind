@@ -10,17 +10,17 @@
 
 ## Decisions
 
-### D1. A sheet has a body, and a mind map is one kind of body
-`Sheet { title, theme, original, body }` with `Body::Map(Map)` and `Body::Diagram(Diagram)`. A sheet without a kind in the file is a map, so version 2 files load as they are.
-*Rejected:* extra parents on topics. Every tree operation, layout and export would have to deal with cycles.
+### D1. A diagram uses the same store of topics as a map
+A sheet gets an optional `diagram` with its kind and direction; without it, the sheet is a mind map. In a diagram
+- a **shape** is a topic, so it has titles with equations, notes, links, pictures, markers and colours, and undo, search, the clipboard, attached files and the marks of an assistant work on it at once;
+- the **tree means containment**: topics below the hidden root are shapes, and topics below a frame or lane are in that group. Moving, deleting and copying a group, and the rule that a group cannot contain itself, already exist for branches;
+- a **connector** is a relationship, extended by a line, two marks and a route. Maps allow neither loops nor two relationships between the same topics; diagrams allow both.
 
-### D2. A diagram is nodes, connectors and groups
-- `Node { id, content, form, position, size, group }`. `content` is the same type that topics have, so equations, notes, links, pictures and colours work at once.
-- `form` says what kind of node it is. Later changes add entity, class and state forms.
-- `Connector { id, from, to, label, line, start_mark, end_mark, route }`.
-- `Group { id, title, parent, kind }`, where the kind is a frame or a lane.
+Kinds of shapes are more values of the existing `Shape`. A hand-placed shape uses the existing `position`, and a wished size is part of its style.
+*Rejected:* a second model of nodes, connectors and groups behind an enum. It is the tidier type, but selection, undo, clipboard, search, notes, links, pictures, assistant changes and later co-editing would all have to be written twice.
 
-Nodes are kept behind `Arc` in a map, like topics, so undo stays cheap.
+### D2. Code that assumes a map asks the sheet
+Places that only make sense for a tree (structures, floating topics, boundaries, summaries, collapse, outline formats) check whether the sheet is a diagram. Commands that do not apply are not offered.
 
 ### D3. Layout is our own layered layout in the core
 It is deterministic and builds for WebAssembly. Steps: break cycles, assign layers, reduce crossings, place, route. Groups are laid out from the inside out.
@@ -39,8 +39,8 @@ Manual positions, notes and pictures are not part of Mermaid. The export dialog 
 
 - Crossing reduction is a heuristic → tests check overlap and determinism, not beauty; layouts of a fixed set of diagrams are reviewed as pictures.
 - Large diagrams → limits on layout sweeps, and a benchmark with 1,000 nodes.
-- Code that assumes a tree → the compiler finds it once `Sheet` no longer has a root. This refactoring lands first, without a change in behavior.
+- The compiler does not find code that assumes a map → a test runs every command, export and assistant tool on a diagram sheet and checks the sheet afterwards.
 
 ## Migration Plan
 
-Version 2 files open as maps and are written as version 3 at the next save. Exports to XMind contain diagrams as pictures.
+Version 2 files have no `diagram`, so they open as maps and are written as version 3 at the next save. Exports to XMind contain diagrams as pictures.

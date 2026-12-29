@@ -2,6 +2,7 @@ use anyhow::{Result, ensure};
 
 use super::OutlineBuilder;
 use super::text::indentation;
+use crate::mermaid::decode;
 use crate::model::{Shape, TopicTree};
 
 /// Mermaid `mindmap` diagrams, with or without a surrounding code fence.
@@ -13,7 +14,7 @@ pub fn mermaid(text: &str) -> Result<TopicTree> {
     let header = lines.next().map(str::trim);
     ensure!(
         header == Some("mindmap"),
-        "only Mermaid mindmap diagrams can be imported"
+        "only Mermaid mind maps and flowcharts can be imported"
     );
     let mut outline = OutlineBuilder::new();
     for line in lines {
@@ -56,28 +57,4 @@ fn node(text: &str) -> TopicTree {
         }
     }
     TopicTree::new(decode(text))
-}
-
-fn decode(text: &str) -> String {
-    let text = text.trim();
-    let text = text
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or(text);
-    let text = text.trim_matches('`');
-    [
-        ("<br/>", "\n"),
-        ("<br>", "\n"),
-        ("#quot;", "\""),
-        ("#lt;", "<"),
-        ("#gt;", ">"),
-        ("#96;", "`"),
-        ("#35;", "#"),
-    ]
-    .iter()
-    .fold(text.to_owned(), |text, (code, plain)| {
-        text.replace(code, plain)
-    })
-    .trim()
-    .to_owned()
 }

@@ -25,6 +25,8 @@ pub enum Place {
     On(TopicId),
     /// Into the topic if it has no image, else into a new subtopic.
     With(TopicId),
+    /// Into a new shape of a diagram.
+    Alone,
     /// Into a new floating topic. Browsers give no dropped files to do it with.
     #[cfg_attr(target_family = "wasm", expect(dead_code))]
     At(Point),
@@ -144,7 +146,15 @@ impl Editor {
             topic.content.image = Some(picture);
             topic
         };
+        let in_diagram = sheet.is_diagram();
+        let place = match place {
+            // The hidden root cannot show it.
+            Place::On(id) | Place::With(id) if in_diagram && id == sheet.root => Place::Alone,
+            Place::With(id) if in_diagram && has_image(id) => Place::Alone,
+            other => other,
+        };
         let id = match place {
+            Place::Alone => self.edit(cx, |sheet| sheet.append(sheet.root, own_topic(picture))),
             Place::On(id) | Place::With(id) if sheet.get(id).is_none() => return,
             Place::With(id) if has_image(id) => {
                 self.edit(cx, |sheet| sheet.append(id, own_topic(picture)))
@@ -155,6 +165,9 @@ impl Editor {
                 });
                 id
             }
+            Place::At(point) if in_diagram => self.edit(cx, |sheet| {
+                super::diagram::put(sheet, sheet.root, point, own_topic(picture))
+            }),
             Place::At(point) => self.edit(cx, |sheet| {
                 sheet.insert_floating((point.x, point.y), own_topic(picture))
             }),

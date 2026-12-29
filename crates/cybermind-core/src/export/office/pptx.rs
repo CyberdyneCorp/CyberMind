@@ -48,7 +48,9 @@ pub fn pptx(sheet: &Sheet, root: TopicId) -> Result<Vec<u8>> {
         for id in sheet.subtree(id) {
             let topic = sheet.content(id);
             let shown = topic.image.is_some() || !topic.note.is_empty();
-            if !below(sheet, id).is_empty() || (shown && id != root) {
+            // The shapes of a diagram are on its picture already.
+            let has_list = !below(sheet, id).is_empty() && !sheet.is_diagram();
+            if has_list || (shown && id != root) {
                 deck.topic_slides(id);
             }
         }

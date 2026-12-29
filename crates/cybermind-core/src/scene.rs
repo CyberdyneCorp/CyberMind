@@ -10,6 +10,7 @@ use crate::layout::{BONE_SLANT, Dir, Layout, Link, Node};
 use crate::math::Formula;
 use crate::model::{Shape, Sheet, Topic, TopicId};
 use crate::picture::Picture;
+use crate::shapes::{self, ellipse, polygon};
 use crate::theme::{LineStyle, Paint, Theme};
 use crate::topic_box::{Bubble, CALLOUT_SIZE, Icon, Placed};
 
@@ -134,6 +135,13 @@ impl Scene {
             layout,
             items: Vec::new(),
         };
+        if sheet.is_diagram() {
+            painter.diagram();
+            return Scene {
+                background: theme.background,
+                items: painter.items,
+            };
+        }
         painter.grid();
         for node in layout.iter() {
             painter.boundaries(node);
@@ -189,15 +197,15 @@ pub(crate) fn formula_shapes(
     })
 }
 
-struct Painter<'a> {
-    sheet: &'a Sheet,
-    theme: &'a Theme,
-    layout: &'a Layout,
-    items: Vec<Primitive>,
+pub(crate) struct Painter<'a> {
+    pub sheet: &'a Sheet,
+    pub theme: &'a Theme,
+    pub layout: &'a Layout,
+    pub items: Vec<Primitive>,
 }
 
 impl Painter<'_> {
-    fn stroke_path(&mut self, segments: Vec<Segment>, stroke: Option<Stroke>) {
+    pub fn stroke_path(&mut self, segments: Vec<Segment>, stroke: Option<Stroke>) {
         self.items.push(Primitive::Path {
             segments,
             fill: None,
@@ -205,7 +213,7 @@ impl Painter<'_> {
         });
     }
 
-    fn fill_path(&mut self, segments: Vec<Segment>, color: Color) {
+    pub fn fill_path(&mut self, segments: Vec<Segment>, color: Color) {
         self.items.push(Primitive::Path {
             segments,
             fill: Some(color),
@@ -213,7 +221,14 @@ impl Painter<'_> {
         });
     }
 
-    fn centered_text(&mut self, text: &str, center: Point, size: f32, bold: bool, color: Color) {
+    pub fn centered_text(
+        &mut self,
+        text: &str,
+        center: Point,
+        size: f32,
+        bold: bool,
+        color: Color,
+    ) {
         let width = font::width(text, size, bold);
         let top = center.y - size * font::LINE_HEIGHT / 2.;
         self.items.push(Primitive::Text(TextRun {
@@ -540,18 +555,24 @@ impl Painter<'_> {
     }
 
     fn topic(&mut self, node: &Node) {
+        let style = &self.sheet.content(node.id).style;
+        let look = Look::of(self.theme, node, style);
+        self.outline(node, self.layout.boxes[&node.id].shape, &look);
+        self.inside(node, look.text);
+    }
+
+    /// Everything but the outline.
+    pub fn inside(&mut self, node: &Node, ink: Color) {
         let content = self.sheet.content(node.id);
         let strike = content.style.strike || content.markers.task == Some(true);
-        let look = Look::of(self.theme, node, &content.style);
         let measured = &self.layout.boxes[&node.id];
-        self.outline(node, measured.shape, &look);
         for item in measured.place(node.rect) {
             match item {
                 Placed::Image(picture, rect) => self.items.push(Primitive::Image {
                     rect,
                     picture: picture.clone(),
                 }),
-                Placed::Icon(icon, area) => self.icon(icon, area, look.text),
+                Placed::Icon(icon, area) => self.icon(icon, area, ink),
                 Placed::Text(line, at, width) => self.items.push(Primitive::Text(TextRun {
                     at,
                     text: line.to_owned(),
@@ -559,20 +580,20 @@ impl Painter<'_> {
                     bold: measured.bold,
                     italic: content.style.italic,
                     strike,
-                    color: look.text,
+                    color: ink,
                     width,
                 })),
                 Placed::Formula(formula, at) => {
-                    self.formula(formula, at, measured.font_size, look.text, strike);
+                    self.formula(formula, at, measured.font_size, ink, strike);
                 }
                 Placed::Label(label, area) => {
                     self.items.push(Primitive::Rect {
                         rect: area,
                         radius: 5.,
-                        fill: Some(look.text.alpha(0.14)),
+                        fill: Some(ink.alpha(0.14)),
                         stroke: None,
                     });
-                    self.centered_text(label, area.center(), 11., false, look.text);
+                    self.centered_text(label, area.center(), 11., false, ink);
                 }
             }
         }
@@ -622,7 +643,7 @@ impl Painter<'_> {
         }
     }
 
-    fn outline(&mut self, node: &Node, shape: Shape, look: &Look) {
+    pub fn outline(&mut self, node: &Node, shape: Shape, look: &Look) {
         let rect = node.rect;
         let (fill, stroke) = (look.fill, look.stroke);
         let radius = match shape {
@@ -630,62 +651,43 @@ impl Painter<'_> {
             Shape::Pill => rect.h / 2.,
             _ => 2.,
         };
-        let segments = match shape {
-            Shape::Rounded | Shape::Rectangle | Shape::Pill => {
-                self.items.push(Primitive::Rect {
-                    rect,
-                    radius,
-                    fill,
-                    stroke,
-                });
-                return;
+        if let Some((outline, inside)) = shapes::outline(shape, rect) {
+            self.items.push(Primitive::Path {
+                segments: outline,
+                fill,
+                stroke,
+            });
+            if !inside.is_empty() {
+                let line = Stroke::solid(look.text.alpha(0.5), 1.4);
+                self.stroke_path(inside, stroke.or(line));
             }
-            Shape::Plain | Shape::Underline => {
-                if fill.is_some() {
-                    self.items.push(Primitive::Rect {
-                        rect,
-                        radius: 4.,
-                        fill,
-                        stroke: None,
-                    });
-                }
-                if shape == Shape::Underline {
-                    let path = vec![
-                        Segment::Move(pt(rect.x, rect.bottom())),
-                        Segment::Line(pt(rect.right(), rect.bottom())),
-                    ];
-                    let width = self.line_width(node.depth.max(1));
-                    self.stroke_path(path, Stroke::solid(node.color, width));
-                }
-                return;
-            }
-            Shape::Ellipse => ellipse(rect.center(), rect.w / 2., rect.h / 2.),
-            Shape::Diamond => {
-                let c = rect.center();
-                polygon(&[
-                    pt(c.x, rect.y),
-                    pt(rect.right(), c.y),
-                    pt(c.x, rect.bottom()),
-                    pt(rect.x, c.y),
-                ])
-            }
-            Shape::Hexagon => {
-                let (cut, y) = ((rect.h * 0.3).min(16.), rect.center().y);
-                polygon(&[
-                    pt(rect.x + cut, rect.y),
-                    pt(rect.right() - cut, rect.y),
-                    pt(rect.right(), y),
-                    pt(rect.right() - cut, rect.bottom()),
-                    pt(rect.x + cut, rect.bottom()),
-                    pt(rect.x, y),
-                ])
-            }
-        };
-        self.items.push(Primitive::Path {
-            segments,
-            fill,
-            stroke,
-        });
+            return;
+        }
+        if !matches!(shape, Shape::Plain | Shape::Underline) {
+            self.items.push(Primitive::Rect {
+                rect,
+                radius,
+                fill,
+                stroke,
+            });
+            return;
+        }
+        if fill.is_some() {
+            self.items.push(Primitive::Rect {
+                rect,
+                radius: 4.,
+                fill,
+                stroke: None,
+            });
+        }
+        if shape == Shape::Underline {
+            let path = vec![
+                Segment::Move(pt(rect.x, rect.bottom())),
+                Segment::Line(pt(rect.right(), rect.bottom())),
+            ];
+            let width = self.line_width(node.depth.max(1));
+            self.stroke_path(path, Stroke::solid(node.color, width));
+        }
     }
 
     /// The number of hidden topics next to a collapsed one.
@@ -867,10 +869,10 @@ impl Painter<'_> {
 }
 
 /// Resolved colours of one topic.
-struct Look {
-    fill: Option<Color>,
-    stroke: Option<Stroke>,
-    text: Color,
+pub(crate) struct Look {
+    pub fill: Option<Color>,
+    pub stroke: Option<Stroke>,
+    pub text: Color,
 }
 
 impl Look {
@@ -912,26 +914,6 @@ fn bone_line(node: &Node, spine: f32) -> (Point, Point) {
     (foot, pt(x, edge))
 }
 
-fn polygon(points: &[Point]) -> Vec<Segment> {
-    let mut segments = vec![Segment::Move(points[0])];
-    segments.extend(points[1..].iter().copied().map(Segment::Line));
-    segments.push(Segment::Close);
-    segments
-}
-
-fn ellipse(center: Point, rx: f32, ry: f32) -> Vec<Segment> {
-    const K: f32 = 0.552_284_8;
-    let at = |x: f32, y: f32| center.offset(x * rx, y * ry);
-    vec![
-        Segment::Move(at(1., 0.)),
-        Segment::Cubic(at(1., K), at(K, 1.), at(0., 1.)),
-        Segment::Cubic(at(-K, 1.), at(-1., K), at(-1., 0.)),
-        Segment::Cubic(at(-1., -K), at(-K, -1.), at(0., -1.)),
-        Segment::Cubic(at(K, -1.), at(1., -K), at(1., 0.)),
-        Segment::Close,
-    ]
-}
-
 /// A pie slice starting at twelve o'clock.
 fn pie(center: Point, radius: f32, sweep: f32) -> Vec<Segment> {
     let steps = (sweep / 0.15).ceil().max(1.) as usize;
@@ -944,7 +926,7 @@ fn pie(center: Point, radius: f32, sweep: f32) -> Vec<Segment> {
 }
 
 /// A polyline with rounded corners.
-fn rounded_elbow(points: &[Point], radius: f32) -> Vec<Segment> {
+pub(crate) fn rounded_elbow(points: &[Point], radius: f32) -> Vec<Segment> {
     let mut segments = vec![Segment::Move(points[0])];
     for corner in points.windows(3) {
         let [a, b, c] = [corner[0], corner[1], corner[2]];

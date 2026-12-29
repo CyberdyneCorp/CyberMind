@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::date::Date;
 use crate::import;
 use crate::math;
+use crate::mermaid::{self, Flowchart, is_flowchart};
 use crate::model::{Callout, Content, Document, Sheet, Structure, TopicId, TopicTree};
 use crate::note;
 use crate::target::Target;
@@ -32,7 +33,10 @@ written as an indented Markdown list: `- [ ] ` starts a to-do, `(P1)` at the end
 `` `label` `` at the end adds a label, `[title](https://…)` adds a link, `(2026-01-05 to 2026-01-09)`, `(from 2026-01-05)` or `(due 2026-01-09)` at the end sets dates, `` `@Ana` `` assigns \
 a person, and lines `> text` below a topic are its note. Notes are Markdown with LaTeX between dollar signs. \
 In the structure `table`, every level is a column. In `matrix`, the subtopics of the central topic are the rows, \
-and the label of each of their subtopics names its column.";
+and the label of each of their subtopics names its column. \
+A sheet can also be a diagram, such as a flowchart. Diagrams are read with read_diagram and changed with write_diagram, \
+both as Mermaid flowchart text. The shape n7 is topic [7] for update_topics, delete_topics and search_topics. \
+To make a new diagram, give add_sheet a Mermaid flowchart instead of an outline.";
 
 pub fn all() -> Vec<Tool> {
     let sheet = json!({ "type": "integer", "minimum": 1, "description": "Number of the sheet. Left out: the current one." });
@@ -173,14 +177,29 @@ pub fn all() -> Vec<Tool> {
         tool(
             "add_sheet",
             true,
-            "Adds a sheet with a new map to the document.",
+            "Adds a sheet with a new map or diagram to the document.",
             json!({
                 "type": "object", "required": ["title", "outline"], "additionalProperties": false,
                 "properties": {
                     "title": { "type": "string" },
-                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic." },
+                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or a Mermaid flowchart for a diagram." },
                 },
             }),
+        ),
+        tool(
+            "read_diagram",
+            false,
+            "Shows a diagram sheet as a Mermaid flowchart. Every shape is called n and its number. Notes and other details follow after the diagram.",
+            object(json!({}), &[]),
+        ),
+        tool(
+            "write_diagram",
+            true,
+            "Replaces the contents of a diagram sheet with a whole Mermaid flowchart. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes.",
+            object(
+                json!({ "mermaid": { "type": "string", "description": "The flowchart, beginning with `flowchart` and a direction." } }),
+                &["mermaid"],
+            ),
         ),
     ]
 }
@@ -206,8 +225,23 @@ pub fn call(document: &mut Document, current: usize, name: &str, args: Value) ->
         "read_map" => return read_map(document, index, parse(args)?),
         "search_topics" => return search(sheet, parse(args)?),
         "add_sheet" => return add_sheet(document, parse(args)?),
+        "read_diagram" => {
+            let NoArguments {} = parse(args)?;
+            return read_diagram(sheet, index);
+        }
         _ => {}
     }
+    let only_maps = [
+        "add_topics",
+        "move_topics",
+        "connect_topics",
+        "group_topics",
+    ];
+    ensure!(
+        !(sheet.is_diagram() && only_maps.contains(&name)),
+        "sheet {} is a diagram: use read_diagram and write_diagram",
+        index + 1
+    );
     let mut sheet = sheet.clone();
     let done = match name {
         "add_topics" => add_topics(&mut sheet, parse(args)?)?,
@@ -217,6 +251,7 @@ pub fn call(document: &mut Document, current: usize, name: &str, args: Value) ->
         "connect_topics" => connect_topics(&mut sheet, parse(args)?)?,
         "group_topics" => group_topics(&mut sheet, parse(args)?)?,
         "set_sheet" => set_sheet(&mut sheet, parse(args)?)?,
+        "write_diagram" => write_diagram(&mut sheet, parse(args)?)?,
         _ => bail!("there is no tool called {name}"),
     };
     document.sheets[index] = sheet;
@@ -230,7 +265,11 @@ fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
 
 fn known(sheet: &Sheet, number: u64) -> Result<TopicId> {
     let id = TopicId(number);
-    ensure!(sheet.get(id).is_some(), "there is no topic [{number}]");
+    let hidden = sheet.is_diagram() && id == sheet.root;
+    ensure!(
+        sheet.get(id).is_some() && !hidden,
+        "there is no topic [{number}]"
+    );
     Ok(id)
 }
 
@@ -257,8 +296,13 @@ fn read_map(document: &Document, index: usize, args: ReadMap) -> Result<String> 
     let mut out = String::new();
     if document.sheets.len() > 1 {
         for (n, sheet) in document.sheets.iter().enumerate() {
-            let _ = writeln!(out, "Sheet {}: {}", n + 1, sheet.title);
+            let kind = sheet.diagram.map(|d| format!(" ({})", d.kind.name()));
+            let kind = kind.unwrap_or_default().to_lowercase();
+            let _ = writeln!(out, "Sheet {}: {}{kind}", n + 1, sheet.title);
         }
+    }
+    if sheet.is_diagram() {
+        return Ok(out + &read_diagram(sheet, index)?);
     }
     let structure = json!(sheet.structure);
     let _ = writeln!(
@@ -284,6 +328,36 @@ fn read_map(document: &Document, index: usize, args: ReadMap) -> Result<String> 
         for line in &sheet.relationships {
             let title = one_line(&line.title);
             let _ = writeln!(out, "Line [{}] -> [{}] {title}", line.from.0, line.to.0);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArguments {}
+
+fn read_diagram(sheet: &Sheet, index: usize) -> Result<String> {
+    let number = index + 1;
+    let diagram = sheet.diagram;
+    let diagram = diagram.with_context(|| format!("sheet {number} is a mind map: use read_map"))?;
+    let mut out = format!(
+        "Sheet {number} \"{}\", {}, theme {}:\n```mermaid\n{}```\n",
+        sheet.title,
+        diagram.kind.name().to_lowercase(),
+        sheet.look().id,
+        mermaid::flowchart(sheet)
+    );
+    // Only what the diagram does not tell.
+    for id in sheet.shapes() {
+        let content = sheet.content(id);
+        let mut plain = Content::default();
+        plain.title.clone_from(&content.title);
+        if describe(id, content) != describe(id, &plain)
+            || !content.note.is_empty()
+            || !content.callouts.is_empty()
+        {
+            outline(sheet, id, 0, 0, &mut out);
         }
     }
     Ok(out)
@@ -355,6 +429,7 @@ fn describe(id: TopicId, content: &Content) -> String {
     facts.extend(content.link.as_ref().map(|link| match link {
         Target::Address(address) => format!("link: {address}"),
         Target::Topic { topic } => format!("link to [{}]", topic.0),
+        Target::Sheet { .. } => "link to another sheet".to_owned(),
         Target::File(file) => format!("file: {} ({})", file.name, file.size()),
     }));
     facts.extend(content.start.map(|date| format!("starts {date}")));
@@ -386,7 +461,12 @@ fn search(sheet: &Sheet, args: Search) -> Result<String> {
             .chain(callouts)
             .any(|text| text.to_lowercase().contains(&wanted))
     };
-    let all = sheet.all().into_iter();
+    let all = if sheet.is_diagram() {
+        sheet.shapes()
+    } else {
+        sheet.all()
+    };
+    let all = all.into_iter();
     let found: Vec<TopicId> = all.filter(|id| matches(sheet.content(*id))).collect();
     if found.is_empty() {
         return Ok("No topic contains this text.".to_owned());
@@ -395,6 +475,7 @@ fn search(sheet: &Sheet, args: Search) -> Result<String> {
     for id in found.iter().take(MOST) {
         let mut path = sheet.ancestors(*id);
         path.reverse();
+        path.retain(|id| !(sheet.is_diagram() && *id == sheet.root));
         let path = path.iter().map(|id| one_line(sheet.content(*id).caption()));
         let path: String = path.map(|title| title + " > ").collect();
         let _ = writeln!(out, "{path}{}", describe(*id, sheet.content(*id)));
@@ -700,6 +781,38 @@ fn group_topics(sheet: &mut Sheet, args: GroupTopics) -> Result<String> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WriteDiagram {
+    mermaid: String,
+}
+
+fn write_diagram(sheet: &mut Sheet, args: WriteDiagram) -> Result<String> {
+    ensure!(
+        sheet.is_diagram(),
+        "this sheet is a mind map: use add_sheet to make a diagram"
+    );
+    let mut chart = Flowchart::read(&args.mermaid)?;
+    let skipped = std::mem::take(&mut chart.skipped);
+    chart.apply(sheet);
+    let mut out = format!(
+        "The diagram is now:\n```mermaid\n{}```\n",
+        mermaid::flowchart(sheet)
+    );
+    for id in sheet.shapes() {
+        out.push_str(&problem(&sheet.content(id).title));
+    }
+    Ok(out + &left_out(&skipped))
+}
+
+/// Tells which lines of a Mermaid text have no effect.
+pub fn left_out(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("Not supported and left out:\n{}\n", lines.join("\n"))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SetSheet {
     title: Option<String>,
     structure: Option<Structure>,
@@ -707,6 +820,10 @@ struct SetSheet {
 }
 
 fn set_sheet(sheet: &mut Sheet, args: SetSheet) -> Result<String> {
+    ensure!(
+        args.structure.is_none() || !sheet.is_diagram(),
+        "a diagram has no structure; its direction is part of the Mermaid text"
+    );
     if let Some(theme) = &args.theme {
         ensure!(
             THEMES.iter().any(|known| known.id == *theme),
@@ -728,23 +845,29 @@ struct AddSheet {
 }
 
 fn add_sheet(document: &mut Document, args: AddSheet) -> Result<String> {
-    let sheet = new_sheet(&args.title, &args.outline)?;
+    let (sheet, skipped) = new_sheet(&args.title, &args.outline)?;
     document.sheets.push(sheet);
     let index = document.sheets.len() - 1;
     let read = ReadMap {
         topic: None,
         depth: None,
     };
-    read_map(document, index, read)
+    Ok(read_map(document, index, read)? + &left_out(&skipped))
 }
 
-/// A map from an outline; several top items get a central topic above them.
-pub fn new_sheet(title: &str, outline: &str) -> Result<Sheet> {
+/// A map from an outline, where several top items get a central topic above
+/// them, or a diagram from a Mermaid flowchart with the lines left out.
+pub fn new_sheet(title: &str, outline: &str) -> Result<(Sheet, Vec<String>)> {
+    if is_flowchart(outline) {
+        let (mut sheet, skipped) = import::diagram(outline, title)?;
+        sheet.title = title.to_owned();
+        return Ok((sheet, skipped));
+    }
     let mut trees = import::topics(outline)?;
     let tree = if trees.len() == 1 {
         trees.remove(0)
     } else {
         TopicTree::new(title).with(trees)
     };
-    Ok(Sheet::from_tree(title, tree))
+    Ok((Sheet::from_tree(title, tree), Vec::new()))
 }

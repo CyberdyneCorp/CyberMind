@@ -22,7 +22,11 @@ impl Editor {
             Some(Target::Address(address)) => self.follow_address(address.trim(), cx),
             Some(Target::Topic { topic }) => self.go_to(topic, cx),
             Some(Target::File(file)) => self.save_attachment(file, cx),
-            None => self.show_message("The topic has no link", cx),
+            Some(Target::Sheet { sheet }) => match self.history.document().sheet_with_id(sheet) {
+                Some(index) => self.show_sheet(index, cx),
+                None => self.show_message("The linked sheet does not exist any more", cx),
+            },
+            None => self.show_message("There is no link here", cx),
         }
     }
 
@@ -56,21 +60,21 @@ impl Editor {
     }
 
     /// Like a relationship: two selected topics, or one and a click.
-    pub(super) fn connect(&mut self, kind: Connect, cx: &mut Context<Self>) {
+    pub(super) fn connect(&mut self, kind: Connect, window: &mut Window, cx: &mut Context<Self>) {
         match self.topics() {
             [from, to] => {
                 let (from, to) = (*from, *to);
-                self.connect_to(kind, from, to, cx);
+                self.connect_to(kind, from, to, window, cx);
             }
             [from] => {
                 self.connecting = Some((kind, *from));
                 let hint = match kind {
-                    Connect::Line => "Click the topic to connect to",
-                    Connect::Link => "Click the topic to link to",
+                    Connect::Line => "Click what to connect to",
+                    Connect::Link => "Click what to link to",
                 };
                 self.show_message(hint, cx);
             }
-            _ => self.show_message("Select one or two topics to connect", cx),
+            _ => self.show_message("Select one or two to connect", cx),
         }
     }
 
@@ -79,10 +83,12 @@ impl Editor {
         kind: Connect,
         from: TopicId,
         to: TopicId,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.connecting = None;
         match kind {
+            Connect::Line if self.in_diagram() => self.join(from, to, window, cx),
             Connect::Line => {
                 if self.edit(cx, |sheet| sheet.relate(from, to)) {
                     let index = self.current().relationships.len() - 1;
@@ -92,9 +98,26 @@ impl Editor {
             Connect::Link => {
                 if self.edit(cx, |sheet| sheet.link_topics(from, to)) {
                     self.select(Selection::Topics(vec![from]), cx);
-                    self.show_message("Linked. Click the arrow on the topic to go there.", cx);
+                    self.show_message("Linked. Click the small arrow to go there.", cx);
                 }
             }
+        }
+    }
+
+    /// Makes the selected topics lead to a sheet of this file.
+    pub(super) fn link_to_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
+        let ids = self.topics().to_vec();
+        let current = self.sheet;
+        let (_, changed) = self.history.change(|document| {
+            let sheet = document.sheet_id(index);
+            for id in ids {
+                document.sheets[current].edit(id, |content| {
+                    content.link = Some(Target::Sheet { sheet });
+                });
+            }
+        });
+        if changed {
+            self.document_changed(cx);
         }
     }
 
@@ -193,12 +216,20 @@ impl Editor {
                     .child(
                         row()
                             .child(self.command_button(Command::LinkTopic, palette, cx))
+                            .child(self.command_button(Command::LinkSheet, palette, cx))
                             .child(self.command_button(Command::AttachFile, palette, cx)),
                     );
             }
             Some(Target::Topic { topic }) => {
                 let title = sheet.content(*topic).caption().replace('\n', " ");
                 (title, "corner-down-right")
+            }
+            Some(Target::Sheet { sheet }) => {
+                let document = self.history.document();
+                let index = document.sheet_with_id(*sheet);
+                let title = index.map(|index| document.sheets[index].title.clone());
+                let title = title.unwrap_or_else(|| "Deleted sheet".to_owned());
+                (title, "map")
             }
             Some(Target::File(file)) => (format!("{} ({})", file.name, file.size()), "paperclip"),
         };

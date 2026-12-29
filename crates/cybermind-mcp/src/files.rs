@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use cybermind_core::export::{Format, export};
-use cybermind_core::{Document, import, tools};
+use cybermind_core::{Document, Sheet, import, tools};
 use serde_json::{Value, json};
 
 use crate::OpenMap;
@@ -86,7 +86,7 @@ impl Files {
                 "type": "object", "required": ["file", "outline"], "additionalProperties": false,
                 "properties": {
                     "file": { "type": "string", "description": "New file, ending in .cybermind or .xmind." },
-                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic." },
+                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or a Mermaid flowchart for a diagram." },
                 },
             }),
             true,
@@ -175,10 +175,12 @@ impl Files {
             "new maps must end in .cybermind or .xmind; use export_map for other formats"
         );
         let title = path.file_stem().unwrap_or_default().to_string_lossy();
-        let mut document = Document::from_sheet(tools::new_sheet(&title, outline)?);
+        let (sheet, skipped) = tools::new_sheet(&title, outline)?;
+        let mut document = Document::from_sheet(sheet);
         write(&path, &document)?;
         let shown = tools::call(&mut document, 0, "read_map", json!({}))?;
-        Ok(format!("Created {}\n{shown}", path.display()))
+        let skipped = tools::left_out(&skipped);
+        Ok(format!("Created {}\n{shown}{skipped}", path.display()))
     }
 
     fn export(&self, args: &Value) -> Result<Value> {
@@ -287,7 +289,13 @@ fn read(path: &Path) -> Result<Document> {
 fn write(path: &Path, document: &Document) -> Result<()> {
     let format = match extension(path).as_str() {
         "cybermind" => Format::CyberMind,
-        "xmind" => Format::XMind,
+        "xmind" => {
+            ensure!(
+                !document.sheets.iter().any(Sheet::is_diagram),
+                ".xmind files cannot keep diagrams; create a .cybermind map instead"
+            );
+            Format::XMind
+        }
         other => bail!(
             ".{other} files can only be read, because they do not keep everything; create a .cybermind map instead"
         ),

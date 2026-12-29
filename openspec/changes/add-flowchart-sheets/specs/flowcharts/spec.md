@@ -20,4 +20,4 @@ A user SHALL be able to turn a branch of a mind map into a new flowchart sheet. 
 #### Scenario: Turn a branch into a flowchart
 - **WHEN** a user picks "Turn Into Flowchart" on a topic with subtopics
 - **THEN** a new sheet SHALL hold one shape per topic, joined from parent to child
-- **AND** the topic SHALL offer a link to the new sheet
+- **AND** the topic SHALL link to the new sheet, unless it already has a link

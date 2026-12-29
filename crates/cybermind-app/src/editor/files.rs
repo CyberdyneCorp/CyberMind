@@ -105,9 +105,12 @@ impl Editor {
             return name.to_owned();
         }
         let first = &self.history.document().sheets[0];
-        let title: String = first
-            .content(first.root)
-            .title
+        let title = if first.is_diagram() {
+            &first.title
+        } else {
+            &first.content(first.root).title
+        };
+        let title: String = title
             .chars()
             .map(|c| {
                 if c.is_alphanumeric() || " -_".contains(c) {
@@ -135,6 +138,7 @@ impl Editor {
     ) {
         self.stop_answer(cx);
         self.pending = None;
+        self.clipboard_leaves_document();
         if self.unsaved {
             // Undo brings back what was never saved.
             let old = self.history.document().clone();
@@ -237,7 +241,7 @@ impl Editor {
         match result {
             Ok(None) => {}
             Ok(Some(file)) => {
-                let missing = self.missing_images(format);
+                let missing = self.not_included(format);
                 self.show_message(format!("Saved {}{missing}", file.name), cx);
                 if format == Format::CyberMind {
                     self.file_name = file.name;
@@ -251,13 +255,16 @@ impl Editor {
         }
     }
 
-    /// Added to messages, so nobody misses the images only later.
-    fn missing_images(&self, format: Format) -> &'static str {
+    /// Added to messages, so nobody misses something only later.
+    fn not_included(&self, format: Format) -> String {
+        if let Some(note) = format.missing(self.history.document(), self.current()) {
+            return format!(". {note}");
+        }
         let mut topics = self.current().topics.values();
         if !format.has_images() && topics.any(|topic| topic.content.image.is_some()) {
-            ". This format has no images."
+            ". This format has no images.".to_owned()
         } else {
-            ""
+            String::new()
         }
     }
 
@@ -267,7 +274,7 @@ impl Editor {
         match text {
             Ok(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                let missing = self.missing_images(format);
+                let missing = self.not_included(format);
                 self.show_message(format!("{} copied{missing}", format.name()), cx);
             }
             Err(error) => self.show_message(format!("Export failed: {error:#}"), cx),

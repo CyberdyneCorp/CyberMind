@@ -1,10 +1,11 @@
 ## Why
 
-Maps live in local files, so using them on a second computer or in the browser means carrying files around. Organizations that run Rustdrive and Pyloros want to keep maps there, with versions and access control.
+Maps live in local files, so using them on a second computer or in the browser means carrying files around. Organizations that use Cyberdyne want to keep maps there, with versions and access control.
 
 ## What Changes
 
-- Optional **sign-in** with a Pyloros account, on the desktop and on the web.
+- One optional action, **"Connect to Cyberdyne"**, on the desktop and on the web. It signs in with a Pyloros account and is the only way into everything that needs the cloud: files, and later sharing, co-editing and comments.
+- Nobody ever has to know that there are servers. No address, client id or other server setting is shown or asked for.
 - Open, save, rename and browse maps in **Rustdrive**, with its version history.
 - Work goes on without a connection and is saved to the cloud later. Two people who saved different versions never lose either.
 - The app talks to Rustdrive directly. **This needs no CyberMind server.**
@@ -19,7 +20,7 @@ Maps live in local files, so using them on a second computer or in the browser m
 ## Capabilities
 
 ### New Capabilities
-- `accounts`: optional sign-in, session and sign-out
+- `accounts`: "Connect to Cyberdyne", session and disconnecting
 - `cloud-files`: maps in Rustdrive
 
 ### Modified Capabilities

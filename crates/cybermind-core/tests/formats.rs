@@ -67,11 +67,15 @@ fn every_format_exports_every_template_and_structure() {
             // Images of all templates are covered by SVG; rasterising is slow.
             // The timeline needs dates, which templates do not have.
             use Format::*;
-            if matches!(format, Png | Pdf | Word | PowerPoint | Timeline) {
+            let slow = matches!(format, Png | Pdf | Word | PowerPoint | Timeline);
+            if slow || !format.fits(&document.sheets[0]) {
                 continue;
             }
             let bytes = export(&document, 0, None, format).unwrap();
             assert!(!bytes.is_empty(), "{} {format:?}", template.name);
+        }
+        if document.sheets[0].is_diagram() {
+            continue;
         }
         document.sheets[0].structure = Structure::Fishbone;
         assert!(export(&document, 0, None, Format::Svg).is_ok());
@@ -233,7 +237,7 @@ fn unreadable_files_are_errors_not_panics() {
         ("a.cybermind", b"{}"),
         ("a.opml", b"<opml>"),
         ("a.mm", b"<map/>"),
-        ("a.mmd", b"graph TD\n a-->b"),
+        ("a.mmd", b"sequenceDiagram\n a->>b: Hi"),
         ("a.exe", b"MZ"),
         ("a.txt", b"\xff\xfe\x00"),
     ] {

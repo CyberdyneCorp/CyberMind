@@ -11,17 +11,24 @@ use super::{Editor, Selection};
 use crate::commands::{COMMANDS, Command};
 
 fn open(cx: &mut TestAppContext) -> (Entity<Editor>, &mut VisualTestContext) {
+    let tree = TopicTree::new("Root").with([
+        TopicTree::new("A").with([TopicTree::new("A1"), TopicTree::new("A2")]),
+        TopicTree::new("B"),
+    ]);
+    let mut sheet = Sheet::from_tree("Test", tree);
+    sheet.structure = Structure::LogicRight;
+    open_sheet(sheet, cx)
+}
+
+pub(super) fn open_sheet(
+    sheet: Sheet,
+    cx: &mut TestAppContext,
+) -> (Entity<Editor>, &mut VisualTestContext) {
     cx.update(|cx| {
         crate::commands::bind_keys(cx);
         crate::text_input::bind_keys(cx);
     });
     let (editor, cx) = cx.add_window_view(|window, cx| {
-        let tree = TopicTree::new("Root").with([
-            TopicTree::new("A").with([TopicTree::new("A1"), TopicTree::new("A2")]),
-            TopicTree::new("B"),
-        ]);
-        let mut sheet = Sheet::from_tree("Test", tree);
-        sheet.structure = Structure::LogicRight;
         Editor::with_document(Document::from_sheet(sheet), Session::default(), window, cx)
     });
     settle(&editor, cx);
@@ -29,7 +36,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Editor>, &mut VisualTestContext) {
 }
 
 /// Skips animations, which depend on real time.
-fn settle(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
+pub(super) fn settle(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
     editor.update(cx, |editor, cx| {
         if let Some(goal) = editor.camera_goal.take() {
@@ -49,7 +56,7 @@ fn outline(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> String {
     })
 }
 
-fn find(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> TopicId {
+pub(super) fn find(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> TopicId {
     editor.read_with(cx, |editor, _| {
         let sheet = editor.current();
         let mut all = sheet.all().into_iter();
@@ -58,7 +65,7 @@ fn find(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> Top
     })
 }
 
-fn screen(
+pub(super) fn screen(
     editor: &Entity<Editor>,
     title: &str,
     cx: &mut VisualTestContext,
@@ -70,12 +77,12 @@ fn screen(
     })
 }
 
-fn click(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) {
+pub(super) fn click(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) {
     let at = screen(editor, title, cx);
     cx.simulate_click(at, Modifiers::none());
 }
 
-fn run(editor: &Entity<Editor>, command: Command, cx: &mut VisualTestContext) {
+pub(super) fn run(editor: &Entity<Editor>, command: Command, cx: &mut VisualTestContext) {
     editor.update_in(cx, |editor, window, cx| editor.run(command, window, cx));
     settle(editor, cx);
 }
@@ -355,7 +362,15 @@ fn a_new_map_can_be_undone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_command_breaks_the_document(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
-    for title in [None, Some("Root"), Some("A"), Some("A1")] {
+    run_every_command(&editor, &[None, Some("Root"), Some("A"), Some("A1")], cx);
+}
+
+pub(super) fn run_every_command(
+    editor: &Entity<Editor>,
+    titles: &[Option<&str>],
+    cx: &mut VisualTestContext,
+) {
+    for title in titles {
         for entry in COMMANDS {
             // These open system dialogs.
             if matches!(
@@ -376,7 +391,7 @@ fn no_command_breaks_the_document(cx: &mut TestAppContext) {
                     cx,
                 );
             });
-            run(&editor, entry.command, cx);
+            run(editor, entry.command, cx);
             editor.update_in(cx, |editor, window, cx| {
                 for sheet in &editor.history.document().sheets {
                     let valid = sheet.validate();
@@ -390,7 +405,7 @@ fn no_command_breaks_the_document(cx: &mut TestAppContext) {
                 editor.focus = None;
                 editor.document_changed(cx);
             });
-            settle(&editor, cx);
+            settle(editor, cx);
         }
     }
 }

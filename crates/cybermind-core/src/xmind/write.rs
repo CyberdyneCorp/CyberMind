@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Write};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use crate::color::Color;
 use crate::export;
 use crate::math::{self, Formula, Math, Piece};
 use crate::model::{
-    Callout, Content, Document, Markers, Sheet, Structure, Topic, TopicId, TopicStyle,
+    Callout, Content, Document, Markers, Sheet, Structure, Topic, TopicId, TopicStyle, TopicTree,
 };
 use crate::note;
 use crate::original::Original;
@@ -28,6 +29,7 @@ use crate::target::Target;
 const EQUATION_SIZE: f32 = 19.;
 
 pub fn write(document: &Document) -> Result<Vec<u8>> {
+    let document = &pictured(document)?;
     let mut writer = Writer::default();
     writer.name_topics(document);
     let sheets = document.sheets.iter().enumerate();
@@ -59,8 +61,35 @@ pub fn write(document: &Document) -> Result<Vec<u8>> {
     Ok(archive.finish()?.into_inner())
 }
 
+/// XMind has no diagrams, so they become sheets with a picture.
+fn pictured(document: &Document) -> Result<Cow<'_, Document>> {
+    if !document.sheets.iter().any(Sheet::is_diagram) {
+        return Ok(Cow::Borrowed(document));
+    }
+    let mut document = document.clone();
+    for sheet in document.sheets.iter_mut().filter(|s| s.is_diagram()) {
+        let scene = export::render(sheet, None);
+        let size = scene.bounds();
+        let mut tree = TopicTree::new(sheet.title.clone());
+        tree.content.image = Some(Picture {
+            data: export::png(&scene, 2.)?.into(),
+            width: size.w + 80.,
+            height: size.h + 80.,
+            source: String::new(),
+        });
+        let mut picture = Sheet::from_tree(sheet.title.clone(), tree);
+        picture.id = sheet.id;
+        picture.theme = std::mem::take(&mut sheet.theme);
+        picture.own_theme = sheet.own_theme.take();
+        *sheet = picture;
+    }
+    Ok(Cow::Owned(document))
+}
+
 #[derive(Default)]
 struct Writer {
+    /// Ids of the central topics, by the ids of their sheets.
+    sheets: HashMap<u64, String>,
     files: BTreeMap<String, Blob>,
     /// Every id in the archive; copies of a topic must not share one.
     used: HashSet<String>,
@@ -109,6 +138,10 @@ impl Writer {
         for (index, id) in unnamed {
             let name = self.new_id(format!("s{index}t{}", id.0));
             self.ids.insert((index, id), name);
+        }
+        for (index, sheet) in document.sheets.iter().enumerate() {
+            let root = self.ids[&(index, sheet.root)].clone();
+            self.sheets.insert(sheet.id, root);
         }
     }
 
@@ -325,6 +358,10 @@ impl Writer {
             Some(Target::Address(address)) => Some(address.clone()),
             Some(Target::Topic { topic }) => {
                 Some(format!("{TOPIC_LINK}{}", self.ids[&(index, *topic)]))
+            }
+            Some(Target::Sheet { sheet }) => {
+                let root = self.sheets.get(sheet);
+                root.map(|root| format!("{TOPIC_LINK}{root}"))
             }
             Some(Target::File(file)) => {
                 let path = file.source.strip_prefix(FILE_LINK);

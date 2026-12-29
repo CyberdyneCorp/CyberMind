@@ -2,8 +2,8 @@
 
 use std::fmt::Write;
 
-use super::image::formula;
-use super::{below, one_line, roots, web_link, xml_escape};
+use super::image::{formula, svg};
+use super::{below, one_line, render, roots, web_link, xml_escape};
 use crate::date;
 use crate::math::{self, Formula, Piece};
 use crate::model::{Sheet, TopicId};
@@ -154,6 +154,8 @@ blockquote p, blockquote pre {{ margin: 0; }}
 .label {{ font-size: .75rem; padding: .1rem .4rem; border-radius: .3rem; background: {accent}22; }}
 .done {{ text-decoration: line-through; opacity: .65; }}
 a {{ color: {accent}; }}
+figure {{ margin: 1rem 0; }}
+figure > svg {{ max-width: 100%; height: auto; }}
 img {{ display: block; max-width: 100%; height: auto; margin: .3rem 0; border-radius: .3rem; }}
 </style>
 </head>
@@ -167,6 +169,9 @@ img {{ display: block; max-width: 100%; height: auto; margin: .3rem 0; border-ra
         let level = if index == 0 { "h1" } else { "h2" };
         let _ = writeln!(out, "<{level}>{}</{level}>", html_title(sheet, id));
         html_note(sheet, id, &mut out);
+        if sheet.is_diagram() {
+            let _ = writeln!(out, "<figure>{}</figure>", svg(&render(sheet, None)));
+        }
         html_children(sheet, id, &mut out);
     }
     out.push_str("</body>\n</html>\n");
@@ -235,7 +240,8 @@ fn html_title(sheet: &Sheet, id: TopicId) -> String {
             xml_escape(&file.name),
             file.data.base64()
         ),
-        None => text,
+        // The page has only one sheet.
+        Some(Target::Sheet { .. }) | None => text,
     };
     if content.markers.task == Some(true) || content.style.strike {
         let _ = write!(title, "<span class=\"done\">{text}</span>");

@@ -1,80 +1,150 @@
-//! Starting points for new maps.
+//! Starting points for new maps and diagrams.
 
+use crate::diagram::Kind;
 use crate::import::plain_text;
+use crate::mermaid::Flowchart;
 use crate::model::{Document, Sheet, Structure};
 
 pub struct Template {
     pub name: &'static str,
     pub description: &'static str,
-    structure: Structure,
+    start: Start,
     theme: &'static str,
     outline: &'static str,
 }
 
+/// Maps have an outline, diagrams a Mermaid flowchart.
+enum Start {
+    Map(Structure),
+    Diagram(Kind),
+}
+
 impl Template {
     pub fn document(&self) -> Document {
-        let mut sheet = Sheet::from_tree(self.name, plain_text(self.outline, self.name));
-        sheet.structure = self.structure;
+        let mut sheet = match self.start {
+            Start::Map(structure) => {
+                let mut sheet = Sheet::from_tree(self.name, plain_text(self.outline, self.name));
+                sheet.structure = structure;
+                sheet
+            }
+            Start::Diagram(kind) => {
+                let mut sheet = Sheet::new_diagram(self.name, kind);
+                // A test reads them all.
+                let chart = Flowchart::read(self.outline);
+                chart.unwrap_or_default().apply(&mut sheet);
+                sheet
+            }
+        };
         sheet.theme = self.theme.to_owned();
         Document::from_sheet(sheet)
     }
 }
 
-pub static TEMPLATES: [Template; 8] = [
+pub static TEMPLATES: [Template; 11] = [
     Template {
         name: "Blank",
         description: "A single central topic",
-        structure: Structure::MindMap,
+        start: Start::Map(Structure::MindMap),
         theme: "aurora",
         outline: "Central Topic",
     },
     Template {
         name: "Brainstorm",
         description: "Collect ideas around one question",
-        structure: Structure::MindMap,
+        start: Start::Map(Structure::MindMap),
         theme: "candy",
         outline: "How might we…?\n\tIdeas\n\t\tObvious\n\t\tBold\n\t\tAbsurd\n\tConstraints\n\t\tTime\n\t\tBudget\n\tInspiration\n\tNext steps",
     },
     Template {
         name: "Project Plan",
         description: "Goals, scope, milestones and risks",
-        structure: Structure::LogicRight,
+        start: Start::Map(Structure::LogicRight),
         theme: "aurora",
         outline: "Project\n\tGoals\n\t\tOutcome\n\t\tSuccess metrics\n\tScope\n\t\tIn\n\t\tOut\n\tMilestones\n\t\tDiscovery\n\t\tBuild\n\t\tLaunch\n\tTeam\n\tRisks",
     },
     Template {
         name: "Org Chart",
         description: "Who reports to whom",
-        structure: Structure::OrgDown,
+        start: Start::Map(Structure::OrgDown),
         theme: "ocean",
         outline: "CEO\n\tProduct\n\t\tDesign\n\t\tResearch\n\tEngineering\n\t\tPlatform\n\t\tApps\n\tOperations\n\t\tFinance\n\t\tPeople",
     },
     Template {
         name: "Timeline",
         description: "Events in order",
-        structure: Structure::Timeline,
+        start: Start::Map(Structure::Timeline),
         theme: "sunset",
         outline: "Roadmap\n\tQ1\n\t\tResearch\n\t\tPrototype\n\tQ2\n\t\tBeta\n\t\tFeedback\n\tQ3\n\t\tLaunch\n\tQ4\n\t\tGrow\n\t\tReview",
     },
     Template {
         name: "Root Cause",
         description: "Fishbone analysis of a problem",
-        structure: Structure::Fishbone,
+        start: Start::Map(Structure::Fishbone),
         theme: "aurora",
         outline: "Problem\n\tPeople\n\t\tTraining\n\t\tWorkload\n\tProcess\n\t\tHandoffs\n\t\tMissing checks\n\tTools\n\t\tOutdated\n\t\tUnreliable\n\tEnvironment\n\t\tNoise\n\t\tDeadlines",
     },
     Template {
         name: "SWOT",
         description: "Strengths, weaknesses, opportunities, threats",
-        structure: Structure::MindMap,
+        start: Start::Map(Structure::MindMap),
         theme: "aurora",
         outline: "SWOT\n\tStrengths\n\t\tWhat we do well\n\tWeaknesses\n\t\tWhat to improve\n\tOpportunities\n\t\tTrends to use\n\tThreats\n\t\tRisks ahead",
     },
     Template {
         name: "Study Notes",
         description: "Break a subject into parts",
-        structure: Structure::Brace,
+        start: Start::Map(Structure::Brace),
         theme: "paper",
         outline: "Subject\n\tKey concepts\n\t\tDefinition\n\t\tExample\n\tFormulas\n\tOpen questions\n\tSummary",
+    },
+    Template {
+        name: "Flowchart",
+        description: "Steps and decisions of a process",
+        start: Start::Diagram(Kind::Flowchart),
+        theme: "aurora",
+        outline: r#"flowchart TD
+  a(["Start"]) --> b["Collect the facts"]
+  b --> c{"Enough to decide?"}
+  c -->|No| b
+  c -->|Yes| d["Decide"]
+  d --> e@{ shape: doc, label: "Write it down" }
+  e --> f(["Done"])"#,
+    },
+    Template {
+        name: "Swimlanes",
+        description: "Who does what, and when it is handed over",
+        start: Start::Diagram(Kind::Flowchart),
+        theme: "ocean",
+        outline: r#"flowchart TD
+  subgraph one["Customer"]
+    a(["Has a problem"])
+    b["Sends a request"]
+    g(["Is happy"])
+  end
+  subgraph two["Support"]
+    c["Reads the request"]
+    d{"Known problem?"}
+    e["Sends the answer"]
+  end
+  subgraph three["Engineering"]
+    f["Finds a solution"]
+  end
+  a --> b --> c --> d
+  d -->|Yes| e
+  d -->|No| f --> e --> g
+  class one,two,three lane"#,
+    },
+    Template {
+        name: "Concept Map",
+        description: "Ideas and how they are related",
+        start: Start::Diagram(Kind::ConceptMap),
+        theme: "candy",
+        outline: r#"flowchart LR
+  a("Sun") -->|gives| b("Light")
+  b -->|is needed for| c("Photosynthesis")
+  d("Water") -->|is needed for| c
+  c -->|makes| e("Sugar")
+  c -->|releases| f("Oxygen")
+  e -->|feeds| g("Plant growth")"#,
     },
 ];
