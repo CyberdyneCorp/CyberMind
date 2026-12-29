@@ -321,7 +321,8 @@ impl Content {
 
     /// Names of the people a task belongs to.
     pub fn people(&self) -> impl Iterator<Item = &str> {
-        self.labels.iter().filter_map(|l| l.strip_prefix('@'))
+        let names = self.labels.iter().filter_map(|l| l.strip_prefix('@'));
+        names.map(str::trim).filter(|name| !name.is_empty())
     }
 
     /// The column of a [`Structure::Matrix`] the topic belongs to.
@@ -657,6 +658,14 @@ impl Sheet {
             .chain(self.floating.iter().copied())
             .flat_map(|id| self.subtree(id))
             .collect()
+    }
+
+    /// The branch that is focused on, or all topics.
+    pub fn in_focus(&self, focus: Option<TopicId>) -> Vec<TopicId> {
+        match focus.filter(|id| self.get(*id).is_some()) {
+            Some(id) => self.subtree(id),
+            None => self.all(),
+        }
     }
 
     pub fn is_ancestor(&self, ancestor: TopicId, id: TopicId) -> bool {

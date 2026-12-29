@@ -4,7 +4,7 @@ Maps already hold tasks with progress, people and dates, and a timeline shows wh
 
 ## What Changes
 
-- A **board** view of the tasks of a mind map. Cards are the topics themselves, so nothing is copied and both views always agree.
+- A **board** view of the tasks of a sheet. Cards are the topics themselves, so nothing is copied and both views always agree.
 - Columns by progress, person, priority or label. Dragging a card changes the topic.
 - Boards export as a picture and PDF, and as Mermaid `kanban` text.
 

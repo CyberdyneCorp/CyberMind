@@ -65,10 +65,11 @@ fn every_format_exports_every_template_and_structure() {
         document.sheets[0].validate().unwrap();
         for format in Format::ALL {
             // Images of all templates are covered by SVG; rasterising is slow.
-            // The timeline needs dates, which templates do not have.
+            // The timeline needs dates and boards need tasks, which are tested
+            // elsewhere.
             use Format::*;
             let slow = matches!(format, Png | Pdf | Word | PowerPoint | Timeline);
-            if slow || !format.fits(&document.sheets[0]) {
+            if slow || format.is_board() || !format.fits(&document.sheets[0]) {
                 continue;
             }
             let bytes = export(&document, 0, None, format).unwrap();

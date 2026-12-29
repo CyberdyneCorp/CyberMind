@@ -4,6 +4,7 @@
 mod apply;
 mod class;
 mod entity;
+mod kanban;
 mod lines;
 mod read;
 mod scan;
@@ -15,6 +16,7 @@ use crate::color::Color;
 use crate::diagram::{Connector, Direction, Kind, Row};
 use crate::model::Shape;
 
+pub use kanban::kanban;
 pub use read::is_diagram_text;
 pub(crate) use text::decode;
 pub use write::{text, text_of};

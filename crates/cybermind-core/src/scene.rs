@@ -704,7 +704,7 @@ impl Painter<'_> {
         self.centered_text(&text, center, 10., true, node.color.readable_text());
     }
 
-    fn icon(&mut self, icon: &Icon, area: Rect, ink: Color) {
+    pub fn icon(&mut self, icon: &Icon, area: Rect, ink: Color) {
         let center = area.center();
         let radius = area.w * 0.46;
         let white = Color::hex(0xffffff);

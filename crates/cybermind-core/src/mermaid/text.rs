@@ -110,6 +110,12 @@ pub fn encode_strictly(title: &str) -> String {
     encode_with(title, ":;{}")
 }
 
+/// Plain text for dialects that read it as Markdown. After "style:" or
+/// "classDef:", Mermaid would take the end off a later code.
+pub fn encode_markdown(text: &str) -> String {
+    or_space(coded(escape(text), "*_:"))
+}
+
 /// The code of a sign, in text and formulas.
 pub fn push_code(out: &mut String, sign: char) {
     out.push_str(&format!("#{};", sign as u32));
@@ -117,40 +123,50 @@ pub fn push_code(out: &mut String, sign: char) {
 
 /// Codes only for some signs.
 fn encode_with(title: &str, special: &str) -> String {
-    let coded = |text: String| {
-        if special.is_empty() {
-            return text;
-        }
-        // Semicolons at the end of codes stay.
-        let mut out = String::new();
-        let mut in_code = false;
-        for c in text.chars() {
-            in_code |= c == '#';
-            if special.contains(c) && !in_code {
-                push_code(&mut out, c);
-            } else {
-                out.push(c);
-            }
-            in_code &= c != ';';
-        }
-        out
-    };
     let mut out = String::new();
     for piece in math::pieces(title) {
         match piece {
-            Piece::Text(text) => out.push_str(&coded(escape(&math::plain(text)))),
+            Piece::Text(text) => out.push_str(&coded(escape(&math::plain(text)), special)),
             Piece::Math(math) => {
                 // `<` would begin a tag, codes do not work in formulas, and a
                 // quote would end the text.
                 let latex = math.latex.trim().replace('\n', " ");
                 let latex = latex.replace('<', "\\lt ").replace('>', "\\gt ");
                 let latex = latex.replace('"', "''").replace('#', "#35;");
-                out.push_str(&coded(format!("$${latex}$$")));
+                out.push_str(&coded(format!("$${latex}$$"), special));
             }
         }
     }
-    // Mermaid does not accept empty text.
-    if out.is_empty() { " ".to_owned() } else { out }
+    or_space(out)
+}
+
+/// Mermaid does not accept empty text.
+fn or_space(text: String) -> String {
+    if text.is_empty() {
+        " ".to_owned()
+    } else {
+        text
+    }
+}
+
+/// Writes signs as codes in text that can have codes already.
+fn coded(text: String, special: &str) -> String {
+    if special.is_empty() {
+        return text;
+    }
+    // Semicolons at the end of codes stay.
+    let mut out = String::new();
+    let mut in_code = false;
+    for c in text.chars() {
+        in_code |= c == '#';
+        if special.contains(c) && !in_code {
+            push_code(&mut out, c);
+        } else {
+            out.push(c);
+        }
+        in_code &= c != ';';
+    }
+    out
 }
 
 fn escape(text: &str) -> String {
