@@ -24,4 +24,4 @@ mod undo;
 mod write;
 
 pub use files::{Digest, Files};
-pub use shared::{MAX_STATE, MAX_UPDATE, Received, Shared};
+pub use shared::{MAX_STATE, MAX_UPDATE, Received, Relayed, Shared, TooLarge};
