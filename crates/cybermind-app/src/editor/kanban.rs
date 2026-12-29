@@ -206,8 +206,8 @@ impl Editor {
             Command::Up | Command::Down | Command::Left | Command::Right => {
                 self.choose_beside(command, cx)
             }
-            Command::MoveCardLeft | Command::MoveCardRight => {
-                self.move_chosen(command == Command::MoveCardRight, cx)
+            Command::MoveLeft | Command::MoveRight => {
+                self.move_chosen(command == Command::MoveRight, cx)
             }
             Command::ZoomIn => view.zoom_at(1.25, middle),
             Command::ZoomOut => view.zoom_at(0.8, middle),

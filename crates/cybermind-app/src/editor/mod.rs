@@ -848,7 +848,7 @@ impl Editor {
             Command::MoveUp | Command::MoveDown if is_sequence => {
                 self.move_steps(command == Command::MoveDown, cx)
             }
-            Command::MoveLeft | Command::MoveRight => {
+            Command::MoveLeft | Command::MoveRight if is_sequence => {
                 self.move_aside(command == Command::MoveRight, cx)
             }
             Command::AddLane => self.add_lane(window, cx),
@@ -905,7 +905,7 @@ impl Editor {
             Command::Timeline => self.toggle_timeline(cx),
             Command::Board => self.toggle_board(cx),
             Command::GroupCards(by) => self.group_cards(by, cx),
-            Command::MoveCardLeft | Command::MoveCardRight => {
+            Command::MoveLeft | Command::MoveRight => {
                 self.show_message("Cards are on the task board", cx)
             }
             Command::Assistant => self.toggle_assistant(window, cx),
