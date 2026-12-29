@@ -68,6 +68,10 @@ impl Ids {
         }
     }
 
+    pub fn are_random(&self) -> bool {
+        self.random.is_some()
+    }
+
     /// Whether there are ids left. Files can say any number.
     pub(crate) fn are_sound(&self) -> bool {
         self.next <= 2 * RANDOM_IDS
