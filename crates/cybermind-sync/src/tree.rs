@@ -1,7 +1,7 @@
 //! Makes a tree out of places that different people chose at the same time.
 //! Everyone who has the same places gets the same tree.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cybermind_core::TopicId;
 use cybermind_core::import::MAX_DEPTH;
@@ -39,10 +39,12 @@ pub(crate) struct Tree {
     /// Where every topic hangs, also those that nobody sees.
     pub spots: HashMap<TopicId, Spot>,
     pub floating: Vec<TopicId>,
+    /// Topics whose last move is ignored, and where they are instead.
+    pub returned: Vec<(TopicId, Spot)>,
 }
 
 pub(crate) fn grow(topics: &Topics, root: TopicId, is_diagram: bool) -> Tree {
-    let spots = without_loops(topics, root, is_diagram);
+    let (spots, returned) = without_loops(topics, root, is_diagram);
     // Topics in no tree at all, such as those below a topic that is gone, are
     // left out: nothing reaches them from the root.
     let mut below: HashMap<TopicId, Vec<TopicId>> = HashMap::new();
@@ -56,6 +58,7 @@ pub(crate) fn grow(topics: &Topics, root: TopicId, is_diagram: bool) -> Tree {
     }
     let mut tree = Tree {
         spots,
+        returned,
         ..Tree::default()
     };
     sort(&mut floating, topics);
@@ -100,12 +103,16 @@ impl Tree {
         sort(&mut found, topics);
         let is_child = |id: &TopicId| matches!(self.spots[id], Spot::Child(_));
         let children: Vec<TopicId> = found.iter().copied().filter(is_child).collect();
-        let covered = |id: TopicId| {
-            let (first, last) = topics[&id].covers?;
-            span(&children, first, last).map(|(first, last)| (first, last, id))
+        let ends: Vec<TopicId> = found.iter().copied().filter(|id| !is_child(id)).collect();
+        if ends.is_empty() {
+            return (found, Vec::new());
+        }
+        let places = places(&children);
+        let covered = |id: &TopicId| {
+            let (first, last) = topics[id].covers?;
+            span(&places, first, last).map(|(first, last)| (first, last, *id))
         };
-        let ends = found.iter().filter(|id| !is_child(id));
-        let summaries: Vec<_> = ends.filter_map(|id| covered(*id)).collect();
+        let summaries: Vec<_> = ends.iter().filter_map(covered).collect();
         let ends: HashSet<TopicId> = summaries.iter().map(|(.., id)| *id).collect();
         found.retain(|id| !ends.contains(id));
         for id in &found {
@@ -115,15 +122,18 @@ impl Tree {
     }
 }
 
+/// Where each child is among the others.
+pub(crate) type Places = HashMap<TopicId, usize>;
+
+pub(crate) fn places(children: &[TopicId]) -> Places {
+    let children = children.iter().enumerate();
+    children.map(|(place, id)| (*id, place)).collect()
+}
+
 /// The part of a range that is still there. Others may have moved or deleted
 /// its ends, or changed the order.
-pub(crate) fn span(
-    children: &[TopicId],
-    first: TopicId,
-    last: TopicId,
-) -> Option<(TopicId, TopicId)> {
-    let at = |id: TopicId| children.iter().position(|child| *child == id);
-    match (at(first), at(last)) {
+pub(crate) fn span(places: &Places, first: TopicId, last: TopicId) -> Option<(TopicId, TopicId)> {
+    match (places.get(&first), places.get(&last)) {
         (Some(from), Some(to)) if from <= to => Some((first, last)),
         (Some(_), Some(_)) => Some((last, first)),
         (Some(_), None) => Some((first, first)),
@@ -139,8 +149,13 @@ fn sort(ids: &mut [TopicId], topics: &Topics) {
 /// Where topics hang once the moves that would form a loop are ignored: in
 /// every loop the latest move, and of several the one of the topic with the
 /// highest id. The topic goes back to where it was before, or to the root if
-/// that was deleted: nobody wanted to delete the topic too.
-fn without_loops(topics: &Topics, root: TopicId, is_diagram: bool) -> HashMap<TopicId, Spot> {
+/// that was deleted: nobody wanted to delete the topic too. Also returns the
+/// topics that went back.
+fn without_loops(
+    topics: &Topics,
+    root: TopicId,
+    is_diagram: bool,
+) -> (HashMap<TopicId, Spot>, Vec<(TopicId, Spot)>) {
     let fitting = |spot: Spot| match spot {
         // The root of a sheet that someone replaced as a whole.
         Spot::Root => Spot::Child(root),
@@ -154,6 +169,7 @@ fn without_loops(topics: &Topics, root: TopicId, is_diagram: bool) -> HashMap<To
     };
     let mut spots: HashMap<TopicId, Spot> = topics.iter().map(spot).collect();
     let mut returned = HashSet::new();
+    let mut ignored = BTreeSet::new();
     let mut checked = HashSet::new();
     for start in topics.keys() {
         while let Some(ring) = find_loop(*start, &spots, &mut checked) {
@@ -169,10 +185,13 @@ fn without_loops(topics: &Topics, root: TopicId, is_diagram: bool) -> HashMap<To
                 // All of them are back where they were.
                 _ => (ring.into_iter().max().unwrap_or(root), Spot::Child(root)),
             };
+            ignored.insert(back.0);
             spots.insert(back.0, back.1);
         }
     }
-    spots
+    let ignored = ignored.into_iter().map(|id| (id, spots[&id]));
+    let ignored = ignored.collect();
+    (spots, ignored)
 }
 
 /// Whether something above this spot was deleted.

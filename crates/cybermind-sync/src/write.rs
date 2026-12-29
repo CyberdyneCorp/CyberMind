@@ -9,37 +9,51 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use cybermind_core::ids::Random;
-use cybermind_core::{Document, Sheet, Summary, TopicId};
+use cybermind_core::{Boundary, Document, Sheet, Summary, Topic, TopicId};
 
 use crate::files::Shelf;
 use crate::item::{Item, List};
-use crate::order::arrange;
-use crate::parts::{self, COVERS, Fields, GONE, MADE, ORDER, PLACE, Place, Spot, TopicParts, json};
+use crate::order::{arrange, tag};
+use crate::parts::{self, COVERS, Fields, MADE, ORDER, PLACE, Place, Spot, TopicParts, json};
 use crate::read::{Index, Reading, Records};
 
 /// New values of fields. Fields without a value are removed.
 pub(crate) type Changes = BTreeMap<(Item, String), Option<String>>;
 
-pub(crate) struct Writer<'a> {
+struct Writer<'a> {
     records: &'a Records,
     shelf: &'a mut Shelf,
     random: &'a mut Random,
+    client: u64,
+    /// Marks the order keys of this copy.
+    tag: String,
+    pinned: &'a HashSet<u64>,
     clock: u64,
     changes: Changes,
 }
 
 /// What must be written so that everyone sees `after`. Gives ids to new sheets.
+///
+/// Where topics hang and what ranges cover may differ from what the CRDT says,
+/// because of what others did. That is written only for the sheets in `pinned`:
+/// it is no change of this person, and may be different again when others undo
+/// what they did.
 pub(crate) fn compare(
     records: &Records,
     before: &Reading,
     after: &mut Document,
     shelf: &mut Shelf,
     random: &mut Random,
+    client: u64,
+    pinned: &HashSet<u64>,
 ) -> Result<Changes> {
     let mut writer = Writer {
         records,
         shelf,
         random,
+        client,
+        tag: tag(client),
+        pinned,
         clock: before.clock,
         changes: Changes::new(),
     };
@@ -51,6 +65,54 @@ pub(crate) fn compare(
     let mut changes = writer.changes;
     changes.retain(|key, value| is_new(&(key, value)));
     Ok(changes)
+}
+
+/// Writes down which moves are ignored. Nobody sees a difference, and it is
+/// nobody's change.
+pub(crate) fn settle(records: &Records, reading: &Reading) -> Result<Changes> {
+    let mut changes = Changes::new();
+    for (sheet, index) in &reading.sheets {
+        for (id, spot) in &index.returned {
+            let item = Item::Topic(*sheet, *id);
+            let known = records.get(item).map(parts::place_of).transpose()?;
+            if let Some(known) = known.flatten() {
+                let place = Place {
+                    spot: *spot,
+                    moved: reading.clock,
+                    ..known
+                };
+                changes.insert((item, PLACE.to_owned()), Some(json(&place)?));
+            }
+        }
+    }
+    Ok(changes)
+}
+
+/// The sheets where topics or ranges are not where they were meant to be.
+pub(crate) fn misplaced(meant: &Document, shown: &Document) -> HashSet<u64> {
+    let sheets = meant.sheets.iter().zip(&shown.sheets);
+    let wrong = sheets.filter(|(meant, shown)| !has_shape(shown, meant));
+    wrong.map(|(meant, _)| meant.id).collect()
+}
+
+/// Boundaries that were hidden may appear together with their topics.
+fn has_shape(shown: &Sheet, meant: &Sheet) -> bool {
+    let same_ranges = |shown: &Topic, meant: &Topic| {
+        let covers = |topic: &Topic| -> Vec<_> {
+            let summaries = topic.summaries.iter();
+            summaries.map(|s| (s.first, s.last, s.topic)).collect()
+        };
+        let frame = |frame: &Boundary| (frame.first, frame.last);
+        let frames: HashSet<_> = shown.boundaries.iter().map(frame).collect();
+        covers(shown) == covers(meant)
+            && meant.boundaries.iter().all(|b| frames.contains(&frame(b)))
+    };
+    let mut topics = meant.topics.iter();
+    shown.floating == meant.floating
+        && topics.all(|(id, meant)| {
+            let shown = shown.get(*id);
+            shown.is_some_and(|shown| shown.children == meant.children && same_ranges(shown, meant))
+        })
 }
 
 impl Writer<'_> {
@@ -76,14 +138,20 @@ impl Writer<'_> {
                 self.set(item, &name, Some(value));
             }
         }
-        self.set(item, GONE, None);
+        for mark in kept.into_iter().flat_map(parts::gone_marks) {
+            self.set(item, mark, None);
+        }
         if before.is_none() {
             self.set(item, MADE, Some("true".to_owned()));
         }
     }
 
     fn delete(&mut self, item: Item) {
-        self.set(item, GONE, Some("true".to_owned()));
+        self.set(
+            item,
+            &parts::gone_mark(self.client),
+            Some("true".to_owned()),
+        );
     }
 
     fn document(&mut self, reading: &Reading, after: &mut Document) -> Result<()> {
@@ -134,7 +202,7 @@ impl Writer<'_> {
         let known: Vec<_> = known
             .map(|(order, (_, key, _))| Some((order.as_deref()?, *key)))
             .collect();
-        for (order, (item, ..)) in arrange(&known, self.random).into_iter().zip(&items) {
+        for (order, (item, ..)) in arrange(&known, &self.tag).into_iter().zip(&items) {
             if let Some(order) = order {
                 self.set(*item, ORDER, Some(json(&order)?));
             }
@@ -193,7 +261,7 @@ impl Writer<'_> {
                 self.lists(after.id, *id, known.as_ref(), &new)?;
                 self.put(item, known.as_ref().map(|known| &known.fields), new.fields);
             }
-            if let Some(summary) = summary {
+            if let Some(summary) = summary.filter(|_| self.is_pinned(after)) {
                 self.set(item, COVERS, Some(json(&(summary.first, summary.last))?));
             }
         }
@@ -224,7 +292,7 @@ impl Writer<'_> {
         for (id, topic) in &after.topics {
             let known = before.and_then(|before| before.topics.get(id));
             let old = known.map_or(&[][..], |known| &known.boundaries);
-            if old == topic.boundaries && index.is_settled {
+            if old == topic.boundaries && !self.is_pinned(after) {
                 continue;
             }
             let mut split = |frames: &[_]| -> Result<Vec<Fields>> {
@@ -235,18 +303,25 @@ impl Writer<'_> {
             let (old, new) = (split(old)?, split(&topic.boundaries)?);
             let keys = index.frames.get(id).into_iter().flatten().copied();
             let item = |key| Item::Frame(after.id, key);
-            self.list(item, keys.zip(old).collect(), new)?;
+            let covers: Vec<_> = new.iter().map(|frame| frame.get(COVERS).cloned()).collect();
+            let keys = self.list(item, keys.zip(old).collect(), new)?;
+            if self.is_pinned(after) {
+                for (key, covers) in keys.into_iter().zip(covers) {
+                    self.set(item(key), COVERS, covers);
+                }
+            }
         }
         Ok(())
     }
 
     /// Writes a list whose items have keys that the document does not show.
+    /// Returns the keys.
     fn list(
         &mut self,
         item: impl Fn(u64) -> Item,
         before: Vec<(u64, Fields)>,
         after: Vec<Fields>,
-    ) -> Result<()> {
+    ) -> Result<Vec<u64>> {
         let found = pair(&before, &after);
         let kept: HashSet<usize> = found.iter().flatten().copied().collect();
         for (index, (key, _)) in before.iter().enumerate() {
@@ -258,19 +333,22 @@ impl Writer<'_> {
         for (found, fields) in found.into_iter().zip(after) {
             let known = found.map(|index| &before[index]);
             let key = known.map_or_else(|| self.random.id(), |(key, _)| *key);
-            let covers = fields.get(COVERS).cloned();
             self.put(item(key), known.map(|(_, fields)| fields), fields);
-            if covers.is_some() {
-                self.set(item(key), COVERS, covers);
-            }
             items.push((item(key), key, known.is_some()));
         }
-        self.sort(items)
+        let keys = items.iter().map(|(_, key, _)| *key).collect();
+        self.sort(items)?;
+        Ok(keys)
+    }
+
+    fn is_pinned(&self, sheet: &Sheet) -> bool {
+        self.pinned.contains(&sheet.id)
     }
 
     fn places(&mut self, before: Option<&Sheet>, after: &Sheet, index: &Index) -> Result<()> {
+        let is_pinned = self.is_pinned(after);
         let is_same = |old: Option<&[TopicId]>, new: &[TopicId]| {
-            index.is_settled && old.is_some_and(|old| old == new)
+            !is_pinned && old.is_some_and(|old| old == new)
         };
         self.hang(after.id, Spot::Root, &[after.root], index)?;
         if !is_same(before.map(|sheet| &sheet.floating[..]), &after.floating) {
@@ -281,26 +359,12 @@ impl Writer<'_> {
             if !is_same(known.map(|known| &known.children[..]), &topic.children) {
                 self.hang(after.id, Spot::Child(*id), &topic.children, index)?;
             }
-            let ends = |topic: &cybermind_core::Topic| -> Vec<TopicId> {
+            let ends = |topic: &Topic| -> Vec<TopicId> {
                 topic.summaries.iter().map(|s| s.topic).collect()
             };
             let (old, new) = (known.map(ends), ends(topic));
             if !is_same(old.as_deref(), &new) {
                 self.hang(after.id, Spot::Summary(*id), &new, index)?;
-            }
-        }
-        // Deleted topics stay where they are too, or they could appear again
-        // in another place.
-        let hidden = index
-            .spots
-            .iter()
-            .filter(|(id, _)| after.get(**id).is_none());
-        for (id, spot) in hidden.filter(|_| !index.is_settled) {
-            let item = Item::Topic(after.id, *id);
-            let known = self.records.get(item).map(parts::place_of).transpose()?;
-            if let Some(known) = known.flatten() {
-                let place = self.place(Some(known), *spot, Some(*spot), None);
-                self.set(item, PLACE, Some(json(&place)?));
             }
         }
         Ok(())
@@ -321,9 +385,10 @@ impl Writer<'_> {
                 Some((place.order.as_str(), id.0))
             })
             .collect();
-        let orders = arrange(&known, self.random);
+        let orders = arrange(&known, &self.tag);
         for ((id, place), order) in ids.iter().zip(places).zip(orders) {
-            let place = self.place(place, spot, index.spots.get(id).copied(), order);
+            let shown = index.spots.get(id).copied();
+            let place = self.place(place, spot, shown, order, self.pinned.contains(&sheet));
             self.set(Item::Topic(sheet, *id), PLACE, Some(json(&place)?));
         }
         Ok(())
@@ -336,26 +401,26 @@ impl Writer<'_> {
         spot: Spot,
         shown: Option<Spot>,
         order: Option<String>,
+        is_pinned: bool,
     ) -> Place {
-        match known {
-            Some(known) => Place {
-                order: order.unwrap_or(known.order),
-                spot,
-                moved: match known.spot == spot && shown == Some(spot) {
-                    true => known.moved,
-                    false => self.clock,
-                },
-                before: match shown == Some(spot) {
-                    true => known.before,
-                    false => shown,
-                },
-            },
-            None => Place {
+        let Some(known) = known else {
+            return Place {
                 order: order.unwrap_or_default(),
                 spot,
                 moved: 0,
                 before: None,
-            },
+            };
+        };
+        let order = order.unwrap_or(known.order);
+        let is_here = shown == Some(spot);
+        if is_here && (known.spot == spot || !is_pinned) {
+            return Place { order, ..known };
+        }
+        Place {
+            order,
+            spot,
+            moved: self.clock,
+            before: if is_here { known.before } else { shown },
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Pictures and attached files stay outside of the CRDT. It holds only their
 //! SHA-256, in the place where the document has the contents.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -53,6 +53,9 @@ pub(crate) struct Shelf {
     /// What the document holds now, by [`Blob::key`]. Large files must not be
     /// read again for every edit, and what is kept here keeps its key.
     known: HashMap<usize, (Digest, Blob)>,
+    /// All digests that a document ever had as contents. The clipboard may
+    /// still hold a topic with one, long after `known` has forgotten it.
+    stand_ins: HashSet<Digest>,
 }
 
 impl Shelf {
@@ -60,11 +63,15 @@ impl Shelf {
         Shelf {
             files,
             known: HashMap::new(),
+            stand_ins: HashSet::new(),
         }
     }
 
     /// What stands for the contents in the CRDT.
     pub fn put(&mut self, contents: &mut Blob) {
+        if as_digest(contents).is_some_and(|digest| self.stand_ins.contains(&digest)) {
+            return;
+        }
         let (digest, _) = self.known.entry(contents.key()).or_insert_with(|| {
             let digest = Digest::of(contents);
             self.files.put(digest, contents);
@@ -97,12 +104,13 @@ impl Fetch<'_> {
         let Some(digest) = as_digest(contents) else {
             return;
         };
-        let is_here = |old: &&Blob| as_digest(old) != Some(digest);
-        let old = self.old.get(&digest).filter(is_here).cloned();
+        let old = self.old.get(&digest).cloned();
         match old.or_else(|| self.shelf.files.get(digest)) {
             Some(found) => *contents = found,
             None => {
                 self.missing.insert(digest);
+                self.shelf.stand_ins.insert(digest);
+                return;
             }
         }
         let entry = (digest, contents.clone());

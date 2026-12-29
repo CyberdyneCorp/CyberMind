@@ -1,13 +1,13 @@
 //! Keys that sort items. There is always room for another one between two, so
 //! putting an item somewhere changes only that item.
 
-use cybermind_core::ids::Random;
-
 const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE: usize = DIGITS.len();
 /// Longer keys are replaced by shorter ones the next time.
 const LONG: usize = 100;
 const MAX: usize = 200;
+/// Digits of a tag.
+const TAG: usize = 3;
 
 /// Whether something can be put before and after the key.
 pub fn is_valid(key: &str) -> bool {
@@ -44,20 +44,43 @@ fn room(low: &str, high: Option<&str>) -> String {
     found
 }
 
-/// `count` keys in order between two others. Keys that two people make for the
-/// same place at once differ, and those of one person stay together.
-fn between(low: &str, high: Option<&str>, count: usize, random: &mut Random) -> Vec<String> {
+/// Marks the keys that one copy makes.
+pub fn tag(client: u64) -> String {
+    let places = (0..TAG as u32).map(|place| BASE.pow(place) as u64);
+    let digits = places.map(|place| DIGITS[(client / place % BASE as u64) as usize]);
+    digits.map(char::from).collect()
+}
+
+/// The part of a key up to its last tag, if it is ours.
+fn run<'a>(key: &'a str, tag: &str) -> Option<&'a str> {
+    let at = key.rfind(tag)?;
+    Some(&key[..at + tag.len()])
+}
+
+/// A beginning for new keys between `low` and `high`.
+///
+/// Whoever begins somewhere puts their tag into the key, and what they insert
+/// right after or before it keeps the part up to the tag. So it stays together
+/// when someone else inserts at the same point.
+fn start(low: &str, high: Option<&str>, tag: &str) -> String {
+    let high_run = high.and_then(|high| run(high, tag));
+    match (run(low, tag), high_run, high) {
+        (Some(run), ..) if high.is_none_or(|high| !high.starts_with(run)) => {
+            format!("{run}{}", room(&low[run.len()..], None))
+        }
+        (_, Some(run), Some(high)) if !low.starts_with(run) => {
+            format!("{run}{}", room("", Some(&high[run.len()..])))
+        }
+        _ => format!("{}{tag}{}", room(low, high), room("", None)),
+    }
+}
+
+/// `count` keys in order between two others.
+fn between(low: &str, high: Option<&str>, count: usize, tag: &str) -> Vec<String> {
     if count == 0 {
         return Vec::new();
     }
-    let mut start = room(low, high);
-    let mut digit = |from: usize| {
-        let chosen = from + (random.number() % (BASE - from) as u64) as usize;
-        DIGITS[chosen] as char
-    };
-    start.push(digit(0));
-    // Not a zero, or nothing would fit before it.
-    let end = digit(1);
+    let start = start(low, high, tag);
     let mut width = 0;
     while BASE.pow(width) < count {
         width += 1;
@@ -66,15 +89,17 @@ fn between(low: &str, high: Option<&str>, count: usize, random: &mut Random) -> 
         let digits = (0..width).rev();
         digits.map(move |place| DIGITS[index / BASE.pow(place) % BASE] as char)
     };
+    // Not a zero, or nothing would fit before it.
+    let end = (width > 0).then_some('1');
     (0..count)
-        .map(|index| start.chars().chain(number(index)).chain([end]).collect())
+        .map(|index| start.chars().chain(number(index)).chain(end).collect())
         .collect()
 }
 
 /// Finds keys for items in a new order. `known` holds the key and id of those
 /// that have one; equal keys are sorted by id. Returns the keys to change,
-/// which are as few as possible.
-pub fn arrange(known: &[Option<(&str, u64)>], random: &mut Random) -> Vec<Option<String>> {
+/// which are as few as possible. `tag` is that of this copy.
+pub fn arrange(known: &[Option<(&str, u64)>], tag: &str) -> Vec<Option<String>> {
     let stays = longest_rising(known);
     let mut changed = Vec::with_capacity(known.len());
     let mut low = "";
@@ -85,7 +110,7 @@ pub fn arrange(known: &[Option<(&str, u64)>], random: &mut Random) -> Vec<Option
         match kept {
             // Nothing fits between equal keys, so the second one changes too.
             Some(key) if waiting == 0 || key > low => {
-                let keys = between(low, Some(key), waiting, random);
+                let keys = between(low, Some(key), waiting, tag);
                 changed.extend(keys.into_iter().map(Some));
                 changed.push(None);
                 (low, waiting) = (key, 0);
@@ -93,11 +118,11 @@ pub fn arrange(known: &[Option<(&str, u64)>], random: &mut Random) -> Vec<Option
             _ => waiting += 1,
         }
     }
-    let keys = between(low, None, waiting, random);
+    let keys = between(low, None, waiting, tag);
     changed.extend(keys.into_iter().map(Some));
     let is_long = |key: &Option<String>| key.as_ref().is_some_and(|key| key.len() > LONG);
     if changed.iter().any(is_long) {
-        let all = between("", None, known.len(), random);
+        let all = between("", None, known.len(), tag);
         return all.into_iter().map(Some).collect();
     }
     changed
@@ -131,15 +156,19 @@ fn longest_rising(known: &[Option<(&str, u64)>]) -> Vec<bool> {
 
 #[cfg(test)]
 mod tests {
+    use cybermind_core::ids::Random;
+
     use super::*;
 
+    const MINE: &str = "abc";
+
     /// Applies `arrange` to a list of ids that have keys or not.
-    fn put(list: &mut [(Option<String>, u64)], random: &mut Random) -> usize {
+    fn put(list: &mut [(Option<String>, u64)], tag: &str) -> usize {
         let known: Vec<_> = list
             .iter()
             .map(|(key, id)| Some((key.as_deref()?, *id)))
             .collect();
-        let changed = arrange(&known, random);
+        let changed = arrange(&known, tag);
         let count = changed.iter().flatten().count();
         for (item, key) in list.iter_mut().zip(changed) {
             item.0 = key.or(item.0.take());
@@ -157,40 +186,76 @@ mod tests {
     fn keys_follow_any_order_and_few_change() {
         let mut random = Random::new(1);
         let mut list: Vec<_> = (0..500).map(|id| (None, id)).collect();
-        assert_eq!(put(&mut list, &mut random), 500);
-        assert_eq!(put(&mut list, &mut random), 0);
+        assert_eq!(put(&mut list, MINE), 500);
+        assert_eq!(put(&mut list, MINE), 0);
         for id in 500..1000 {
             let from = random.number() as usize % list.len();
             let item = list.remove(from);
             list.insert(random.number() as usize % (list.len() + 1), item);
             list.insert(random.number() as usize % (list.len() + 1), (None, id));
-            assert!(put(&mut list, &mut random) <= 2);
+            assert!(put(&mut list, MINE) <= 2);
         }
         list.reverse();
-        put(&mut list, &mut random);
+        put(&mut list, MINE);
     }
 
     #[test]
     fn there_is_always_room_in_the_same_place() {
         for place in [0, 1, 2] {
-            let mut random = Random::new(2);
             let mut list = vec![(None, 0), (None, 1)];
-            put(&mut list, &mut random);
+            put(&mut list, MINE);
             for id in 2..800 {
                 list.insert(place.min(list.len()), (None, id));
-                put(&mut list, &mut random);
+                put(&mut list, MINE);
             }
         }
     }
 
     #[test]
     fn equal_keys_make_room_when_needed() {
-        let mut random = Random::new(3);
         let key = |key: &str| Some(key.to_owned());
         let mut list = vec![(key("V"), 1), (key("V"), 2), (key("V"), 3), (key("W"), 4)];
-        assert_eq!(put(&mut list, &mut random), 0);
+        assert_eq!(put(&mut list, MINE), 0);
         list.insert(1, (None, 9));
-        assert_eq!(put(&mut list, &mut random), 3);
+        assert_eq!(put(&mut list, MINE), 3);
+    }
+
+    /// Inserts ten items one by one, and returns them.
+    fn insert_all(
+        start: &[(Option<String>, u64)],
+        at: usize,
+        step: usize,
+        first_id: u64,
+        tag: &str,
+    ) -> Vec<(Option<String>, u64)> {
+        let mut list = start.to_vec();
+        for number in 0..10 {
+            list.insert(at + step * number, (None, first_id + number as u64));
+            put(&mut list, tag);
+        }
+        list.retain(|(_, id)| *id >= first_id);
+        list
+    }
+
+    #[test]
+    fn runs_of_two_people_do_not_mix() {
+        let mut start = vec![(None, 0), (None, 1), (None, 2)];
+        put(&mut start, MINE);
+        // One of them made the items that are there, or someone else did.
+        let people = [(1, ["xyz", "yyy"]), (3, ["xyz", MINE]), (0, [MINE, "xyz"])];
+        for (at, [ann, bob]) in people {
+            // Forwards, and always at the same place.
+            for step in [1, 0] {
+                let mut all = start.clone();
+                all.extend(insert_all(&start, at, step, 100, ann));
+                all.extend(insert_all(&start, at, step, 200, bob));
+                all.sort();
+                let mut order: Vec<u64> = all.iter().map(|(_, id)| id / 100).collect();
+                order.retain(|person| *person > 0);
+                order.dedup();
+                assert_eq!(order.len(), 2, "{all:?}");
+            }
+        }
     }
 
     #[test]

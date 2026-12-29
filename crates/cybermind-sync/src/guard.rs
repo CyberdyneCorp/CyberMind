@@ -4,7 +4,7 @@
 //! format, and everything else is refused here: other kinds of content, numbers
 //! that promise more than the bytes hold, and clocks that would overflow.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -27,9 +27,37 @@ pub(crate) struct Run {
     pub end: u32,
 }
 
-/// Returns which changes the update has.
-pub(crate) fn inspect(update: &[u8]) -> Result<Vec<Run>> {
-    let mut bytes = Bytes(update);
+/// What an update has, and what must be there before it.
+#[derive(Debug, Default)]
+pub(crate) struct Outline {
+    pub runs: Vec<Run>,
+    /// How many changes of each client it refers to. They may be its own.
+    pub needs: HashMap<u64, u32>,
+}
+
+impl Outline {
+    /// Whether nothing is missing for someone who has this many changes of
+    /// each client. This is cheap, unlike trying the update.
+    pub fn fits(&self, known: impl Fn(u64) -> u32) -> bool {
+        let own: HashMap<u64, u32> = self.runs.iter().map(|run| (run.client, run.end)).collect();
+        let is_there = |(client, end): (&u64, &u32)| {
+            *end <= known(*client) || own.get(client).is_some_and(|own| end <= own)
+        };
+        self.runs.iter().all(|run| run.start <= known(run.client))
+            && self.needs.iter().all(is_there)
+    }
+
+    /// The last change of a client that is in the update or needed by it.
+    pub fn end(&self, client: u64) -> u32 {
+        let runs = self.runs.iter().filter(|run| run.client == client);
+        let needed = self.needs.get(&client).copied();
+        runs.map(|run| run.end).chain(needed).max().unwrap_or(0)
+    }
+}
+
+/// Finds out what the update has.
+pub(crate) fn inspect(update: &[u8]) -> Result<Outline> {
+    let mut bytes = Bytes::new(update);
     let mut runs = Vec::new();
     let mut clients = HashSet::new();
     for _ in 0..bytes.number(u64::MAX)? {
@@ -51,28 +79,49 @@ pub(crate) fn inspect(update: &[u8]) -> Result<Vec<Run>> {
         });
     }
     bytes.deletions()?;
-    ensure!(bytes.0.is_empty(), "there is something after the update");
-    Ok(runs)
+    ensure!(bytes.left.is_empty(), "there is something after the update");
+    let needs = bytes.needs;
+    Ok(Outline { runs, needs })
 }
 
 /// Looks through a state vector, which says what someone has.
 pub(crate) fn inspect_version(version: &[u8]) -> Result<()> {
-    let mut bytes = Bytes(version);
+    let mut bytes = Bytes::new(version);
     for _ in 0..bytes.number(u64::MAX)? {
         bytes.number(MAX_CLIENT)?;
         bytes.number(MAX_CLOCK)?;
     }
-    ensure!(bytes.0.is_empty(), "there is something after the version");
+    ensure!(
+        bytes.left.is_empty(),
+        "there is something after the version"
+    );
     Ok(())
 }
 
-/// What is left to read.
-struct Bytes<'a>(&'a [u8]);
+struct Bytes<'a> {
+    left: &'a [u8],
+    /// See [`Outline::needs`].
+    needs: HashMap<u64, u32>,
+}
 
 impl<'a> Bytes<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Bytes {
+            left: bytes,
+            needs: HashMap::new(),
+        }
+    }
+
+    fn need(&mut self, client: u64, end: u64) -> Result<()> {
+        let end = u32::try_from(end)?;
+        let known = self.needs.entry(client).or_default();
+        *known = end.max(*known);
+        Ok(())
+    }
+
     fn byte(&mut self) -> Result<u8> {
-        let (first, rest) = self.0.split_first().context("the update ends early")?;
-        self.0 = rest;
+        let (first, rest) = self.left.split_first().context("the update ends early")?;
+        self.left = rest;
         Ok(*first)
     }
 
@@ -93,17 +142,16 @@ impl<'a> Bytes<'a> {
     fn text(&mut self) -> Result<&'a str> {
         let length = usize::try_from(self.number(u64::MAX)?)?;
         let (text, rest) = self
-            .0
+            .left
             .split_at_checked(length)
             .context("the update ends early")?;
-        self.0 = rest;
+        self.left = rest;
         Ok(std::str::from_utf8(text)?)
     }
 
     fn id(&mut self) -> Result<()> {
-        self.number(MAX_CLIENT)?;
-        self.number(MAX_CLOCK)?;
-        Ok(())
+        let (client, clock) = (self.number(MAX_CLIENT)?, self.number(MAX_CLOCK)?);
+        self.need(client, clock + 1)
     }
 
     /// Returns the length of the block.
@@ -162,6 +210,7 @@ impl<'a> Bytes<'a> {
             for _ in 0..self.number(u64::MAX)? {
                 let (start, length) = (self.number(MAX_CLOCK)?, self.number(MAX_CLOCK)?);
                 ensure!(start + length < MAX_CLOCK, "a deletion is too long");
+                self.need(client, start + length)?;
             }
         }
         Ok(())

@@ -25,8 +25,10 @@ pub(crate) const NOTE: &str = "note";
 /// more, although fields that others have changed stay.
 pub(crate) const MADE: &str = "made";
 /// Set on items that were deleted. They stay, so that undoing the deletion
-/// also brings back what others changed in the meantime.
-pub(crate) const GONE: &str = "gone";
+/// also brings back what others changed in the meantime. Everyone who deletes
+/// an item sets a field of their own that begins with this, so it is back when
+/// all of them have undone it.
+const GONE: &str = "gone-";
 /// Sorts sheets, lines, frames and entries.
 pub(crate) const ORDER: &str = "order";
 /// The same for topics, see [`Place`].
@@ -75,6 +77,18 @@ pub(crate) struct Place {
     /// loop with the move of someone else.
     #[serde(default)]
     pub before: Option<Spot>,
+}
+
+pub(crate) fn gone_mark(client: u64) -> String {
+    format!("{GONE}{client}")
+}
+
+pub(crate) fn gone_marks(fields: &Fields) -> impl Iterator<Item = &String> {
+    fields.keys().filter(|name| name.starts_with(GONE))
+}
+
+pub(crate) fn is_gone(fields: &Fields) -> bool {
+    gone_marks(fields).next().is_some()
 }
 
 pub(crate) fn json(value: &impl Serialize) -> Result<String> {

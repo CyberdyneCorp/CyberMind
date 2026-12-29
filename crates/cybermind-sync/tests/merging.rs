@@ -610,6 +610,355 @@ fn pictures_stay_outside_and_can_arrive_later() {
     assert_eq!(bob.document(), ann.document());
 }
 
+/// The clipboard holds what a topic looked like before its picture arrived.
+#[test]
+fn topics_can_be_copied_before_their_pictures_arrive() {
+    let files = Store::default();
+    let mut ann = Shared::new_with(&map(), Box::new(files.clone()), 1).unwrap();
+    let a = find(sheet(&ann), "a");
+    edit(&mut ann, |s| s.edit(a, |c| c.image = Some(picture(5))));
+    let digest = Digest::of(&picture(5).data);
+    for is_cut in [true, false] {
+        let elsewhere = Store::default();
+        let mut bob = Shared::open_with(&ann.state(), Box::new(elsewhere.clone()), 2).unwrap();
+        let clipboard = sheet(&bob).tree(a);
+        if is_cut {
+            edit(&mut bob, |sheet| sheet.remove(a));
+            assert!(bob.missing_files().is_empty());
+        } else {
+            edit(&mut bob, |s| s.edit(s.root, |c| c.title = "other".into()));
+        }
+        edit(&mut bob, |sheet| {
+            sheet.append(sheet.root, clipboard.clone())
+        });
+        assert_eq!(Vec::from_iter(bob.missing_files()), [&digest]);
+
+        let eve = Shared::open_with(&bob.state(), Box::new(files.clone()), 3).unwrap();
+        let images = |person: &Shared| -> Vec<Picture> {
+            let topics = sheet(person).topics.values();
+            topics.filter_map(|t| t.content.image.clone()).collect()
+        };
+        assert!(images(&eve).iter().all(|image| *image == picture(5)));
+        assert_eq!(images(&eve).len(), if is_cut { 1 } else { 2 });
+
+        elsewhere.0.borrow_mut().insert(digest, picture(5).data);
+        bob.refresh_files().unwrap();
+        assert_eq!(bob.document(), eve.document());
+        // The clipboard is older than the picture now.
+        edit(&mut bob, |sheet| sheet.append(sheet.root, clipboard));
+        assert!(images(&bob).iter().all(|image| *image == picture(5)));
+    }
+}
+
+#[test]
+fn undo_does_not_bring_back_an_ignored_move() {
+    // Whether it is someone else who undoes, or one of the two.
+    for who in [2, 0] {
+        let mut people = people::<3>(&map());
+        let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&people[0]), title));
+        edit(&mut people[0], |sheet| assert!(sheet.move_to(a, b, 0)));
+        edit(&mut people[1], |sheet| assert!(sheet.move_to(b, a, 0)));
+        meet(&mut people);
+        edit(&mut people[who], |s| s.edit(c, |c| c.title = "C".into()));
+        meet(&mut people);
+        let mover = usize::from(who == 0);
+        edit(&mut people[mover], |s| assert!(s.move_to(a, s.root, 0)));
+        meet(&mut people);
+        people[who].undo().unwrap().unwrap();
+        meet(&mut people);
+        assert_eq!(titles(sheet(&people[0]), "root"), ["a", "b", "c"]);
+    }
+}
+
+#[test]
+fn a_topic_whose_move_is_ignored_can_be_deleted_with_its_branch() {
+    let mut people = people::<3>(&map());
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&people[0]), title));
+    edit(&mut people[0], |sheet| assert!(sheet.move_to(b, c, 0)));
+    meet(&mut people);
+    edit(&mut people[0], |sheet| assert!(sheet.move_to(a, b, 0)));
+    edit(&mut people[1], |sheet| assert!(sheet.move_to(b, a, 0)));
+    meet(&mut people);
+    // `b` went back below `c`. It does not go to the root when `c` is deleted.
+    assert_eq!(titles(sheet(&people[2]), "c"), ["b", "c1", "c2"]);
+    let whole = people[2].document().clone();
+    edit(&mut people[2], |sheet| assert!(sheet.remove(c)));
+    assert_eq!(sheet(&people[2]).topics.len(), 1);
+    meet(&mut people);
+    people[2].undo().unwrap().unwrap();
+    meet(&mut people);
+    assert_eq!(people[0].document(), &whole);
+}
+
+/// A move could make something appear that its author did not see.
+#[test]
+fn a_change_does_only_what_its_author_saw() {
+    let mut people = people::<2>(&map());
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&people[0]), title));
+    edit(&mut people[0], |sheet| {
+        sheet.add_boundary(&[b, c]);
+        sheet.add_summary(&[c], "sum").unwrap();
+    });
+    edit(&mut people[1], |sheet| assert!(sheet.move_to(c, a, 0)));
+    meet(&mut people);
+    let before = people[1].document().clone();
+    let (meant, _) = edit(&mut people[1], |sheet| {
+        assert!(sheet.move_to(c, sheet.root, 9));
+        sheet.clone()
+    });
+    // `sum` was a subtopic before, and the boundary only around `b`.
+    assert_eq!(titles(&meant, "root"), ["sum", "a", "b", "c"]);
+    assert_eq!(sheet(&people[1]).topics, meant.topics);
+    meet(&mut people);
+    people[1].undo().unwrap().unwrap();
+    meet(&mut people);
+    assert_eq!(people[0].document(), &before);
+}
+
+#[test]
+fn ranges_grow_back_when_a_deletion_is_undone() {
+    let mut people = people::<3>(&map());
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&people[0]), title));
+    edit(&mut people[0], |sheet| {
+        sheet.add_boundary(&[a, c]);
+        sheet.add_summary(&[a, c], "sum").unwrap();
+        sheet.add_summary(&[c], "sum of c").unwrap();
+    });
+    let ranges = |person: &Shared| {
+        let root = sheet(person).topic(sheet(person).root);
+        let frames = root.boundaries.iter().map(|b| (b.first, b.last));
+        let summaries = root.summaries.iter().map(|s| (s.first, s.last));
+        frames.chain(summaries).collect::<Vec<_>>()
+    };
+    let before = ranges(&people[0]);
+    assert_eq!(before, [(a, c), (a, c), (c, c)]);
+    // Bob does not know of them yet.
+    edit(&mut people[1], |sheet| sheet.remove(c));
+    meet(&mut people);
+    assert_eq!(ranges(&people[2]), [(a, a), (a, a)]);
+    assert!(titles(sheet(&people[2]), "root").contains(&"sum of c".to_owned()));
+    // Neither another change, nor one next to them, writes that down.
+    edit(&mut people[2], |s| s.edit(b, |c| c.title = "B".into()));
+    edit(&mut people[2], |s| s.append(s.root, TopicTree::new("d")));
+    meet(&mut people);
+    people[1].undo().unwrap().unwrap();
+    meet(&mut people);
+    assert_eq!(ranges(&people[0]), before);
+    assert_eq!(titles(sheet(&people[0]), "root"), ["a", "B", "c", "d"]);
+}
+
+#[test]
+fn topics_added_one_by_one_stay_together() {
+    // At the end, between two topics, and always at the same place.
+    for (at, step) in [(3, 1), (1, 1), (1, 0)] {
+        let mut people = people::<2>(&map());
+        for (person, name) in people.iter_mut().zip(["ann", "bob"]) {
+            for number in 0..5 {
+                let tree = TopicTree::new(name);
+                edit(person, |s| s.insert(s.root, at + step * number, tree));
+            }
+        }
+        meet(&mut people);
+        let mut titles = titles(sheet(&people[0]), "root");
+        assert_eq!(titles.len(), 13);
+        titles.dedup();
+        assert_eq!(titles.len(), 5, "{titles:?}");
+    }
+}
+
+#[test]
+fn a_note_survives_undo_and_redo_of_its_topic() {
+    let [mut ann, mut bob] = people(&map());
+    let tree = TopicTree::new("new");
+    let (new, update) = edit(&mut ann, |s| s.append(s.root, tree));
+    bob.receive(&update).unwrap();
+    ann.undo().unwrap().unwrap();
+    ann.redo().unwrap().unwrap();
+    edit(&mut bob, |sheet| {
+        sheet.edit(new, |content| {
+            content.note = "offline note".into();
+            content.labels.push("l".into());
+        });
+    });
+    let mut people = [ann, bob];
+    meet(&mut people);
+    let content = sheet(&people[0]).content(new);
+    assert_eq!(content.note, "offline note");
+    assert_eq!(content.labels, ["l"]);
+}
+
+/// Notes have a history of their own, which must keep pace with the steps.
+#[test]
+fn undo_goes_step_by_step_through_notes_and_other_changes() {
+    let [mut ann, mut bob] = people(&map());
+    let [a, b] = ["a", "b"].map(|title| find(sheet(&ann), title));
+    let write = |person: &mut Shared, id, note: &str| {
+        edit(person, |s| s.edit(id, |c| c.note = note.into())).1
+    };
+    let mut states = vec![ann.document().clone()];
+    for step in 0..6 {
+        let update = match step {
+            0 => write(&mut ann, a, "first"),
+            // It has a note too, but an empty one.
+            1 | 4 => edit(&mut ann, |s| s.append(s.root, TopicTree::new("new"))).1,
+            2 => write(&mut ann, b, "second"),
+            3 => edit(&mut ann, |s| s.edit(a, |c| c.title = "A".into())).1,
+            _ => write(&mut ann, a, "first and last"),
+        };
+        bob.receive(&update).unwrap();
+        states.push(ann.document().clone());
+    }
+    for _ in 0..2 {
+        for state in states.iter().rev().skip(1) {
+            bob.receive(&ann.undo().unwrap().unwrap()).unwrap();
+            assert!(ann.document() == state && bob.document() == state);
+        }
+        for state in &states[1..] {
+            bob.receive(&ann.redo().unwrap().unwrap()).unwrap();
+            assert!(ann.document() == state && bob.document() == state);
+        }
+    }
+    // Nothing is left of the last note, so the topic before it goes. The notes
+    // from earlier steps stay.
+    ann.receive(&write(&mut bob, a, "")).unwrap();
+    bob.receive(&ann.undo().unwrap().unwrap()).unwrap();
+    let topics = sheet(&ann).topics.len();
+    assert_eq!(topics, states[0].sheets[0].topics.len() + 1);
+    assert_eq!(sheet(&ann).content(b).note, "second");
+    ann.undo().unwrap();
+    assert_eq!(sheet(&ann).content(a).title, "a");
+    assert_eq!(sheet(&ann).content(b).note, "second");
+    ann.undo().unwrap();
+    assert_eq!(sheet(&ann).content(b).note, "");
+}
+
+/// Of two values set at once one is lost. Undo must not remove the field.
+#[test]
+fn undo_of_a_change_that_won_over_another_one() {
+    for who in [0, 1] {
+        let mut people = people::<2>(&map());
+        let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&people[0]), title));
+        for (index, person) in people.iter_mut().enumerate() {
+            let (parent, title) = [(b, "ann"), (c, "bob")][index];
+            edit(person, |s| s.edit(a, |c| c.title = title.into()));
+            edit(person, |sheet| assert!(sheet.move_to(a, parent, 0)));
+        }
+        meet(&mut people);
+        let shown = |person: &Shared| {
+            let topic = sheet(person).get(a).expect("the topic is lost");
+            (topic.parent.unwrap(), topic.content.title.clone())
+        };
+        let merged = shown(&people[0]);
+        let own = [(b, "ann".to_owned()), (c, "bob".to_owned())][who].clone();
+        while people[who].can_undo() {
+            people[who].undo().unwrap();
+        }
+        meet(&mut people);
+        let root = sheet(&people[0]).root;
+        let undone = shown(&people[0]);
+        assert_eq!(undone.0, if merged.0 == own.0 { root } else { merged.0 });
+        assert_eq!(undone.1, if merged.1 == own.1 { "a" } else { &merged.1 });
+        while people[who].can_redo() {
+            people[who].redo().unwrap();
+        }
+        meet(&mut people);
+        assert_eq!(shown(&people[0]), merged);
+    }
+}
+
+#[test]
+fn undo_skips_a_change_that_nothing_is_left_of() {
+    let [mut ann, mut bob] = people(&map());
+    let [a, b] = ["a", "b"].map(|title| find(sheet(&ann), title));
+    let rename = |person: &mut Shared, id, title: &str| {
+        edit(person, |s| s.edit(id, |c| c.title = title.into())).1
+    };
+    for (id, title) in [(a, "ann a"), (b, "ann b")] {
+        bob.receive(&rename(&mut ann, id, title)).unwrap();
+    }
+    ann.receive(&rename(&mut bob, b, "bob")).unwrap();
+    bob.receive(&ann.undo().unwrap().unwrap()).unwrap();
+    assert!(!ann.can_undo());
+    assert_eq!(titles(sheet(&ann), "root"), ["a", "bob", "c"]);
+    assert_eq!(ann.document(), bob.document());
+}
+
+#[test]
+fn a_topic_is_back_when_all_who_deleted_it_undo_that() {
+    for order in [[0, 1], [1, 0]] {
+        let mut people = people::<2>(&map());
+        let a = find(sheet(&people[0]), "a");
+        for person in &mut people {
+            edit(person, |sheet| assert!(sheet.remove(a)));
+        }
+        meet(&mut people);
+        for (undone, person) in order.into_iter().enumerate() {
+            assert!(!has(sheet(&people[0]), "a"), "{undone}");
+            people[person].undo().unwrap().unwrap();
+            meet(&mut people);
+        }
+        assert!(has(sheet(&people[0]), "a"));
+    }
+}
+
+/// Several changes together may be larger than one may be.
+#[test]
+fn everything_that_is_given_out_can_be_received() {
+    let [mut ann, mut bob] = people(&map());
+    let topics = ["a", "b", "c"].map(|title| find(sheet(&ann), title));
+    let large = |letter: &str| letter.repeat(4 << 20);
+    for id in topics {
+        edit(&mut bob, |s| s.edit(id, |c| c.title = large("x")));
+    }
+    let missing = bob.changes_since(&ann.version()).unwrap();
+    assert!(missing.len() > cybermind_sync::MAX_UPDATE);
+    ann.receive(&missing).unwrap();
+    assert!(ann.document() == bob.document());
+
+    for id in topics {
+        let edit = |d: &mut Document| d.sheets[0].edit(id, |c| c.title = large("y"));
+        let update = bob.change_merged("key", edit).unwrap().1.unwrap();
+        ann.receive(&update).unwrap();
+    }
+    for step in [Shared::undo, Shared::redo] {
+        let update = step(&mut bob).unwrap().unwrap();
+        assert!(update.len() > cybermind_sync::MAX_UPDATE);
+        ann.receive(&update).unwrap();
+        assert!(ann.document() == bob.document());
+    }
+}
+
+/// Undo can make a document too large, if others have added much since.
+#[test]
+fn a_step_that_makes_the_document_too_large_is_refused() {
+    let [mut ann, mut bob] = people(&map());
+    let ids: Vec<TopicId> = sheet(&ann).topics.keys().copied().collect();
+    let fill = |person: &mut Shared, ids: &[TopicId], letter: &str| {
+        let text = letter.repeat(7 << 20);
+        for id in ids {
+            edit(person, |s| s.edit(*id, |c| c.title = text.clone()));
+        }
+    };
+    fill(&mut ann, &ids[..5], "x");
+    edit(&mut ann, |sheet| {
+        for id in &ids[..5] {
+            sheet.edit(*id, |content| content.title = "short".into());
+        }
+    });
+    bob.receive(&ann.state()).unwrap();
+    fill(&mut bob, &ids[5..], "y");
+    ann.receive(&bob.state()).unwrap();
+
+    let before = ann.document().clone();
+    assert!(ann.undo().is_err());
+    assert!(ann.document() == &before);
+    assert!(ann.can_undo() && !ann.can_redo());
+    // The others can still follow.
+    let (_, update) = edit(&mut ann, |s| s.edit(ids[0], |c| c.title = "on".into()));
+    assert_eq!(bob.receive(&update).unwrap(), Received::Merged);
+    assert!(ann.document() == bob.document());
+}
+
 #[test]
 fn a_change_that_others_could_not_read_is_refused() {
     let [mut ann] = people(&map());

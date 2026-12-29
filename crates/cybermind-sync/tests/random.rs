@@ -15,7 +15,7 @@ use common::*;
 use cybermind_core::diagram::{Align, Kind, Row};
 use cybermind_core::ids::Random;
 use cybermind_core::*;
-use cybermind_sync::Shared;
+use cybermind_sync::{Files, Shared};
 
 const ROUNDS: u64 = 30;
 const STEPS: usize = 60;
@@ -133,9 +133,7 @@ fn change_sheet(sheet: &mut Sheet, dice: &mut Dice) {
             let trees: Vec<_> = trees.filter(|tree| tree.count() < 30).collect();
             let mut lines = sheet.relationships.clone();
             lines.truncate(10);
-            if sheet.is_diagram() {
-                sheet.paste(two, trees, &lines);
-            }
+            sheet.paste(two, trees, &lines);
         }
         15 => {
             sheet.link_topics(one, two);
@@ -275,20 +273,51 @@ fn change_content(content: &mut Content, linked: TopicId, dice: &mut Dice) {
 struct Person {
     shared: Shared,
     mail: Vec<Vec<u8>>,
+    /// What they have of the pictures and files.
+    files: Store,
 }
 
-fn step(people: &mut [Person], dice: &mut Dice, files: &Store) {
+impl Person {
+    fn join(state: &[u8], seed: u64) -> Person {
+        let files = Store::default();
+        let shared = Shared::open_with(state, Box::new(files.clone()), seed).unwrap();
+        Person {
+            shared,
+            mail: Vec::new(),
+            files,
+        }
+    }
+}
+
+/// Someone gets the files that they miss. Everyone together has them all.
+fn fetch_files(people: &mut [Person], who: usize) {
+    let missing = people[who].shared.missing_files().clone();
+    for digest in missing {
+        let found = people.iter().find_map(|person| person.files.get(digest));
+        let found = found.expect("nobody has a file");
+        people[who].files.0.borrow_mut().insert(digest, found);
+    }
+    people[who].shared.refresh_files().unwrap();
+    assert!(people[who].shared.missing_files().is_empty());
+}
+
+fn step(people: &mut [Person], dice: &mut Dice) {
     let who = dice.below(people.len());
+    if dice.chance(5) {
+        fetch_files(people, who);
+    }
     let person = &mut people[who];
     let sent = match dice.below(20) {
         0..9 => {
+            // A file that is put in again is there everywhere.
+            let has_files = person.shared.missing_files().is_empty();
             let mut meant = None;
             let changed = person.shared.change(|document| {
                 change_document(document, dice);
                 meant = Some(document.clone());
             });
             let update = changed.unwrap().1;
-            check_meant(&meant.unwrap(), person.shared.document());
+            check_meant(&meant.unwrap(), person.shared.document(), has_files);
             update
         }
         9 => {
@@ -304,7 +333,8 @@ fn step(people: &mut [Person], dice: &mut Dice, files: &Store) {
             // The app was closed and opened again.
             let state = person.shared.state();
             let seed = dice.0.number();
-            person.shared = Shared::open_with(&state, Box::new(files.clone()), seed).unwrap();
+            let files = Box::new(person.files.clone());
+            person.shared = Shared::open_with(&state, files, seed).unwrap();
             None
         }
         _ => {
@@ -331,7 +361,7 @@ fn step(people: &mut [Person], dice: &mut Dice, files: &Store) {
 
 /// The author sees what they did. Only something that was hidden because of
 /// the changes of others may appear with it.
-fn check_meant(meant: &Document, shown: &Document) {
+fn check_meant(meant: &Document, shown: &Document, has_files: bool) {
     assert_eq!(meant.sheets.len(), shown.sheets.len());
     for (meant, shown) in meant.sheets.iter().zip(&shown.sheets) {
         assert_eq!((meant.root, &meant.floating), (shown.root, &shown.floating));
@@ -343,15 +373,21 @@ fn check_meant(meant: &Document, shown: &Document) {
         assert!(different.is_empty(), "{different:?} are only on one side");
         for (meant, shown) in meant.topics.values().zip(shown.topics.values()) {
             assert_eq!(meant.children, shown.children);
-            assert_eq!(meant.summaries, shown.summaries);
-            assert_eq!(meant.content, shown.content);
+            let covers = |topic: &Topic| -> Vec<_> {
+                let all = topic.summaries.iter();
+                all.map(|s| (s.first, s.last, s.topic)).collect()
+            };
+            assert_eq!(covers(meant), covers(shown));
+            assert!(!has_files || meant.summaries == shown.summaries);
+            assert!(!has_files || meant.content == shown.content);
             assert_eq!(meant.position, shown.position);
         }
         assert!(
-            meant
-                .relationships
-                .iter()
-                .all(|line| shown.relationships.contains(line))
+            !has_files
+                || meant
+                    .relationships
+                    .iter()
+                    .all(|line| shown.relationships.contains(line))
         );
     }
 }
@@ -371,26 +407,32 @@ fn round(seed: u64) {
     let mut people = vec![Person {
         shared: first,
         mail: Vec::new(),
+        files,
     }];
     for _ in 0..1 + dice.below(4) {
-        let seed = dice.0.number();
-        let shared = Shared::open_with(&state, Box::new(files.clone()), seed).unwrap();
-        people.push(Person {
-            shared,
-            mail: Vec::new(),
-        });
+        people.push(Person::join(&state, dice.0.number()));
     }
     for _ in 0..STEPS {
-        step(&mut people, &mut dice, &files);
+        step(&mut people, &mut dice);
     }
-    for person in &mut people {
+    meet_all(&mut people, &mut dice);
+    let state = people[0].shared.state();
+    people.push(Person::join(&state, dice.0.number()));
+    check_undo(&mut people, &mut dice);
+    meet_all(&mut people, &mut dice);
+}
+
+/// Everyone gets everything, and has the same valid document.
+fn meet_all(people: &mut [Person], dice: &mut Dice) {
+    for who in 0..people.len() {
+        let person = &mut people[who];
         while !person.mail.is_empty() {
             let index = dice.below(person.mail.len());
             let update = person.mail.swap_remove(index);
             person.shared.receive(&update).unwrap();
         }
         assert!(!person.shared.is_waiting());
-        assert!(person.shared.missing_files().is_empty());
+        fetch_files(people, who);
     }
     let same = people[0].shared.document();
     same.sheets
@@ -399,9 +441,55 @@ fn round(seed: u64) {
     for person in &people[1..] {
         assert_eq!(person.shared.document(), same);
     }
+}
+
+/// The last person renames a topic. Whatever others do after that, undoing it
+/// changes nothing but this title.
+fn check_undo(people: &mut [Person], dice: &mut Dice) {
+    let last = people.len() - 1;
+    for _ in 0..3 {
+        let edit = |document: &mut Document| change_document(document, dice);
+        let update = people[last].shared.change(edit).unwrap().1;
+        for person in people.iter_mut() {
+            person.mail.extend(update.clone());
+        }
+    }
+    let topics = people[last].shared.document().sheets[0].all();
+    let topic = dice.pick(&topics).unwrap();
+    let title = |document: &Document, sheet: u64| {
+        let sheet = &document.sheets[document.sheet_with_id(sheet)?];
+        Some(sheet.get(topic)?.content.title.clone())
+    };
+    let sheet = people[last].shared.document().sheets[0].id;
+    let old = title(people[last].shared.document(), sheet).unwrap();
+    let rename = |document: &mut Document| {
+        document.sheets[0].edit(topic, |content| content.title = "renamed".into());
+    };
+    let update = people[last].shared.change(rename).unwrap().1.unwrap();
+    people.iter_mut().for_each(|p| p.mail.push(update.clone()));
+    // Nobody else may have the files that the last one added.
+    let files = people[last].files.0.borrow().clone();
+    people[0].files.0.borrow_mut().extend(files);
+    for _ in 0..STEPS / 4 {
+        step(&mut people[..last], dice);
+    }
+    // They all know everything, so the last one can learn it from anyone.
+    meet_all(&mut people[..last], dice);
     let state = people[0].shared.state();
-    let joined = Shared::open_with(&state, Box::new(files), dice.0.number()).unwrap();
-    assert_eq!(joined.document(), same);
+    let person = &mut people[last];
+    person.shared.receive(&state).unwrap();
+    let mut expected = person.shared.document().clone();
+    if title(&expected, sheet).as_deref() != Some("renamed") {
+        return;
+    }
+    let update = person.shared.undo().unwrap();
+    let index = expected.sheet_with_id(sheet).unwrap();
+    expected.sheets[index].edit(topic, |content| content.title = old);
+    assert_eq!(person.shared.document(), &expected);
+    person.mail.clear();
+    for person in people.iter_mut() {
+        person.mail.extend(update.clone());
+    }
 }
 
 fn setting(name: &str) -> Option<u64> {

@@ -404,6 +404,52 @@ fn waiting_updates_have_limits_and_bad_ones_are_dropped() {
     assert_eq!(ann.document(), bob.document());
 }
 
+/// What waits is not tried again and again, or a few bytes would make every
+/// other update slow.
+#[test]
+fn updates_that_wait_for_nothing_real_do_not_slow_others_down() {
+    let topics = (0..1000).map(|number| TopicTree::new(number.to_string()));
+    let sheet = Sheet::from_tree("Large", TopicTree::new("root").with(topics));
+    let [mut ann, mut bob] = people(&Document::from_sheet(sheet));
+    let root = ann.document().sheets[0].root;
+    let mut time = |title: &str| {
+        let (_, update) = edit(&mut bob, |s| s.edit(root, |c| c.title = title.into()));
+        let start = std::time::Instant::now();
+        assert_eq!(ann.receive(&update).unwrap(), Received::Merged);
+        let time = start.elapsed();
+        for client in 0..250_u8 {
+            // Deletes change 5 of a client that nobody knows. The second
+            // number of each pair says how many follow.
+            let deletion = [0, 1, 0x80 | client & 0x7f, 1 + (client >> 7), 1, 5, 1];
+            assert_eq!(ann.receive(&deletion).unwrap(), Received::Waiting);
+        }
+        time
+    };
+    let alone = time("one");
+    let together = time("two").min(time("three"));
+    assert!(together < alone * 10, "{alone:?} {together:?}");
+}
+
+#[test]
+fn documents_with_too_many_parts_are_refused() {
+    let [mut ann] = people(&map());
+    let state = ann.state();
+    let id = find(sheet(&ann), "a");
+    let labels = vec![String::new(); 100_000];
+    let change = |document: &mut Document| {
+        let sheet = &mut document.sheets[0];
+        sheet.edit(id, |content| content.labels = labels.clone());
+        sheet.edit(sheet.root, |content| content.labels = labels.clone());
+    };
+    assert!(ann.change(change).is_err());
+    assert_eq!(ann.state(), state);
+    let id = sheet(&ann).id;
+    let marks = (0..200_000).map(|key| (format!("line/{id}/{key}:gone-1"), Some("true")));
+    let update = forge(&ann, &marks.collect::<Vec<_>>());
+    assert_refused(&mut ann, &update, "too many lines");
+    assert_works(&mut ann);
+}
+
 /// Changes, removes and repeats bytes of real updates.
 #[test]
 fn damaged_updates_never_break_the_document() {

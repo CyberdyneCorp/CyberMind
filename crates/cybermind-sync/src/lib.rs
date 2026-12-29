@@ -8,6 +8,7 @@
 //! - `item.rs`, `parts.rs`: which parts of a document merge on their own.
 //! - `write.rs`: from a change of the document to changes of fields.
 //! - `read.rs`, `tree.rs`: from fields to a document that is always valid.
+//! - `undo.rs`: takes back one's own changes.
 //! - `files.rs`: pictures and attached files, which stay outside.
 //! - `guard.rs`: refuses updates that no CyberMind app makes.
 
@@ -19,6 +20,7 @@ mod parts;
 mod read;
 mod shared;
 mod tree;
+mod undo;
 mod write;
 
 pub use files::{Digest, Files};

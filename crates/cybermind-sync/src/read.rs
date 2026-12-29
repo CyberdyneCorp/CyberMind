@@ -16,11 +16,12 @@ use cybermind_core::{
 
 use crate::files::{Digest, Fetch, Shelf, visit_content, visit_original};
 use crate::item::{Item, List};
-use crate::parts::{self, Fields, GONE, MADE, ReadTopic, Spot};
-use crate::tree::{Hung, Loose, Topics, Tree, grow, span};
+use crate::parts::{self, Fields, MADE, ReadTopic, Spot};
+use crate::tree::{Hung, Loose, Places, Topics, Tree, grow, places, span};
 
-/// Most topics in a document, with those that were deleted.
-const MAX_TOPICS: usize = 100_000;
+/// Most topics, lines, boundaries, entries and sheets in a document, with those
+/// that were deleted.
+const MAX_ITEMS: usize = 200_000;
 
 /// Everything in the CRDT, by item. Copies share what did not change.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,7 +65,7 @@ impl Records {
                 Item::Entry(sheet, topic, ..) => self.0.contains_key(&Item::Topic(sheet, topic)),
                 _ => true,
             };
-            let is_there = fields.contains_key(MADE) && !fields.contains_key(GONE);
+            let is_there = fields.contains_key(MADE) && !parts::is_gone(fields);
             if !is_there || !is_read {
                 parts::check_hidden(*item, fields)?;
             }
@@ -78,7 +79,7 @@ impl Records {
         Ok(order
             .filter(|_| fields.contains_key(MADE))
             .map(|order| Sorted {
-                is_gone: fields.contains_key(GONE),
+                is_gone: parts::is_gone(fields),
                 order,
                 key,
             }))
@@ -109,12 +110,12 @@ pub(crate) struct Reading {
 }
 
 /// Where the parts of a sheet are in the CRDT.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Index {
-    /// Whether the CRDT says the same about the shape of the tree. Otherwise
-    /// the next change writes it down, so that nothing moves later on because
-    /// of a move that was ignored before.
-    pub is_settled: bool,
+    /// Topics whose last move is ignored because it would form a loop, and
+    /// where they are instead. The next change writes this down, or they would
+    /// move when someone else breaks up the loop later.
+    pub returned: Vec<(TopicId, Spot)>,
     /// Where each topic hangs, which may differ from what the CRDT says. Also
     /// those that are deleted.
     pub spots: HashMap<TopicId, Spot>,
@@ -124,19 +125,9 @@ pub(crate) struct Index {
     pub frames: HashMap<TopicId, Vec<u64>>,
 }
 
-impl Default for Index {
-    fn default() -> Self {
-        Index {
-            is_settled: true,
-            spots: HashMap::new(),
-            lines: Vec::new(),
-            frames: HashMap::new(),
-        }
-    }
-}
-
 impl Reading {
     pub fn new(records: &Records, shelf: &mut Shelf, random: &mut Random) -> Result<Reading> {
+        ensure!(records.0.len() <= MAX_ITEMS, "the map has too many parts");
         let fields = records.get(Item::Document);
         let document = parts::join_document(fields.context("the map is empty")?)?;
         let mut reading = Reading {
@@ -201,7 +192,7 @@ impl Reading {
             add_frames(&mut sheet, &mut index, unread.frames);
         }
         add_lines(&mut sheet, &mut index, unread.lines);
-        index.is_settled &= is_settled(&unread.topics, &tree);
+        index.returned = tree.returned;
         index.spots = tree.spots;
         let next = sheet.topics.last_key_value().map_or(0, |(id, _)| id.0);
         sheet.ids = Ids::random(next.saturating_add(1), Random::new(random.number()));
@@ -241,19 +232,16 @@ struct Unread {
 impl Unread {
     fn sort(records: &Records) -> Result<HashMap<u64, Unread>> {
         let mut sheets: HashMap<u64, Unread> = HashMap::new();
-        let mut count = 0;
         for (item, fields) in &records.0 {
             match *item {
                 Item::Topic(sheet, topic) => {
-                    count += 1;
-                    ensure!(count <= MAX_TOPICS, "the map has too many topics");
                     let read = read_topic(records, sheet, topic, fields)?;
                     let place = parts::place_of(fields)?;
                     if let Some(place) = place.filter(|_| fields.contains_key(MADE)) {
                         let unread = sheets.entry(sheet).or_default();
                         let loose = Loose {
                             place,
-                            is_gone: fields.contains_key(GONE),
+                            is_gone: parts::is_gone(fields),
                             covers: read.covers,
                         };
                         unread.topics.insert(topic, loose);
@@ -293,16 +281,6 @@ fn read_topic(records: &Records, sheet: u64, topic: TopicId, fields: &Fields) ->
         values.extend(entries.into_iter().map(|entry| entry.value));
     }
     parts::join_topic(fields, lists)
-}
-
-fn is_settled(topics: &Topics, tree: &Tree) -> bool {
-    let summaries = tree.topics.values().flat_map(|hung| &hung.summaries);
-    let mut spots = tree.spots.iter();
-    let says = |id: &TopicId| topics.get(id).map(|topic| topic.place.spot);
-    spots.all(|(id, spot)| says(id) == Some(*spot))
-        && summaries
-            .into_iter()
-            .all(|(first, last, topic)| topics[topic].covers == Some((*first, *last)))
 }
 
 /// What everyone sees of a sheet.
@@ -349,12 +327,14 @@ impl Shown<'_> {
 }
 
 fn add_frames(sheet: &mut Sheet, index: &mut Index, frames: Vec<(Sorted, TopicId, Boundary)>) {
+    let mut known: HashMap<TopicId, Places> = HashMap::new();
     for (sorted, parent, frame) in frames {
         let Some(topic) = sheet.topic_mut(parent) else {
             continue;
         };
-        if let Some((first, last)) = span(&topic.children, frame.first, frame.last) {
-            index.is_settled &= (first, last) == (frame.first, frame.last);
+        let children = known.entry(parent);
+        let children = children.or_insert_with(|| places(&topic.children));
+        if let Some((first, last)) = span(children, frame.first, frame.last) {
             topic.boundaries.push(Boundary {
                 first,
                 last,

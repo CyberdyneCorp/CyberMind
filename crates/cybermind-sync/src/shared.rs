@@ -1,10 +1,9 @@
 //! A document that several people edit at the same time.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use cybermind_core::ids::Random;
@@ -14,26 +13,27 @@ use yrs::block::ClientID;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Doc, GetString, Map, MapRef, Options, Out, ReadTxn, StateVector, Text, TextPrelim,
-    TextRef, Transact, TransactionMut, UndoManager, Update, WriteTxn,
+    Any, Doc, GetString, Map, Options, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef,
+    Transact, TransactionMut, Update, WriteTxn,
 };
 
 use crate::files::{Digest, Files, Shelf};
-use crate::guard::{ROOT, inspect, inspect_version};
-use crate::item::{key, parse_key};
+use crate::guard::{Outline, ROOT, inspect, inspect_version};
+use crate::item::{Item, key, parse_key};
 use crate::parts::NOTE;
 use crate::read::{Reading, Records};
-use crate::write::{Changes, compare};
+use crate::undo::{Direction, NOTES, Step, Steps};
+use crate::write::{Changes, compare, misplaced, settle};
 
-/// Largest change, without pictures and files.
+/// Largest change that someone makes at once, without pictures and files. What
+/// undo or [`Shared::changes_since`] give may be as large as the document.
 pub const MAX_UPDATE: usize = 8 * 1024 * 1024;
 /// Largest document, with its history but without pictures and files.
 pub const MAX_STATE: usize = 64 * 1024 * 1024;
 /// Most updates that wait for earlier ones.
 const MAX_WAITING: usize = 1000;
 
-/// Who made a change. Only one's own can be undone.
-const MINE: &str = "mine";
+/// The origin of what others did. All the rest is sent to them.
 const OTHERS: &str = "others";
 
 /// What became of an update from someone else.
@@ -52,20 +52,30 @@ pub enum Received {
 /// document.
 pub struct Shared {
     // Before `doc`, which it points into.
-    undo: UndoManager,
+    steps: Steps,
     doc: Doc,
-    /// The same as `doc`. Updates of others are tried here first.
+    /// The same as `doc`, but without what is kept for undo. Updates of others
+    /// are tried here first.
     trial: Doc,
+    /// The document has at most as many bytes, with its history.
+    size: usize,
     /// Updates that `doc` made for the others.
     sent: Rc<RefCell<Vec<Vec<u8>>>>,
     client: u64,
     records: Records,
     reading: Reading,
-    waiting: Vec<Vec<u8>>,
+    waiting: Vec<(Outline, Vec<u8>)>,
     shelf: Shelf,
     random: Random,
     /// Consecutive changes with the same key are undone together.
     merge_key: Option<String>,
+}
+
+/// A change that is not written yet, and what comes of it.
+struct Plan {
+    changes: Changes,
+    records: Records,
+    reading: Reading,
 }
 
 impl Shared {
@@ -96,9 +106,19 @@ impl Shared {
             missing: BTreeSet::new(),
         };
         let records = Records::default();
-        let changes = compare(&records, &nothing, &mut document, &mut shelf, &mut random)?;
-        let doc = new_doc(random.id());
-        write(&mut doc.transact_mut(), &changes);
+        let client = random.id();
+        let changes = compare(
+            &records,
+            &nothing,
+            &mut document,
+            &mut shelf,
+            &mut random,
+            client,
+            &HashSet::new(),
+        )?;
+        let doc = new_doc(client);
+        write_fields(&mut doc.transact_mut(), &changes);
+        write_notes(&mut doc.transact_mut(), &changes);
         Self::with(doc, shelf, random)
     }
 
@@ -108,37 +128,21 @@ impl Shared {
         ensure!(state.len() <= MAX_STATE, "the map is too large");
         let mut random = Random::new(seed);
         let doc = new_doc(random.id());
-        inspect(state)?;
+        let is_whole = inspect(state)?.fits(|_| 0);
+        ensure!(is_whole, "parts of the map are missing");
         attempt(&doc, state)?;
-        ensure!(!is_waiting(&doc), "parts of the map are missing");
         Self::with(doc, Shelf::new(files), random)
     }
 
     fn with(doc: Doc, mut shelf: Shelf, mut random: Random) -> Result<Shared> {
         let records = scan(&doc)?;
         let reading = Reading::new(&records, &mut shelf, &mut random)?;
-        let sent = Rc::new(RefCell::new(Vec::new()));
-        let updates = sent.clone();
-        doc.observe_update_v1("sent", move |txn, event| {
-            if txn.origin().is_none_or(|origin| *origin != OTHERS.into()) {
-                updates.borrow_mut().push(event.update.clone());
-            }
-        })
-        .map_err(|error| anyhow!("the map is in use: {error}"))?;
-        let mut undo = UndoManager::with_options(yrs::undo::Options {
-            // Time stands still: `reset` alone says where a step ends.
-            capture_timeout_millis: 1,
-            timestamp: Arc::new(|| 1),
-            tracked_origins: [MINE.into()].into(),
-            capture_transaction: None,
-            init_undo_stack: Vec::new(),
-            init_redo_stack: Vec::new(),
-        });
-        undo.expand_scope(&doc, &doc.get_or_insert_map(ROOT));
+        let sent = watch(&doc)?;
         let mut shared = Shared {
-            undo,
+            steps: Steps::new(&doc),
             client: doc.client_id().get(),
             trial: Doc::new(),
+            size: 0,
             doc,
             sent,
             records,
@@ -149,6 +153,7 @@ impl Shared {
             merge_key: None,
         };
         shared.reset_trial()?;
+        ensure!(shared.has_room(0), "the map is too large");
         Ok(shared)
     }
 
@@ -190,71 +195,144 @@ impl Shared {
             return Ok((result, None));
         }
         check(&after)?;
+        // What others did is no part of this step.
+        let settled = settle(&self.records, &self.reading)?;
+        let base = changed(&self.records, &settled);
+        let Some(mut plan) = self.plan(&base, &mut after, &HashSet::new())? else {
+            return Ok((result, None));
+        };
+        let wrong = misplaced(&after, &plan.reading.document);
+        if !wrong.is_empty() {
+            plan = self.plan(&base, &mut after, &wrong)?.unwrap_or(plan);
+        }
+        if self.merge_key.is_none() {
+            self.steps.begin();
+        }
+        let mut changes = settled;
+        changes.extend(plan.changes.clone());
+        self.write(&changes);
+        self.steps.record(&base, &plan.changes);
+        (self.records, self.reading) = (plan.records, plan.reading);
+        Ok((result, self.send()?))
+    }
+
+    fn write(&self, changes: &Changes) {
+        write_fields(&mut self.doc.transact_mut(), changes);
+        if changes.keys().any(|(_, field)| field == NOTE) {
+            write_notes(&mut self.doc.transact_mut_with(NOTES), changes);
+        }
+    }
+
+    /// Finds out how to get from `base` to `after`, if anything is different.
+    fn plan(
+        &mut self,
+        base: &Records,
+        after: &mut Document,
+        pinned: &HashSet<u64>,
+    ) -> Result<Option<Plan>> {
         let changes = compare(
-            &self.records,
+            base,
             &self.reading,
-            &mut after,
+            after,
             &mut self.shelf,
             &mut self.random,
+            self.client,
+            pinned,
         )?;
         if changes.is_empty() {
-            return Ok((result, None));
+            return Ok(None);
         }
-        ensure!(size(&changes) <= MAX_UPDATE, "the change is too large");
-        let mut records = self.records.clone();
-        for ((item, field), value) in &changes {
-            records.set(*item, field, value.clone());
-        }
+        let size = size(&changes);
+        ensure!(size <= MAX_UPDATE, "the change is too large");
+        ensure!(self.has_room(size), "the map is too large");
+        let records = changed(base, &changes);
         let reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
-        if self.merge_key.is_none() {
-            self.undo.reset();
+        Ok(Some(Plan {
+            changes,
+            records,
+            reading,
+        }))
+    }
+
+    /// Whether the document stays small enough with this many bytes more.
+    /// Counts exactly only when it could be too large.
+    fn has_room(&mut self, more: usize) -> bool {
+        if self.size + more > MAX_STATE {
+            self.size = self.state().len();
         }
-        write(&mut self.doc.transact_mut_with(MINE), &changes);
-        (self.records, self.reading) = (records, reading);
-        Ok((result, self.send()?))
+        self.size + more <= MAX_STATE
     }
 
     /// Takes back one's own last change, and leaves what others did since.
     /// Returns the update for the others, unless there was nothing to undo.
+    /// If nothing is left of the change, the one before it is taken back.
     pub fn undo(&mut self) -> Result<Option<Vec<u8>>> {
-        self.step(UndoManager::undo_blocking, UndoManager::redo_blocking)
+        self.step(Direction::Undo)
     }
 
     pub fn redo(&mut self) -> Result<Option<Vec<u8>>> {
-        self.step(UndoManager::redo_blocking, UndoManager::undo_blocking)
+        self.step(Direction::Redo)
     }
 
     pub fn can_undo(&self) -> bool {
-        self.undo.can_undo()
+        self.steps.can(Direction::Undo)
     }
 
     pub fn can_redo(&self) -> bool {
-        self.undo.can_redo()
+        self.steps.can(Direction::Redo)
     }
 
-    fn step(
-        &mut self,
-        step: fn(&mut UndoManager) -> bool,
-        back: fn(&mut UndoManager) -> bool,
-    ) -> Result<Option<Vec<u8>>> {
+    fn step(&mut self, direction: Direction) -> Result<Option<Vec<u8>>> {
         self.merge_key = None;
-        self.undo.reset();
-        if !step(&mut self.undo) {
-            return Ok(None);
-        }
-        let read = scan(&self.doc).and_then(|records| {
-            let reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
-            Ok((records, reading))
-        });
-        match read {
-            Ok(read) => (self.records, self.reading) = read,
-            Err(problem) => {
-                back(&mut self.undo);
-                self.send()?;
-                return Err(problem);
+        while let Some(step) = self.steps.take(direction) {
+            match self.take(direction, &step) {
+                Ok(true) => break,
+                Ok(false) => {}
+                Err(problem) => {
+                    self.steps.put_back(direction, step);
+                    return Err(problem);
+                }
             }
         }
         self.send()
+    }
+
+    /// Returns whether anything was left to take back.
+    fn take(&mut self, direction: Direction, step: &Step) -> Result<bool> {
+        let mut changes = step.back(&self.records);
+        let size = size(&changes) + step.note_size();
+        ensure!(self.has_room(size), "the map is too large");
+        let mut records = changed(&self.records, &changes);
+        let mut reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
+        self.write(&changes);
+        let has_notes = self.steps.take_notes(direction, step);
+        if changes.is_empty() && !has_notes {
+            return Ok(false);
+        }
+        if has_notes {
+            let notes = self.notes(step);
+            records = changed(&records, &notes);
+            reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
+            changes.extend(notes);
+        }
+        self.steps
+            .turn(direction, &self.records, &changes, has_notes);
+        (self.records, self.reading) = (records, reading);
+        Ok(true)
+    }
+
+    /// The notes that a step changed, as they are now.
+    fn notes(&self, step: &Step) -> Changes {
+        let txn = self.doc.transact();
+        let map = txn.get_map(ROOT);
+        let text = |item: Item| match map.as_ref()?.get(&txn, &key(item, NOTE))? {
+            Out::YText(text) => Some(text.get_string(&txn)),
+            _ => None,
+        };
+        let notes = step.notes();
+        notes
+            .map(|item| ((item, NOTE.to_owned()), text(item)))
+            .collect()
     }
 
     /// Collects the updates for the others.
@@ -266,26 +344,28 @@ impl Shared {
             _ => yrs::merge_updates_v1(sent)?,
         };
         attempt(&self.trial, &update)?;
+        self.size += update.len();
         Ok(Some(update))
     }
 
     /// Merges an update from someone else. If it is refused, the document
     /// stays as it was.
     pub fn receive(&mut self, update: &[u8]) -> Result<Received> {
-        ensure!(update.len() <= MAX_UPDATE, "the update is too large");
-        let received = self.merge(update)?;
+        ensure!(update.len() <= MAX_STATE, "the update is too large");
+        let outline = inspect(update)?;
+        let received = self.merge(update, &outline)?;
         if received == Received::Waiting {
-            self.wait(update)?;
+            self.wait(update, outline)?;
             return Ok(received);
         }
         // One that arrived earlier may fit now.
         let mut index = 0;
         while index < self.waiting.len() {
-            let update = self.waiting.remove(index);
-            match self.merge(&update) {
+            let (outline, update) = self.waiting.remove(index);
+            match self.merge(&update, &outline) {
                 Ok(Received::Merged) => index = 0,
                 Ok(Received::Waiting) => {
-                    self.waiting.insert(index, update);
+                    self.waiting.insert(index, (outline, update));
                     index += 1;
                 }
                 // It can be refused only now that it can be read.
@@ -295,67 +375,62 @@ impl Shared {
         Ok(received)
     }
 
-    fn wait(&mut self, update: &[u8]) -> Result<()> {
-        if self.waiting.iter().any(|waiting| waiting == update) {
+    fn wait(&mut self, update: &[u8], outline: Outline) -> Result<()> {
+        if self.waiting.iter().any(|(_, waiting)| waiting == update) {
             return Ok(());
         }
-        let size: usize = self.waiting.iter().map(Vec::len).sum();
+        let size: usize = self.waiting.iter().map(|(_, update)| update.len()).sum();
         ensure!(
             self.waiting.len() < MAX_WAITING && size + update.len() <= MAX_STATE,
             "too many changes are missing"
         );
-        self.waiting.push(update.to_vec());
+        self.waiting.push((outline, update.to_vec()));
         Ok(())
     }
 
-    fn merge(&mut self, update: &[u8]) -> Result<Received> {
-        let known = self.doc.transact().state_vector();
-        for run in inspect(update)? {
-            let known = known.get(&ClientID::new(run.client));
-            ensure!(
-                run.client != self.client || run.end <= known,
-                "someone else pretends to be this copy"
-            );
-            if run.start > known {
-                return Ok(Received::Waiting);
-            }
+    fn merge(&mut self, update: &[u8], outline: &Outline) -> Result<Received> {
+        let version = self.doc.transact().state_vector();
+        let known = |client| version.get(&ClientID::new(client));
+        ensure!(
+            outline.end(self.client) <= known(self.client),
+            "someone else pretends to be this copy"
+        );
+        if !outline.fits(known) {
+            return Ok(Received::Waiting);
         }
         let tried = self.attempt(update);
-        if !matches!(tried, Ok(Some(_))) {
+        if tried.is_err() {
             self.reset_trial()?;
         }
-        let Some((records, reading)) = tried? else {
-            return Ok(Received::Waiting);
-        };
+        let (records, reading) = tried?;
         apply(&self.doc, update)?;
         (self.records, self.reading) = (records, reading);
         Ok(Received::Merged)
     }
 
-    /// What the document would be with the update. `None` if something is
-    /// missing before it.
-    fn attempt(&mut self, update: &[u8]) -> Result<Option<(Records, Reading)>> {
+    /// What the document would be with the update.
+    fn attempt(&mut self, update: &[u8]) -> Result<(Records, Reading)> {
         attempt(&self.trial, update)?;
-        if is_waiting(&self.trial) {
-            return Ok(None);
-        }
+        self.size += update.len();
+        ensure!(self.has_room(0), "the map is too large");
         let records = scan(&self.trial)?;
         let reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
-        Ok(Some((records, reading)))
+        Ok((records, reading))
     }
 
     fn reset_trial(&mut self) -> Result<()> {
         let trial = new_doc(self.random.id());
-        apply(&trial, &self.state())?;
+        let state = encode(&self.doc);
+        apply(&trial, &state)?;
         self.trial = trial;
+        self.size = state.len();
         Ok(())
     }
 
     /// Everything, for someone who joins or for a file. Updates that wait for
     /// others are not part of it.
     pub fn state(&self) -> Vec<u8> {
-        let all = StateVector::default();
-        self.doc.transact().encode_state_as_update_v1(&all)
+        encode(&self.trial)
     }
 
     /// Says what this copy has, for [`Shared::changes_since`] of another one.
@@ -367,7 +442,7 @@ impl Shared {
     pub fn changes_since(&self, version: &[u8]) -> Result<Vec<u8>> {
         inspect_version(version)?;
         let version = StateVector::decode_v1(version)?;
-        Ok(self.doc.transact().encode_state_as_update_v1(&version))
+        Ok(self.trial.transact().encode_state_as_update_v1(&version))
     }
 
     /// Whether updates wait for others that have not arrived.
@@ -396,6 +471,32 @@ fn new_doc(client: u64) -> Doc {
     let doc = Doc::with_options(Options::with_client_id(ClientID::new(client)));
     doc.get_or_insert_map(ROOT);
     doc
+}
+
+/// Collects what this copy changes, to send it to the others.
+fn watch(doc: &Doc) -> Result<Rc<RefCell<Vec<Vec<u8>>>>> {
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let updates = sent.clone();
+    doc.observe_update_v1("sent", move |txn, event| {
+        if txn.origin().is_none_or(|origin| *origin != OTHERS.into()) {
+            updates.borrow_mut().push(event.update.clone());
+        }
+    })
+    .map_err(|error| anyhow!("the map is in use: {error}"))?;
+    Ok(sent)
+}
+
+fn encode(doc: &Doc) -> Vec<u8> {
+    let all = StateVector::default();
+    doc.transact().encode_state_as_update_v1(&all)
+}
+
+fn changed(records: &Records, changes: &Changes) -> Records {
+    let mut records = records.clone();
+    for ((item, field), value) in changes {
+        records.set(*item, field, value.clone());
+    }
+    records
 }
 
 /// Refuses what others could not read.
@@ -428,14 +529,13 @@ fn is_shallow(sheet: &Sheet) -> bool {
     level.is_empty()
 }
 
-fn is_waiting(doc: &Doc) -> bool {
-    doc.transact().has_missing_updates()
-}
-
 fn apply(doc: &Doc, update: &[u8]) -> Result<()> {
     let update = Update::decode_v1(update).context("the update is damaged")?;
     let mut txn = doc.transact_mut_with(OTHERS);
-    txn.apply_update(update).context("the update is damaged")
+    txn.apply_update(update).context("the update is damaged")?;
+    // What it needs was there, so parts of it need each other.
+    ensure!(!txn.has_missing_updates(), "the update is damaged");
+    Ok(())
 }
 
 /// `yrs` panics when some updates contradict themselves. In a browser that ends
@@ -453,7 +553,6 @@ fn scan(doc: &Doc) -> Result<Records> {
     let txn = doc.transact();
     let map = txn.get_map(ROOT).context("the map is empty")?;
     let mut records = Records::default();
-    let mut size = 0;
     for (name, value) in map.iter(&txn) {
         let (item, field) = parse_key(name)?;
         let text = match value {
@@ -461,14 +560,15 @@ fn scan(doc: &Doc) -> Result<Records> {
             Out::YText(text) if field == NOTE => text.get_string(&txn),
             _ => anyhow::bail!("a field has the wrong type"),
         };
-        size += name.len() + text.len();
-        ensure!(size <= MAX_STATE, "the map is too large");
         records.set(item, field, Some(text));
     }
     Ok(records)
 }
 
-fn write(txn: &mut TransactionMut, changes: &Changes) {
+/// Writes all but the contents of notes. The texts of new ones are made here,
+/// still empty. Undo does not take them back, so after redo a note is still the
+/// one that others may have written into.
+fn write_fields(txn: &mut TransactionMut, changes: &Changes) {
     let map = txn.get_or_insert_map(ROOT);
     for ((item, field), value) in changes {
         let name = key(*item, field);
@@ -476,7 +576,11 @@ fn write(txn: &mut TransactionMut, changes: &Changes) {
             None => {
                 map.remove(txn, &name);
             }
-            Some(note) if field == NOTE => write_note(txn, &map, name, note),
+            Some(_) if field == NOTE => {
+                if map.get(txn, &name).is_none() {
+                    map.insert(txn, name, TextPrelim::new(""));
+                }
+            }
             Some(value) => {
                 map.insert(txn, name, value.as_str());
             }
@@ -484,11 +588,13 @@ fn write(txn: &mut TransactionMut, changes: &Changes) {
     }
 }
 
-fn write_note(txn: &mut TransactionMut, map: &MapRef, name: String, note: &str) {
-    match map.get(txn, &name) {
-        Some(Out::YText(text)) => edit_text(txn, &text, note),
-        _ => {
-            map.insert(txn, name, TextPrelim::new(note));
+fn write_notes(txn: &mut TransactionMut, changes: &Changes) {
+    let map = txn.get_or_insert_map(ROOT);
+    let notes = changes.iter().filter(|((_, field), _)| field == NOTE);
+    for ((item, field), note) in notes {
+        let text = map.get(txn, &key(*item, field));
+        if let (Some(Out::YText(text)), Some(note)) = (text, note) {
+            edit_text(txn, &text, note);
         }
     }
 }

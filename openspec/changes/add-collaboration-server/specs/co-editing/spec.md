@@ -42,6 +42,10 @@ Undo and redo in a shared map SHALL affect only the person's own changes.
 - **WHEN** a person adds a topic, another person renames a different one, and the first person presses undo
 - **THEN** only the added topic SHALL be taken back
 
+#### Scenario: Two people changed the same thing
+- **WHEN** two people move the same topic at the same moment, and the one whose move everyone sees presses undo
+- **THEN** the topic SHALL be back where it was before that move
+
 ### Requirement: Viewers cannot change the map
 Viewers SHALL see changes as they happen. The app SHALL offer them no editing, and the server SHALL refuse changes from them.
 
