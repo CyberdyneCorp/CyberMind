@@ -103,10 +103,12 @@ test("gives the keyboard back from the editor, which has no bar of the site", as
 });
 
 test("works without WebGL, and then does not load three.js", async ({ page }) => {
+  // The page from before this test may still be loading three.js.
+  await page.goto("about:blank");
   await withoutWebGL(page);
   const scripts = [];
   page.on("request", (request) => scripts.push(request.url()));
-  await page.reload();
+  await page.goto("presentation/");
   await press(page, "ArrowRight");
   await expectSlide(page, 2);
   await press(page, "o");
