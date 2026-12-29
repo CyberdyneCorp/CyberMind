@@ -69,8 +69,6 @@ pub enum Command {
     Timeline,
     Board,
     GroupCards(Grouping),
-    MoveCardLeft,
-    MoveCardRight,
     Assistant,
     Zen,
     Present,
@@ -269,8 +267,6 @@ pub static COMMANDS: &[Entry] = &[
     on_map(C::AddRemark, "Add Note to Sequence", G::Diagram, &["alt-o"]),
     on_map(C::AddActivation, "Add Activation", G::Diagram, &["alt-a"]),
     on_map(C::AddBranch, "Add Branch", G::Diagram, &["alt-e"]),
-    on_map(C::MoveLeft, "Move Left", G::Diagram, &["alt-left"]),
-    on_map(C::MoveRight, "Move Right", G::Diagram, &["alt-right"]),
     on_map(C::TidyUp, "Tidy Up", G::Diagram, &["alt-u"]),
     on_map(
         C::Align(Align::Left),
@@ -481,18 +477,9 @@ pub static COMMANDS: &[Entry] = &[
         G::Navigate,
         &["shift-down"],
     ),
-    on_map(
-        C::MoveCardLeft,
-        "Move Card Left",
-        G::Navigate,
-        &["alt-left"],
-    ),
-    on_map(
-        C::MoveCardRight,
-        "Move Card Right",
-        G::Navigate,
-        &["alt-right"],
-    ),
+    // Cards of the task board, and what is in a sequence.
+    on_map(C::MoveLeft, "Move Left", G::Navigate, &["alt-left"]),
+    on_map(C::MoveRight, "Move Right", G::Navigate, &["alt-right"]),
     on_map(C::GoToRoot, "Go to Central Topic", G::Navigate, &["home"]),
     global(C::Cancel, "Cancel", G::Navigate, &["escape"]),
 ];
@@ -530,9 +517,7 @@ impl Command {
             C::Boundary | C::DeleteSingle => !kind.groups().is_empty(),
             C::AddRow => kind.has_rows(),
             C::MoveUp | C::MoveDown => kind.has_rows() || is_sequence,
-            C::AddRemark | C::AddActivation | C::AddBranch | C::MoveLeft | C::MoveRight => {
-                is_sequence
-            }
+            C::AddRemark | C::AddActivation | C::AddBranch => is_sequence,
             // The order says where everything is.
             C::TidyUp | C::Align(_) => !is_sequence,
             _ => !only_map,
