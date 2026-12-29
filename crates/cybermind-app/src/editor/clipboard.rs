@@ -27,7 +27,7 @@ impl Copied {
     fn new(sheet: &Sheet, ids: &[TopicId]) -> Copied {
         let from_diagram = sheet.is_diagram();
         let text = if from_diagram {
-            mermaid::flowchart_of(sheet, ids)
+            mermaid::text_of(sheet, ids)
         } else {
             // `plain_text` adds floating topics to the root's outline.
             ids.iter().map(|id| plain_text(sheet, *id)).collect()
@@ -136,7 +136,7 @@ impl Editor {
         let copied = match (&self.clipboard, text) {
             (Some(copied), None) => copied.clone(),
             (Some(copied), Some(text)) if same(&text, &copied.text) => copied.clone(),
-            (_, Some(text)) if mermaid::is_flowchart(&text) => {
+            (_, Some(text)) if mermaid::is_diagram_text(&text) => {
                 return self.paste_diagram(&text, cx);
             }
             (_, Some(text)) if !text.trim().is_empty() => {
@@ -171,10 +171,12 @@ impl Editor {
         self.select(Selection::Topics(added), cx);
     }
 
-    /// Text of a flowchart becomes a sheet of its own.
+    /// Mermaid text becomes a sheet of its own.
     fn paste_diagram(&mut self, text: &str, cx: &mut Context<Self>) {
-        match import::diagram(text, "Flowchart") {
+        match import::diagram(text, "") {
             Ok((mut sheet, skipped)) => {
+                let kind = sheet.diagram.unwrap_or_default().kind;
+                kind.name().clone_into(&mut sheet.title);
                 let old = self.current();
                 sheet.theme.clone_from(&old.theme);
                 sheet.own_theme.clone_from(&old.own_theme);

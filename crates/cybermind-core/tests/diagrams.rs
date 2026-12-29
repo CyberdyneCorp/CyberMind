@@ -1,13 +1,13 @@
 use cybermind_core::diagram::{Align, Direction, Kind, LineKind, Mark, Route};
 use cybermind_core::export::{Format, export};
-use cybermind_core::mermaid::{Flowchart, flowchart, flowchart_of, is_flowchart};
+use cybermind_core::mermaid::{Chart, is_diagram_text, text, text_of};
 use cybermind_core::templates::TEMPLATES;
 use cybermind_core::{Document, Layout, Rect, Shape, Sheet, Target, TopicId, TopicTree};
 use cybermind_core::{import, tools, xmind};
 use serde_json::json;
 
 fn read(text: &str) -> Sheet {
-    let sheet = Flowchart::read(text).expect(text).into_sheet("Test");
+    let sheet = Chart::read(text).expect(text).into_sheet("Test");
     sheet.validate().expect("sound");
     sheet
 }
@@ -124,7 +124,7 @@ flowchart LR
 
 #[test]
 fn mermaid_flowchart_is_read() {
-    let chart = Flowchart::read(SAMPLE).unwrap();
+    let chart = Chart::read(SAMPLE).unwrap();
     assert_eq!(chart.skipped.len(), 1, "{:?}", chart.skipped);
     assert!(
         chart.skipped[0].starts_with("Line 23: click"),
@@ -196,7 +196,7 @@ fn unusual_mermaid_is_read() {
         ),
     ];
     for (text, shapes, lines) in cases {
-        assert!(is_flowchart(text), "{text}");
+        assert!(is_diagram_text(text), "{text}");
         let sheet = read(text);
         assert_eq!(sheet.shapes().len(), shapes, "{text} {:?}", facts(&sheet));
         assert_eq!(
@@ -207,7 +207,7 @@ fn unusual_mermaid_is_read() {
         );
     }
     for text in ["graph theory", "Flowchart ideas", "mindmap\n  root", ""] {
-        assert!(!is_flowchart(text), "{text}");
+        assert!(!is_diagram_text(text), "{text}");
     }
 }
 
@@ -222,7 +222,7 @@ fn mistakes_name_their_line() {
         ("flowchart LR\n  A -- never ends", "line 2"),
     ];
     for (text, line) in cases {
-        let error = Flowchart::read(text).expect_err(text).to_string();
+        let error = Chart::read(text).expect_err(text).to_string();
         assert!(error.contains(line), "{text}: {error}");
     }
     // Groups cannot be inside of each other.
@@ -275,8 +275,8 @@ fn mermaid_round_trip() {
         special.edit(id, |c| c.style.shape = Some(shape));
     }
     for line in LineKind::ALL {
-        for start in Mark::ALL {
-            for end in Mark::ALL {
+        for start in Kind::Flowchart.marks().iter().copied() {
+            for end in Kind::Flowchart.marks().iter().copied() {
                 let index = special.connect(group, group).unwrap();
                 let style = &mut special.relationships[index].style;
                 (style.line, style.start, style.end) = (line, start, end);
@@ -285,14 +285,14 @@ fn mermaid_round_trip() {
     }
     sheets.push(special);
     for sheet in sheets {
-        let text = flowchart(&sheet);
-        let again = read(&text);
+        let written = text(&sheet);
+        let again = read(&written);
         let mut expected = facts(&sheet);
         let mut found = facts(&again);
         expected.sort();
         found.sort();
-        pretty_assert(&expected, &found, &text);
-        assert_eq!(flowchart(&again).lines().count(), text.lines().count());
+        pretty_assert(&expected, &found, &written);
+        assert_eq!(text(&again).lines().count(), written.lines().count());
         check_layout(&sheet);
     }
 }
@@ -313,19 +313,19 @@ fn applying_text_keeps_what_mermaid_cannot_say() {
     sheet.relationships[0].style.route = Route::Elbow;
     let before = sheet.clone();
     // Reading back what was written changes nothing.
-    let text = flowchart(&sheet);
-    Flowchart::read(&text).unwrap().apply(&mut sheet);
+    let text = text(&sheet);
+    Chart::read(&text).unwrap().apply(&mut sheet);
     assert_eq!(facts(&before), facts(&sheet));
     assert_eq!(sheet.content(one), before.content(one));
 
     let text = text + &format!("  n{} --> extra[Three]\n", one.0);
-    Flowchart::read(&text).unwrap().apply(&mut sheet);
+    Chart::read(&text).unwrap().apply(&mut sheet);
     assert_eq!(sheet.content(one).note, "Keep me");
     assert_eq!(sheet.topic(one).position, Some((500., 100.)));
     assert_eq!(sheet.relationships[0].style.route, Route::Elbow);
     assert_eq!(sheet.shapes().len(), before.shapes().len() + 1);
     // What the text leaves out is deleted, with its lines.
-    Flowchart::read(&format!("flowchart LR\nn{}", one.0))
+    Chart::read(&format!("flowchart LR\nn{}", one.0))
         .unwrap()
         .apply(&mut sheet);
     assert_eq!(sheet.shapes(), [one]);
@@ -337,7 +337,7 @@ fn applying_text_keeps_what_mermaid_cannot_say() {
 fn copying_some_shapes_as_mermaid() {
     let sheet = read("flowchart LR\nA --> B --> C\nA --> C");
     let some = [find(&sheet, "A"), find(&sheet, "B")];
-    let part = read(&flowchart_of(&sheet, &some));
+    let part = read(&text_of(&sheet, &some));
     assert_eq!(part.shapes().len(), 2);
     assert_eq!(part.relationships.len(), 1);
 }
@@ -394,8 +394,8 @@ fn lanes_are_side_by_side() {
     for code in ["TD", "LR", "BT", "RL"] {
         let swimlanes = TEMPLATES.iter().find(|t| t.name == "Swimlanes").unwrap();
         let mut sheet = swimlanes.document().sheets.remove(0);
-        let text = flowchart(&sheet).replace("flowchart TD", &format!("flowchart {code}"));
-        Flowchart::read(&text).unwrap().apply(&mut sheet);
+        let text = text(&sheet).replace("flowchart TD", &format!("flowchart {code}"));
+        Chart::read(&text).unwrap().apply(&mut sheet);
         let placed = layout(&sheet);
         let lanes: Vec<Rect> = sheet
             .topic(sheet.root)

@@ -1,20 +1,21 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 
+use super::lines::Writer;
 use super::scan::notation;
 use super::text::encode;
-use super::{Colors, LANE};
-use crate::diagram::{Connector, Direction, LineKind, Mark};
+use super::{Colors, LANE, class, entity, state};
+use crate::diagram::{Connector, Direction, Kind, LineKind, Mark};
 use crate::model::{Content, Sheet, TopicId};
 
 /// A diagram as Mermaid text. Notes, pictures, markers, the way of lines and
 /// places set by hand are not part of Mermaid.
-pub fn flowchart(sheet: &Sheet) -> String {
+pub fn text(sheet: &Sheet) -> String {
     write(sheet, None)
 }
 
 /// Only some shapes, with everything in them and the lines between them.
-pub fn flowchart_of(sheet: &Sheet, shapes: &[TopicId]) -> String {
+pub fn text_of(sheet: &Sheet, shapes: &[TopicId]) -> String {
     let all = shapes.iter().flat_map(|id| sheet.subtree(*id)).collect();
     write(sheet, Some(all))
 }
@@ -51,6 +52,15 @@ impl Colors {
 }
 
 fn write(sheet: &Sheet, only: Option<HashSet<TopicId>>) -> String {
+    match sheet.diagram.unwrap_or_default().kind {
+        Kind::Flowchart | Kind::ConceptMap => flowchart(sheet, only),
+        Kind::State => state::write(Writer::new("stateDiagram-v2", sheet, only)),
+        Kind::Entity => entity::write(Writer::new("erDiagram", sheet, only)),
+        Kind::Class => class::write(Writer::new("classDiagram", sheet, only)),
+    }
+}
+
+fn flowchart(sheet: &Sheet, only: Option<HashSet<TopicId>>) -> String {
     let diagram = sheet.diagram.unwrap_or_default();
     let is_shown = |id: TopicId| only.as_ref().is_none_or(|only| only.contains(&id));
     let mut out = format!("flowchart {}\n", direction_code(diagram.direction));
@@ -125,14 +135,16 @@ fn link(style: &Connector) -> String {
         Mark::Arrow => "<",
         Mark::Circle => "o",
         Mark::Cross => "x",
+        // These come from other kinds of diagrams.
+        _ => "",
     };
     let end = match (style.end, style.line) {
         (Mark::Arrow, _) => ">",
         (Mark::Circle, _) => "o",
         (Mark::Cross, _) => "x",
-        (Mark::None, LineKind::Solid) => "-",
-        (Mark::None, LineKind::Thick) => "=",
-        (Mark::None, LineKind::Dashed) => "",
+        (_, LineKind::Solid) => "-",
+        (_, LineKind::Thick) => "=",
+        (_, LineKind::Dashed) => "",
     };
     let body = match style.line {
         LineKind::Solid => "--",

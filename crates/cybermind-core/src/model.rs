@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
 use crate::date::Date;
-use crate::diagram::{Connector, Diagram};
+use crate::diagram::{Connector, Diagram, Row};
 use crate::original::Original;
 use crate::picture::Picture;
 use crate::target::Target;
@@ -19,7 +19,8 @@ use crate::theme::Theme;
 
 /// 2: links to topics and files, callouts, dates, tables and own themes.
 /// 3: diagrams and links to sheets.
-pub const FORMAT_VERSION: u32 = 3;
+/// 4: state, database and class diagrams.
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
@@ -102,6 +103,13 @@ pub enum Shape {
     DoubleCircle,
     Flag,
     Note,
+    /// A title above rows, see [`crate::diagram::Row`].
+    Record,
+    /// Where a state diagram begins and ends.
+    Start,
+    End,
+    /// Where states part or come together.
+    Bar,
     /// A group with a border.
     Frame,
     /// A group that shares its length with the lanes next to it.
@@ -142,6 +150,10 @@ impl Shape {
             Shape::DoubleCircle => "Double Circle",
             Shape::Flag => "Flag",
             Shape::Note => "Note",
+            Shape::Record => "Record",
+            Shape::Start => "Start",
+            Shape::End => "End",
+            Shape::Bar => "Fork / Join",
             Shape::Frame => "Group",
             Shape::Lane => "Lane",
         }
@@ -264,6 +276,12 @@ pub struct Content {
     pub labels: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<Picture>,
+    /// What a class is, such as `interface`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stereotype: String,
+    /// Attributes of an entity or members of a class.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Row>,
     pub markers: Markers,
     pub style: TopicStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,7 +399,7 @@ pub struct Topic {
     pub summaries: Vec<Summary>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Relationship {
     pub from: TopicId,
     pub to: TopicId,
@@ -390,6 +408,11 @@ pub struct Relationship {
     /// How it looks in a diagram; all relationships of a map look the same.
     #[serde(default, skip_serializing_if = "Connector::is_plain")]
     pub style: Connector,
+    /// Texts at both ends, such as `0..*` between classes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub end: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Arc<Original>>,
 }
@@ -1063,9 +1086,7 @@ impl Sheet {
         self.relationships.push(Relationship {
             from,
             to,
-            title: String::new(),
-            style: Connector::default(),
-            original: None,
+            ..Relationship::default()
         });
         true
     }

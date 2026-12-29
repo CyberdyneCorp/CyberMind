@@ -106,7 +106,7 @@ impl Editor {
             }
             MouseButton::Right if self.slide.is_none() => {
                 if let Some(id) = self.layout.topic_at(at) {
-                    if !self.is_selected(id) {
+                    if !self.is_selected(id) && !self.is_opened(id) {
                         self.select(Selection::Topics(vec![id]), cx);
                     }
                 } else if let Some(line) = self.relationship_at(at) {
@@ -195,7 +195,14 @@ impl Editor {
         if extend {
             return self.toggle_selected(id, cx);
         }
-        if event.click_count == 2 {
+        // The first click selects the shape, the next one a row of it.
+        let row = self.row_at(id, at).filter(|_| self.is_opened(id));
+        if let Some(index) = row {
+            self.select(Selection::Row(id, index), cx);
+            if event.click_count == 2 {
+                return self.edit_caption(window, cx);
+            }
+        } else if event.click_count == 2 {
             return self.start_editing(id, None, window, cx);
         }
         let icon = self.layout.boxes[&id].icon_at(self.layout.nodes[&id].rect, at);
@@ -212,7 +219,7 @@ impl Editor {
             }
             _ => {}
         }
-        if !self.is_selected(id) {
+        if !self.is_selected(id) && row.is_none() {
             self.select(Selection::Topics(vec![id]), cx);
             self.scroll_outline_to(id);
         }
@@ -222,7 +229,10 @@ impl Editor {
             }
         } else if self.in_diagram() {
             Drag::Shapes(Box::new(Shapes {
-                ids: self.current().topmost(self.topics()),
+                ids: match row {
+                    Some(_) => vec![id],
+                    None => self.current().topmost(self.topics()),
+                },
                 start: event.position,
                 from: at,
                 base: self.layout.clone(),

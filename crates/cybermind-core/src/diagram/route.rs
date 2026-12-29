@@ -16,6 +16,10 @@ const PORT_GAP: f32 = 16.;
 /// Length of an arrowhead, and radius of a circle at the end of a line.
 pub(super) const ARROW: f32 = 10.;
 pub(super) const RING: f32 = 4.5;
+pub(super) const TRIANGLE: f32 = 13.;
+pub(super) const DIAMOND: f32 = 17.;
+/// Of the marks in database diagrams, which are drawn on a straight piece.
+pub(super) const FOOT: f32 = 22.;
 
 /// How a connector was laid out. Shapes that glide or are dragged take it
 /// along.
@@ -336,6 +340,9 @@ fn mark_length(mark: Mark) -> f32 {
         Mark::Arrow => ARROW * 0.8,
         Mark::Circle => RING * 2.,
         Mark::Cross => RING,
+        Mark::Triangle => TRIANGLE,
+        Mark::Diamond | Mark::HollowDiamond => DIAMOND,
+        Mark::One | Mark::ZeroOrOne | Mark::OneOrMore | Mark::ZeroOrMore => FOOT,
     }
 }
 

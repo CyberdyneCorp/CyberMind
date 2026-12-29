@@ -3,44 +3,21 @@
 //! and relationships are the connectors.
 
 mod convert;
+mod kind;
 pub(crate) mod layers;
 pub(crate) mod layout;
 mod paint;
 mod route;
+pub(crate) mod rows;
 
 use serde::{Deserialize, Serialize};
 
 use crate::layout::{Dir, Layout};
 use crate::model::{Relationship, Shape, Sheet, TopicId, TopicTree};
 
+pub use kind::{Kind, RELATIONS};
 pub use route::{Drawn, Route as Path};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Kind {
-    #[default]
-    Flowchart,
-    ConceptMap,
-}
-
-impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Flowchart, Kind::ConceptMap];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Flowchart => "Flowchart",
-            Kind::ConceptMap => "Concept Map",
-        }
-    }
-
-    /// Of shapes that name none.
-    pub fn shape(self) -> Shape {
-        match self {
-            Kind::Flowchart => Shape::Rectangle,
-            Kind::ConceptMap => Shape::Rounded,
-        }
-    }
-}
+pub use rows::{Access, Key, Row, Scope};
 
 /// Where a diagram goes from its first shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,17 +94,31 @@ pub enum Mark {
     Arrow,
     Circle,
     Cross,
+    // Of classes.
+    Triangle,
+    Diamond,
+    HollowDiamond,
+    // How many entities there are at this end.
+    One,
+    ZeroOrOne,
+    OneOrMore,
+    ZeroOrMore,
 }
 
 impl Mark {
-    pub const ALL: [Mark; 4] = [Mark::None, Mark::Arrow, Mark::Circle, Mark::Cross];
-
     pub fn name(self) -> &'static str {
         match self {
             Mark::None => "None",
             Mark::Arrow => "Arrow",
             Mark::Circle => "Circle",
             Mark::Cross => "Cross",
+            Mark::Triangle => "Triangle",
+            Mark::Diamond => "Diamond",
+            Mark::HollowDiamond => "Hollow Diamond",
+            Mark::One => "Exactly One",
+            Mark::ZeroOrOne => "Zero or One",
+            Mark::OneOrMore => "One or More",
+            Mark::ZeroOrMore => "Zero or More",
         }
     }
 }
@@ -175,6 +166,14 @@ impl Default for Connector {
 }
 
 impl Connector {
+    /// From a note to what it is about.
+    pub const REMARK: Connector = Connector {
+        line: LineKind::Dashed,
+        start: Mark::None,
+        end: Mark::None,
+        route: Route::Curved,
+    };
+
     pub fn is_plain(&self) -> bool {
         *self == Connector::default()
     }
@@ -221,6 +220,11 @@ impl Shape {
             Shape::Plain => "Text",
             other => other.name(),
         }
+    }
+
+    /// Shapes that are signs and show no title.
+    pub fn is_sign(self) -> bool {
+        matches!(self, Shape::Start | Shape::End | Shape::Bar)
     }
 
     pub fn is_group(self) -> bool {
@@ -303,16 +307,24 @@ impl Sheet {
 
     /// Joins two shapes, or one with itself, and returns the connector's index.
     pub fn connect(&mut self, from: TopicId, to: TopicId) -> Option<usize> {
-        let known = |id: TopicId| id != self.root && self.get(id).is_some();
+        let kind = self.diagram.unwrap_or_default().kind;
+        // Mermaid has no relations with namespaces.
+        let joins = |id: TopicId| kind != Kind::Class || !self.is_group(id);
+        let known = |id: TopicId| id != self.root && self.get(id).is_some() && joins(id);
         if !known(from) || !known(to) {
             return None;
         }
+        let is_note = |id: TopicId| self.shape_of(id) == Shape::Note;
+        let style = if kind.notes_are_remarks() && (is_note(from) || is_note(to)) {
+            Connector::REMARK
+        } else {
+            kind.connector()
+        };
         self.relationships.push(Relationship {
             from,
             to,
-            title: String::new(),
-            style: Connector::default(),
-            original: None,
+            style,
+            ..Relationship::default()
         });
         Some(self.relationships.len() - 1)
     }

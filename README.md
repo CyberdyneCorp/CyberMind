@@ -20,16 +20,17 @@ The same code runs as a native desktop app and in the browser through WebAssembl
   copy and paste of topics and styles, unlimited undo.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: steps through the map branch by branch.
-- **Flowcharts, swimlanes and concept maps** as sheets beside the maps; see below.
-- **Sheets**: several maps and diagrams in one file, links between them, and eleven templates.
+- **Flowcharts, swimlanes, concept maps, state, database and class diagrams** as sheets beside the maps;
+  see below.
+- **Sheets**: several maps and diagrams in one file, links between them, and fourteen templates.
 - **XMind files**: whatever CyberMind cannot show (audio notes, numbering, colours in notes…) is
   listed when a file opens, kept in the map, and written back when it is exported to XMind.
 - **Autosave**: the open map is restored after closing the window or tab.
 
 | | Formats |
 |---|---|
-| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart), OPML, FreeMind/Freeplane, plain text |
-| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
+| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart, state, ER, class), OPML, FreeMind/Freeplane, plain text |
+| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
 
 Indented text and Markdown lists can also be pasted straight into a map.
 
@@ -46,8 +47,9 @@ Press <kbd>F1</kbd> in the app for all shortcuts, <kbd>Cmd/Ctrl</kbd>+<kbd>K</kb
 
 ## Diagrams
 
-The + next to the sheet tabs adds a mind map, a flowchart or a concept map. "Turn Into Flowchart" makes
-a flowchart from a branch, and "Turn Map Into Concept Map" uses the whole map.
+The + next to the sheet tabs adds a mind map or a diagram: flowchart, concept map, state, database or
+class diagram. "Turn Into Flowchart" makes a flowchart from a branch, and "Turn Map Into Concept Map"
+uses the whole map.
 
 - <kbd>Tab</kbd> adds the next shape with its connector, <kbd>Enter</kbd> another one after the same
   shape. Double-click empty space for a separate shape, or a connector to label it.
@@ -56,8 +58,17 @@ a flowchart from a branch, and "Turn Map Into Concept Map" uses the whole map.
   of them again.
 - Drag shapes into groups and lanes to move them there. The Style tab has the shapes, and the lines and
   ends of connectors.
-- Paste or open Mermaid flowcharts, and copy a diagram or a selection as Mermaid. Lines that are not
-  supported, such as `click`, are listed. Mermaid text has no notes, pictures or places set by hand.
+- State diagrams: drop a state on another to put it inside. Start and end points, choices, forks and
+  notes are in the Style tab.
+- Database and class diagrams: <kbd>Alt</kbd>+<kbd>R</kbd> adds an attribute or member. Rows are typed as
+  in Mermaid, such as `int id PK "comment"` or `+pay(amount) bool`; <kbd>Enter</kbd> ends a row, and once
+  more begins the next. Click a selected shape to select one of its rows. The inspector has keys,
+  access, cardinalities, kinds of relations and the numbers at their ends.
+- Paste or open Mermaid text (`flowchart`, `stateDiagram-v2`, `erDiagram`, `classDiagram`), and copy a
+  diagram or a selection as Mermaid. Lines that are not supported, such as `click`, are listed.
+- Mermaid text has no notes from the Notes tab, pictures or places set by hand. Several start points at
+  the same level become one there, a note in a diagram belongs to at most one state or class, and
+  concurrent regions of a state are not supported.
 - Diagrams export as pictures, PDF, web page, Word, PowerPoint, Mermaid and Markdown. In XMind files
   they are pictures, because XMind has no such diagrams.
 
@@ -216,7 +227,7 @@ Specifications live in `openspec/`: what holds today in `specs/`, what is planne
 planned order is:
 
 1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions (done)
-2. `add-structured-diagrams`: state, database and class diagrams
+2. `add-structured-diagrams`: state, database and class diagrams (done)
 3. `add-sequence-diagrams`
 4. `add-kanban-view`: the tasks of a map as a board
 5. `add-cloud-storage`: "Connect to Cyberdyne", an optional sign-in to keep files in the cloud

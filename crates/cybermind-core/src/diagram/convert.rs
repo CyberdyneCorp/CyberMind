@@ -48,8 +48,8 @@ impl Sheet {
         sheet.own_theme = self.own_theme.clone();
         if let Some(diagram) = &mut sheet.diagram {
             diagram.direction = match kind {
-                Kind::Flowchart => Direction::Down,
                 Kind::ConceptMap => Direction::Right,
+                _ => Direction::Down,
             };
         }
         sheet

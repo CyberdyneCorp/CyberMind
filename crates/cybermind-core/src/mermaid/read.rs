@@ -2,11 +2,12 @@ use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail, ensure};
 
+use super::lines::lines;
 use super::scan::{Link, Mention, Scanner, Statement, properties, shortened, statements};
 use super::text::decode;
-use super::{Colors, Flowchart, LANE, Line, Step};
+use super::{Chart, Colors, LANE, Line, Step};
 use crate::color::Color;
-use crate::diagram::Direction;
+use crate::diagram::{Direction, Kind};
 use crate::model::Shape;
 
 /// More than anybody can look at, and little enough to lay out.
@@ -49,61 +50,102 @@ fn header(line: &str) -> Option<(Direction, &str)> {
     let rest = rest.trim_start_matches([' ', '\t']);
     let (word, after) = rest.split_at(rest.find([' ', '\t', ';', '\n']).unwrap_or(rest.len()));
     let direction = match word.trim() {
-        "TB" | "TD" | "v" => Direction::Down,
-        "BT" | "^" => Direction::Up,
-        "LR" | ">" => Direction::Right,
-        "RL" | "<" => Direction::Left,
         "" => return Some((Direction::Down, rest)),
-        // "graph theory" is no diagram.
-        _ if is_graph => return None,
-        _ => return Some((Direction::Down, rest)),
+        code => match self::direction(code) {
+            Some(direction) => direction,
+            // "graph theory" is no diagram.
+            None if is_graph => return None,
+            None => return Some((Direction::Down, rest)),
+        },
     };
     Some((direction, after))
 }
 
-/// Whether text begins like a Mermaid flowchart, with or without a code fence.
-pub fn is_flowchart(text: &str) -> bool {
-    header(body(text).1).is_some()
+/// Whether text begins like a Mermaid diagram that can be read, with or without
+/// a code fence.
+pub fn is_diagram_text(text: &str) -> bool {
+    dialect(body(text).1).is_some()
 }
 
-impl Flowchart {
-    pub fn read(text: &str) -> Result<Flowchart> {
+/// The kind of diagram, its direction, and what follows the first word.
+fn dialect(text: &str) -> Option<(Kind, Direction, &str)> {
+    if let Some((direction, rest)) = header(text) {
+        return Some((Kind::Flowchart, direction, rest));
+    }
+    let (line, rest) = text.split_at(text.find('\n').unwrap_or(text.len()));
+    let kind = match line.trim().trim_end_matches(';') {
+        "stateDiagram" | "stateDiagram-v2" => Kind::State,
+        "erDiagram" => Kind::Entity,
+        "classDiagram" | "classDiagram-v2" => Kind::Class,
+        _ => return None,
+    };
+    Some((kind, Direction::default(), rest))
+}
+
+pub(super) fn direction(code: &str) -> Option<Direction> {
+    Some(match code {
+        "TB" | "TD" | "v" => Direction::Down,
+        "BT" | "^" => Direction::Up,
+        "LR" | ">" => Direction::Right,
+        "RL" | "<" => Direction::Left,
+        _ => return None,
+    })
+}
+
+impl Chart {
+    pub fn read(text: &str) -> Result<Chart> {
         let (first, text, title) = body(text);
-        let (direction, text) =
-            header(text).context("the text does not begin with \"flowchart\" and a direction")?;
+        let (kind, direction, text) = dialect(text).context(
+            "the text does not begin like a Mermaid diagram, for example with \"flowchart TD\"",
+        )?;
         let mut reader = Reader {
-            chart: Flowchart {
+            chart: Chart {
+                kind,
                 title,
                 direction,
-                ..Flowchart::default()
+                ..Chart::default()
             },
             ..Reader::default()
         };
-        for mut statement in statements(text) {
+        let statements = if kind == Kind::Flowchart {
+            statements(text)
+        } else {
+            lines(text)
+        };
+        for mut statement in statements {
             statement.number += first - 1;
             let number = statement.number;
-            reader
-                .statement(statement)
-                .with_context(|| format!("line {number} is not valid"))?;
+            let read = match kind {
+                Kind::State => reader.state_line(&statement),
+                Kind::Entity => reader.entity_line(&statement),
+                Kind::Class => reader.class_line(&statement),
+                Kind::Flowchart | Kind::ConceptMap => reader.statement(statement),
+            };
+            read.with_context(|| format!("line {number} is not valid"))?;
         }
-        if let Some((_, number)) = reader.open.last() {
-            bail!("the subgraph in line {number} has no \"end\"");
+        if let Some((_, number)) = reader.open.last().or(reader.record.as_ref()) {
+            let end = if kind == Kind::Flowchart { "end" } else { "}" };
+            bail!("what begins in line {number} has no \"{end}\"");
         }
         Ok(reader.finish())
     }
 }
 
 #[derive(Default)]
-struct Reader {
-    chart: Flowchart,
+pub(super) struct Reader {
+    pub chart: Chart,
     names: HashMap<String, usize>,
     /// Groups around the current line, and where they began.
-    open: Vec<(usize, usize)>,
+    pub open: Vec<(usize, usize)>,
+    /// The entity or class whose rows are read, and where it began.
+    pub record: Option<(usize, usize)>,
+    /// The note whose lines are read.
+    pub note: Option<usize>,
     /// Whether a step belongs to a group is decided the first time a group
     /// mentions it.
     is_group: Vec<bool>,
     classes: HashMap<String, Colors>,
-    members: Vec<(usize, String)>,
+    pub members: Vec<(usize, String)>,
     /// Inside of the braces of an `accDescr`.
     describing: bool,
 }
@@ -136,12 +178,17 @@ impl Reader {
             }
             _ => self.chain(&statement)?,
         }
-        let size = self.chart.steps.len() + self.chart.lines.len();
+        self.too_large()
+    }
+
+    pub fn too_large(&self) -> Result<()> {
+        let rows: usize = self.chart.steps.iter().map(|step| step.rows.len()).sum();
+        let size = self.chart.steps.len() + self.chart.lines.len() + rows;
         ensure!(size <= MOST, "the diagram is too large");
         Ok(())
     }
 
-    fn skip(&mut self, statement: &Statement) {
+    pub fn skip(&mut self, statement: &Statement) {
         let text = shortened(statement.text);
         self.chart
             .skipped
@@ -177,6 +224,7 @@ impl Reader {
                     to: *to,
                     title: link.title.clone(),
                     style: link.style,
+                    ..Line::default()
                 });
             }
         }
@@ -211,7 +259,7 @@ impl Reader {
         index
     }
 
-    fn step(&mut self, name: &str) -> usize {
+    pub fn step(&mut self, name: &str) -> usize {
         if let Some(index) = self.names.get(name) {
             return *index;
         }
@@ -226,7 +274,7 @@ impl Reader {
     }
 
     /// Puts a step into the current group, unless it has one or is around it.
-    fn enter(&mut self, index: usize) {
+    pub fn enter(&mut self, index: usize) {
         let Some((group, _)) = self.open.last() else {
             return;
         };
@@ -244,7 +292,6 @@ impl Reader {
 
     /// `subgraph name [Title]`, `subgraph Some title` or just `subgraph`.
     fn begin(&mut self, rest: &str, number: usize) -> Result<()> {
-        ensure!(self.open.len() < 100, "groups are nested too deeply");
         let mut scanner = Scanner::new(rest);
         let mut name = scanner.name().to_owned();
         let after = scanner.rest().trim_start();
@@ -257,18 +304,23 @@ impl Reader {
             }
             rest
         };
-        let known = self.names.contains_key(&name);
-        let index = self.step(&name);
+        self.open_group(&name, Some(decode(title)), number)
+    }
+
+    pub fn open_group(&mut self, name: &str, title: Option<String>, number: usize) -> Result<()> {
+        ensure!(self.open.len() < 100, "groups are nested too deeply");
+        let known = self.names.contains_key(name);
+        let index = self.step(name);
         ensure!(
             !self.is_group[index],
-            "there are two subgraphs called \"{name}\""
+            "there are two groups called \"{name}\""
         );
         // The group comes to be here, also if a line has named it before.
         if known {
             let group = self.chart.steps[index].group;
             ensure!(
                 self.open.iter().all(|(open, _)| *open != index),
-                "a subgraph is inside of itself"
+                "a group is inside of itself"
             );
             if group.is_none() {
                 self.enter(index);
@@ -278,7 +330,7 @@ impl Reader {
         }
         self.is_group[index] = true;
         let step = &mut self.chart.steps[index];
-        step.title = Some(decode(title));
+        step.title = title.or(step.title.take());
         step.shape = Some(Shape::Frame);
         self.open.push((index, number));
         Ok(())
@@ -286,14 +338,14 @@ impl Reader {
 
     // ---- colours ---------------------------------------------------------
 
-    fn define_class(&mut self, rest: &str) {
+    pub fn define_class(&mut self, rest: &str) {
         let (names, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         for name in names.split(',') {
             self.classes.insert(name.trim().to_owned(), colors(style));
         }
     }
 
-    fn assign_class(&mut self, rest: &str) {
+    pub fn assign_class(&mut self, rest: &str) {
         let Some((names, class)) = rest.rsplit_once(char::is_whitespace) else {
             return;
         };
@@ -303,7 +355,7 @@ impl Reader {
         }
     }
 
-    fn style(&mut self, rest: &str) {
+    pub fn style(&mut self, rest: &str) {
         let (names, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         for name in names.split(',') {
             let index = self.step(name.trim());
@@ -312,7 +364,7 @@ impl Reader {
         }
     }
 
-    fn finish(mut self) -> Flowchart {
+    fn finish(mut self) -> Chart {
         for (index, class) in self.members {
             let step = &mut self.chart.steps[index];
             if class == LANE && self.is_group[index] {
@@ -327,12 +379,18 @@ impl Reader {
                 step.colors = step.colors.or(*general);
             }
         }
+        for step in &mut self.chart.steps {
+            // Their names are no titles.
+            if step.shape.is_some_and(Shape::is_sign) {
+                step.title.get_or_insert_default();
+            }
+        }
         self.chart.outside_in();
         self.chart
     }
 }
 
-impl Flowchart {
+impl Chart {
     /// Sorts groups before their members, which can be named earlier.
     fn outside_in(&mut self) {
         let depth = |mut index: usize| {

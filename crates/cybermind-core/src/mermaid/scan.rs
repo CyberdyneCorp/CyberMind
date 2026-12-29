@@ -118,7 +118,7 @@ const BRACKETS: [(&str, &str, Shape); 16] = [
 ];
 
 /// Names of shapes in `@{ shape: … }`; the first of each shape is written.
-const NAMES: [(&str, Shape); 62] = [
+const NAMES: [(&str, Shape); 73] = [
     ("doc", Shape::Document),
     ("document", Shape::Document),
     ("docs", Shape::Document),
@@ -156,8 +156,17 @@ const NAMES: [(&str, Shape); 62] = [
     ("disk", Shape::Cylinder),
     ("circle", Shape::Circle),
     ("circ", Shape::Circle),
-    ("sm-circ", Shape::Circle),
-    ("start", Shape::Circle),
+    ("sm-circ", Shape::Start),
+    ("start", Shape::Start),
+    ("small-circle", Shape::Start),
+    ("f-circ", Shape::Start),
+    ("junction", Shape::Start),
+    ("filled-circle", Shape::Start),
+    ("fr-circ", Shape::End),
+    ("stop", Shape::End),
+    ("framed-circle", Shape::End),
+    ("fork", Shape::Bar),
+    ("join", Shape::Bar),
     ("odd", Shape::Flag),
     ("diam", Shape::Diamond),
     ("decision", Shape::Diamond),
@@ -180,7 +189,9 @@ const NAMES: [(&str, Shape); 62] = [
     ("inv-trapezoid", Shape::TrapezoidBack),
     ("dbl-circ", Shape::DoubleCircle),
     ("double-circle", Shape::DoubleCircle),
-    ("fr-circ", Shape::DoubleCircle),
+    ("div-rect", Shape::Record),
+    ("div-proc", Shape::Record),
+    ("divided-rectangle", Shape::Record),
 ];
 
 /// How a shape is written: in brackets, or by its name.

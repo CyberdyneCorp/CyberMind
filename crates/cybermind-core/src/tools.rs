@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::date::Date;
 use crate::import;
 use crate::math;
-use crate::mermaid::{self, Flowchart, is_flowchart};
+use crate::mermaid::{self, Chart, is_diagram_text};
 use crate::model::{Callout, Content, Document, Sheet, Structure, TopicId, TopicTree};
 use crate::note;
 use crate::target::Target;
@@ -35,8 +35,8 @@ a person, and lines `> text` below a topic are its note. Notes are Markdown with
 In the structure `table`, every level is a column. In `matrix`, the subtopics of the central topic are the rows, \
 and the label of each of their subtopics names its column. \
 A sheet can also be a diagram, such as a flowchart. Diagrams are read with read_diagram and changed with write_diagram, \
-both as Mermaid flowchart text. The shape n7 is topic [7] for update_topics, delete_topics and search_topics. \
-To make a new diagram, give add_sheet a Mermaid flowchart instead of an outline.";
+both as Mermaid text: `flowchart` (also for concept maps), `stateDiagram-v2`, `erDiagram` or `classDiagram`. The shape n7 is topic [7] for update_topics, delete_topics and search_topics. \
+To make a new diagram, give add_sheet Mermaid text of one of these kinds instead of an outline.";
 
 pub fn all() -> Vec<Tool> {
     let sheet = json!({ "type": "integer", "minimum": 1, "description": "Number of the sheet. Left out: the current one." });
@@ -182,22 +182,22 @@ pub fn all() -> Vec<Tool> {
                 "type": "object", "required": ["title", "outline"], "additionalProperties": false,
                 "properties": {
                     "title": { "type": "string" },
-                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or a Mermaid flowchart for a diagram." },
+                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or Mermaid text (flowchart, stateDiagram-v2, erDiagram or classDiagram) for a diagram." },
                 },
             }),
         ),
         tool(
             "read_diagram",
             false,
-            "Shows a diagram sheet as a Mermaid flowchart. Every shape is called n and its number. Notes and other details follow after the diagram.",
+            "Shows a diagram sheet as Mermaid text. Every shape is called n and its number. Notes and other details follow after the diagram.",
             object(json!({}), &[]),
         ),
         tool(
             "write_diagram",
             true,
-            "Replaces the contents of a diagram sheet with a whole Mermaid flowchart. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes.",
+            "Replaces the contents of a diagram sheet with a whole Mermaid text. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes. In state, ER and class diagrams, use names such as n7 with titles: `state \"Title\" as n7`, `n7[\"Title\"]`, `class n7[\"Title\"]`.",
             object(
-                json!({ "mermaid": { "type": "string", "description": "The flowchart, beginning with `flowchart` and a direction." } }),
+                json!({ "mermaid": { "type": "string", "description": "The whole diagram, beginning with the kind that read_diagram shows, such as `flowchart TD`." } }),
                 &["mermaid"],
             ),
         ),
@@ -346,7 +346,7 @@ fn read_diagram(sheet: &Sheet, index: usize) -> Result<String> {
         sheet.title,
         diagram.kind.name().to_lowercase(),
         sheet.look().id,
-        mermaid::flowchart(sheet)
+        mermaid::text(sheet)
     );
     // Only what the diagram does not tell.
     for id in sheet.shapes() {
@@ -790,12 +790,12 @@ fn write_diagram(sheet: &mut Sheet, args: WriteDiagram) -> Result<String> {
         sheet.is_diagram(),
         "this sheet is a mind map: use add_sheet to make a diagram"
     );
-    let mut chart = Flowchart::read(&args.mermaid)?;
+    let mut chart = Chart::read(&args.mermaid)?;
     let skipped = std::mem::take(&mut chart.skipped);
     chart.apply(sheet);
     let mut out = format!(
         "The diagram is now:\n```mermaid\n{}```\n",
-        mermaid::flowchart(sheet)
+        mermaid::text(sheet)
     );
     for id in sheet.shapes() {
         out.push_str(&problem(&sheet.content(id).title));
@@ -856,9 +856,9 @@ fn add_sheet(document: &mut Document, args: AddSheet) -> Result<String> {
 }
 
 /// A map from an outline, where several top items get a central topic above
-/// them, or a diagram from a Mermaid flowchart with the lines left out.
+/// them, or a diagram from Mermaid text with the lines left out.
 pub fn new_sheet(title: &str, outline: &str) -> Result<(Sheet, Vec<String>)> {
-    if is_flowchart(outline) {
+    if is_diagram_text(outline) {
         let (mut sheet, skipped) = import::diagram(outline, title)?;
         sheet.title = title.to_owned();
         return Ok((sheet, skipped));

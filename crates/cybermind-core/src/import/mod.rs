@@ -8,7 +8,7 @@ mod xml;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::mermaid::{Flowchart, is_flowchart};
+use crate::mermaid::{Chart, is_diagram_text};
 use crate::model::{Document, Sheet, TopicTree};
 use crate::xmind::Report;
 
@@ -53,7 +53,7 @@ pub fn open_with_report(name: &str, bytes: &[u8]) -> Result<(Document, Report)> 
     match extension.as_str() {
         "md" | "markdown" if !starts_like_mermaid(text) => return open_markdown(stem, text),
         "cybermind" | "json" | "opml" | "mm" | "xml" => {}
-        _ if is_flowchart(text) => {
+        _ if is_diagram_text(text) => {
             let (sheet, skipped) = diagram(text, stem)?;
             return Ok((Document::from_sheet(sheet), Report::skipped(skipped)));
         }
@@ -62,14 +62,14 @@ pub fn open_with_report(name: &str, bytes: &[u8]) -> Result<(Document, Report)> 
     Ok((open_text(stem, &extension, text)?, Report::default()))
 }
 
-/// A sheet from a Mermaid flowchart, and the lines that were left out.
+/// A sheet from Mermaid text, and the lines that were left out.
 pub fn diagram(text: &str, title: &str) -> Result<(Sheet, Vec<String>)> {
-    let mut chart = Flowchart::read(text)?;
+    let mut chart = Chart::read(text)?;
     let skipped = std::mem::take(&mut chart.skipped);
     Ok((chart.into_sheet(title), skipped))
 }
 
-/// A map from the headings and lists, and a diagram from every flowchart.
+/// A map from the headings and lists, and a diagram from every Mermaid block.
 fn open_markdown(stem: &str, text: &str) -> Result<(Document, Report)> {
     let mut rest = String::new();
     let mut sheets = Vec::new();
@@ -91,7 +91,7 @@ fn open_markdown(stem: &str, text: &str) -> Result<(Document, Report)> {
                         sheets.push(sheet);
                         skipped.extend(lines);
                     }
-                    // Not a flowchart, or one with a mistake.
+                    // No diagram, or one with a mistake.
                     Err(_) => rest.push_str(&code),
                 }
             }

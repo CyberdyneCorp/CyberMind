@@ -1,7 +1,8 @@
 //! Every user command in one table. Key bindings, the native menu bar, the
 //! command palette and the shortcut list are all generated from it.
 
-use cybermind_core::diagram::Align;
+use cybermind_core::Shape;
+use cybermind_core::diagram::{Align, Kind};
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, PlatformTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,14 +73,14 @@ pub enum Command {
     Shortcuts,
     LinkSheet,
     AddLane,
+    AddRow,
     TidyUp,
     Align(Align),
     CopyMermaid,
     TurnIntoFlowchart,
     TurnIntoConceptMap,
     AddSheet,
-    AddFlowchart,
-    AddConceptMap,
+    AddDiagram(Kind),
     DuplicateSheet,
     DeleteSheet,
     NextSheet,
@@ -254,6 +255,7 @@ pub static COMMANDS: &[Entry] = &[
     on_map(C::SortChildren, "Sort Subtopics A–Z", G::Topic, &[]),
     on_map(C::TurnIntoFlowchart, "Turn Into Flowchart", G::Topic, &[]),
     on_map(C::AddLane, "Add Lane", G::Diagram, &["alt-n"]),
+    on_map(C::AddRow, "Add Attribute or Member", G::Diagram, &["alt-r"]),
     on_map(C::TidyUp, "Tidy Up", G::Diagram, &["alt-u"]),
     on_map(
         C::Align(Align::Left),
@@ -363,12 +365,35 @@ pub static COMMANDS: &[Entry] = &[
         &["secondary-alt-t"],
     ),
     global(
-        C::AddFlowchart,
+        C::AddDiagram(Kind::Flowchart),
         "New Flowchart Sheet",
         G::Sheet,
         &["secondary-alt-f"],
     ),
-    global(C::AddConceptMap, "New Concept Map Sheet", G::Sheet, &[]),
+    global(
+        C::AddDiagram(Kind::ConceptMap),
+        "New Concept Map Sheet",
+        G::Sheet,
+        &[],
+    ),
+    global(
+        C::AddDiagram(Kind::State),
+        "New State Diagram Sheet",
+        G::Sheet,
+        &[],
+    ),
+    global(
+        C::AddDiagram(Kind::Entity),
+        "New Database Diagram Sheet",
+        G::Sheet,
+        &[],
+    ),
+    global(
+        C::AddDiagram(Kind::Class),
+        "New Class Diagram Sheet",
+        G::Sheet,
+        &[],
+    ),
     global(
         C::TurnIntoConceptMap,
         "Turn Map Into Concept Map",
@@ -417,15 +442,13 @@ impl Command {
             .expect("every command is in the table")
     }
 
-    /// Whether it does something on a sheet of this kind.
-    pub fn fits(self, in_diagram: bool) -> bool {
+    /// Whether it does something in a diagram of this kind, or in a mind map.
+    pub fn fits(self, kind: Option<Kind>) -> bool {
         let only_map = matches!(
             self,
             C::AddSiblingBefore
                 | C::AddParent
                 | C::Summary
-                | C::MoveUp
-                | C::MoveDown
                 | C::SortChildren
                 | C::ToggleCollapse
                 | C::CollapseAll
@@ -435,7 +458,15 @@ impl Command {
                 | C::TurnIntoConceptMap
         );
         let only_diagram = self.entry().group == G::Diagram;
-        !(if in_diagram { only_map } else { only_diagram })
+        let Some(kind) = kind else {
+            return !only_diagram;
+        };
+        match self {
+            C::AddLane => kind.groups().contains(&Shape::Lane),
+            C::Boundary | C::DeleteSingle => !kind.groups().is_empty(),
+            C::AddRow | C::MoveUp | C::MoveDown => kind.has_rows(),
+            _ => !only_map,
+        }
     }
 
     /// Some commands do the same with shapes as with topics.
