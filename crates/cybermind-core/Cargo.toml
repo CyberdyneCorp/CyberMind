@@ -3,6 +3,7 @@ name = "cybermind-core"
 description = "Mind map model, layout engine and file formats (UI independent, WebAssembly safe)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
