@@ -1,0 +1,80 @@
+/* Every colour, size and duration of the site. DESIGN.md explains them. */
+@import "fonts/fonts.css";
+
+:root {
+  color-scheme: light dark;
+
+  /* Ground and ink are those of the app's themes Aurora and Midnight, so pictures of maps need no frame. */
+  --ground: light-dark(#fbfbfd, #14161f);
+  --raised: light-dark(#eef1f8, #1d2130);
+  --ink: light-dark(#23262f, #e4e6ee);
+  --quiet: light-dark(#565c6e, #a3a9bc);
+  --rule: light-dark(#d5d9e6, #343a4e);
+  --link: light-dark(#2c49c4, #9db4ff);
+  --action: light-dark(#2c49c4, #9db4ff);
+  --on-action: light-dark(#ffffff, #14161f);
+
+  /* The branch colours. For lines, shapes and fills, not for text on the ground. */
+  --branch-1: light-dark(#5b5bd6, #7aa2f7);
+  --branch-2: light-dark(#0d9b8a, #7fd1ae);
+  --branch-3: light-dark(#e5702a, #f6b26b);
+  --branch-4: light-dark(#d6409f, #f28fad);
+  --branch-5: light-dark(#2f7fe0, #bb9af7);
+
+  /* The stage: one cobalt area per page at most, the same in light and dark. */
+  --stage: #2338a0;
+  --stage-deep: #1a2a80;
+  --on-stage: #ffffff;
+  --on-stage-quiet: #cdd6ff;
+  --stage-ink: #14193f;
+  --stage-1: #a9bdff;
+  --stage-2: #7fe3bf;
+  --stage-3: #ffbd66;
+  --stage-4: #ffa3c7;
+  --stage-5: #8fdcff;
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Arial Narrow", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-small: 0.875rem;
+  --text: 1.0625rem;
+  --text-lead: clamp(1.1875rem, 1.1rem + 0.45vw, 1.4375rem);
+  --text-h3: 1.3125rem;
+  --text-h2: clamp(1.875rem, 1.5rem + 1.7vw, 2.875rem);
+  --text-h1: clamp(2.75rem, 1.7rem + 5vw, 6rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --space-6: 4rem;
+  --space-7: clamp(4.5rem, 3rem + 6vw, 8rem);
+  --wide: 76rem;
+  --measure: 40rem;
+  --gutter: clamp(1.125rem, 4vw, 3rem);
+
+  /* The corner of a topic in the app. */
+  --corner: 8px;
+  --line: 2px;
+
+  --quick: 140ms;
+  --move: 700ms;
+  --ease: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --move: 0ms;
+  }
+}

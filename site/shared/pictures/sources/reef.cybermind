@@ -1,0 +1,222 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Coral reef survey",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      6,
+      10,
+      14
+     ],
+     "title": "Coral reef survey",
+     "markers": {},
+     "style": {},
+     "callouts": [
+      {
+       "title": "Two dives left"
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      5
+     ],
+     "title": "Builders",
+     "markers": {
+      "stickers": [
+       "🪸"
+      ]
+     },
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "children": [
+      4
+     ],
+     "title": "Stony corals",
+     "markers": {
+      "star": true
+     },
+     "style": {},
+     "note": "Lay down calcium carbonate:\n\n- by day they feed on sugar from their algae\n- by night they catch plankton"
+    },
+    {
+     "id": 4,
+     "parent": 3,
+     "title": "$\\ce{Ca^2+ + CO3^2- -> CaCO3}$",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 2,
+     "title": "Coralline algae",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 1,
+     "children": [
+      7,
+      8,
+      9
+     ],
+     "title": "Residents",
+     "markers": {
+      "stickers": [
+       "🐠"
+      ]
+     },
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 6,
+     "title": "Parrotfish",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 6,
+     "title": "Cleaner shrimp",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 6,
+     "title": "Moray eel",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 1,
+     "children": [
+      11,
+      12,
+      13
+     ],
+     "title": "Field work",
+     "markers": {
+      "stickers": [
+       "🤿"
+      ]
+     },
+     "style": {},
+     "boundaries": [
+      {
+       "first": 11,
+       "last": 12,
+       "title": "every spring"
+      }
+     ]
+    },
+    {
+     "id": 11,
+     "parent": 10,
+     "title": "Fixed transects",
+     "markers": {
+      "task": true,
+      "progress": 8
+     },
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 10,
+     "title": "Photo quadrats",
+     "markers": {
+      "progress": 4,
+      "task": false
+     },
+     "style": {}
+    },
+    {
+     "id": 13,
+     "parent": 10,
+     "title": "Water samples",
+     "markers": {
+      "priority": 1,
+      "task": false,
+      "flag": "blue"
+     },
+     "style": {}
+    },
+    {
+     "id": 14,
+     "parent": 1,
+     "children": [
+      15,
+      16,
+      17
+     ],
+     "title": "Pressures",
+     "markers": {
+      "stickers": [
+       "🌡️"
+      ]
+     },
+     "style": {},
+     "summaries": [
+      {
+       "first": 15,
+       "last": 17,
+       "topic": 18
+      }
+     ]
+    },
+    {
+     "id": 15,
+     "parent": 14,
+     "title": "Warmer water",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 16,
+     "parent": 14,
+     "title": "Fast algae growth",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 17,
+     "parent": 14,
+     "title": "Anchor damage",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 18,
+     "parent": 14,
+     "title": "Which one can we act on?",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "mind-map",
+   "theme": "aurora",
+   "next_id": 19,
+   "relationships": [
+    {
+     "from": 7,
+     "to": 16,
+     "title": "grazes"
+    }
+   ]
+  }
+ ]
+}

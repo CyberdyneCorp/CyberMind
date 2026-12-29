@@ -1,0 +1,116 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Polar research station",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      6,
+      10
+     ],
+     "title": "Polar research station",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4,
+      5
+     ],
+     "title": "Science lead",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "Ice cores",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Weather balloons",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 2,
+     "title": "Penguin counts",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 1,
+     "children": [
+      7,
+      8,
+      9
+     ],
+     "title": "Station lead",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 6,
+     "title": "Generator",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 6,
+     "title": "Kitchen",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 6,
+     "title": "Doctor",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 1,
+     "children": [
+      11,
+      12
+     ],
+     "title": "Field lead",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 11,
+     "parent": 10,
+     "title": "Vehicles",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 10,
+     "title": "Safety training",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "org-down",
+   "theme": "ocean",
+   "next_id": 13
+  }
+ ]
+}

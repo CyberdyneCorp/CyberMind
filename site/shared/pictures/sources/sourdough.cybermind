@@ -1,0 +1,160 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Sourdough loaf",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      5,
+      10,
+      13
+     ],
+     "title": "Sourdough loaf",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4
+     ],
+     "title": "Starter",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "Feed it the night before",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Ready when it floats",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 1,
+     "children": [
+      6,
+      7,
+      8,
+      9
+     ],
+     "title": "Dough",
+     "markers": {},
+     "style": {},
+     "summaries": [
+      {
+       "first": 6,
+       "last": 9,
+       "topic": 16
+      }
+     ]
+    },
+    {
+     "id": 6,
+     "parent": 5,
+     "title": "500 g strong flour",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 5,
+     "title": "350 g water",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 5,
+     "title": "100 g starter",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 5,
+     "title": "10 g salt",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 1,
+     "children": [
+      11,
+      12
+     ],
+     "title": "Rise",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 11,
+     "parent": 10,
+     "title": "Fold four times",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 10,
+     "title": "Overnight in the fridge",
+     "markers": {
+      "stickers": [
+       "🌙"
+      ]
+     },
+     "style": {}
+    },
+    {
+     "id": 13,
+     "parent": 1,
+     "children": [
+      14,
+      15
+     ],
+     "title": "Bake",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 14,
+     "parent": 13,
+     "title": "25 min with the lid on",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 15,
+     "parent": 13,
+     "title": "20 min with the lid off",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 16,
+     "parent": 5,
+     "title": "70 % hydration",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "logic-right",
+   "theme": "sunset",
+   "next_id": 17
+  }
+ ]
+}

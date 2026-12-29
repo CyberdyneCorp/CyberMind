@@ -1,0 +1,153 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Start a community radio",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      5,
+      8,
+      12
+     ],
+     "title": "Start a community radio",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4
+     ],
+     "title": "Licence",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "Fill in the application",
+     "markers": {
+      "priority": 1,
+      "task": true
+     },
+     "style": {},
+     "start": "2027-02-24",
+     "due": "2027-02-26"
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Choose a frequency",
+     "markers": {
+      "task": false
+     },
+     "style": {},
+     "start": "2027-03-01",
+     "due": "2027-03-04"
+    },
+    {
+     "id": 5,
+     "parent": 1,
+     "children": [
+      6,
+      7
+     ],
+     "title": "Studio",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 5,
+     "title": "Treat the room for echo",
+     "start": "2027-03-03",
+     "due": "2027-03-12",
+     "markers": {
+      "task": false,
+      "progress": 3
+     },
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 5,
+     "title": "Two microphones and a mixer",
+     "markers": {
+      "task": false,
+      "progress": 5
+     },
+     "style": {},
+     "start": "2027-03-08",
+     "due": "2027-03-19"
+    },
+    {
+     "id": 8,
+     "parent": 1,
+     "children": [
+      9,
+      10,
+      11
+     ],
+     "title": "Programme",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 8,
+     "title": "Morning news",
+     "labels": [
+      "@Host"
+     ],
+     "markers": {},
+     "style": {},
+     "start": "2027-03-15",
+     "due": "2027-03-25"
+    },
+    {
+     "id": 10,
+     "parent": 8,
+     "title": "Local bands",
+     "labels": [
+      "music"
+     ],
+     "markers": {},
+     "style": {},
+     "start": "2027-03-17",
+     "due": "2027-03-30"
+    },
+    {
+     "id": 11,
+     "parent": 8,
+     "title": "Repair show",
+     "labels": [
+      "@Workshop"
+     ],
+     "markers": {},
+     "style": {},
+     "start": "2027-03-22",
+     "due": "2027-04-01"
+    },
+    {
+     "id": 12,
+     "parent": 1,
+     "title": "First broadcast",
+     "due": "2027-04-02",
+     "markers": {
+      "star": true
+     },
+     "style": {}
+    }
+   ],
+   "structure": "tree",
+   "theme": "aurora",
+   "next_id": 13
+  }
+ ]
+}
