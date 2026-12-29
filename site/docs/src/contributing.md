@@ -25,6 +25,8 @@ Then try it, on the desktop and in a browser. Both use the same code, but fonts,
 | `crates/cybermind-app/src/editor/tests.rs`, `diagram_tests.rs` | The editor, driven by simulated keys and clicks |
 | `crates/cybermind-agent/tests/` | The assistant, against a simulated Claude |
 | `crates/cybermind-mcp/tests/` | The MCP server |
+| `crates/cybermind-sync/tests/` | Merging the changes of several people |
+| `crates/cybermind-server/tests/` | The server. Most need PostgreSQL and are ignored without it, see the README of the crate |
 | `crates/cybermind-update/tests/` | Finding and checking updates |
 
 To see how a diagram is drawn without starting the app:

@@ -63,7 +63,10 @@ If people turn one step into different ones at once, it can lack a field. The ap
 - The same reader finds out what an update builds on or deletes. If something of that has not arrived, the update waits outside the CRDT, up to 1000 updates and 64 MiB, and is not tried before all is there. An update that nobody can complete costs almost nothing.
 - Limits: 8 MiB for one change, 64 MiB for the data of a map without files, 200 000 topics, connectors, boundaries, list entries and sheets together with the deleted ones, 200 levels. What is deeper continues at the root. Undo, and catching up after offline work, can give updates of more than 8 MiB, so `receive` accepts all that fit into a map.
 
-Whether a map is too large depends on the order in which updates arrive, so clients could disagree about the update that crosses the limit. The server decides: it applies every update first, with the same crate, and passes on only what it merged, not what waits. It asks the sender for what is missing. `yrs` can panic on updates that contradict themselves. This is caught, but in the browser it ends the app, which is a second reason for the server to go first. The server must also tie the client id in the updates to the connection; the crate only notices when someone uses its own id.
+Whether a map is too large depends on the order in which updates arrive, so clients could disagree about the update that crosses the limit. The server decides: it applies every update first, with the same crate, and passes on only what it merged, not what waits. It asks the sender for what is missing. `yrs` can panic on updates that contradict themselves. This is caught, but in the browser it ends the app, which is a second reason for the server to go first. The server must also know whose a client id is; the crate only notices when someone uses its own id. An id belongs to the **person** who first used it in the map, not to one connection: changes made offline before a restart of the app have another id than those after it, and are sent together.
+*Consequence:* after a backup was restored, the server refuses changes of others that someone's app still has. Their own are taken.
+
+For all this the crate has `relay`, which takes several updates at once and either merges all or keeps nothing, `authors`, and `open_log`. `relay` returns only what was new, so sending everything again does not make the log longer.
 
 **New fields.** `parts.rs` takes every struct of the model apart without `..`, and so do the tests. A new field or kind of sheet does not compile until someone has decided how it merges.
 
@@ -96,6 +99,10 @@ Our client owns one object type:
 
 Checks are made when joining, for every change that is sent, and on a timer for open connections. An answer that cannot be obtained counts as no.
 
+The server asks through a port, `Relations`. The adapter for Pyloros needs a test installation and is not written yet. Until then, and for whoever runs the server with another OpenID Connect service, the same relations are in a table of the server's own database.
+*Reason:* without it nobody could run the server or try its image. It is about 150 lines and never used together with Pyloros.
+*Consequence:* there, the only source for membership of an organization is the token. Whoever leaves it loses access when their token ends, so tokens must be short. The 30 seconds of `map-sharing` need an identity service that is asked. Single members can get access without an invitation only if the server has seen them before.
+
 ### D8. Invitations instead of a user search
 An owner enters an address and gets a link to pass on. It works once, for seven days, and only for an account whose **verified** address matches. The server never says whether an address has an account.
 *Rejected:* searching all registered users by address, which would let anyone find out who has an account.
@@ -104,7 +111,16 @@ An owner enters an address and gets a link to pass on. It works once, for seven 
 `domain`, `application` (use cases and ports) and `adapters` are modules of `cybermind-server`, in the style of the sister projects. Separate crates can follow if it grows.
 
 ### D10. Connection
-WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit. The size limit must let someone catch up after offline work, see D3.
+WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit. Whoever sends too often is read more slowly, so nothing is lost.
+A message can have 1 MiB. Larger changes, after offline work, are uploaded with a request of their own, up to the size of a map.
+*Reason:* a WebSocket message is held in memory until it is complete, and on a slow line nothing else gets through meanwhile, not even a sign of life. Uploads are few per person and may take long.
+`crates/cybermind-server/PROTOCOL.md` describes all messages, requests and refusals.
+
+### D13. One room for each open map
+A room is a task on one server that holds the map as `Shared` and does one thing after the other. For changes it checks access, locks the row of the map in PostgreSQL, takes over what other servers stored, merges, stores, commits, and only then confirms and passes on. So all servers have one order of changes and decide alike about limits. If anything fails after merging, the room is thrown away and read anew, and everyone connects again.
+Changes that arrive while others are stored are merged and stored together. Reading the document is what costs time, and this way 50 people cost little more than one.
+A snapshot replaces the log after 1000 changes, or when the log has more than 1 MiB and half the size of the snapshot.
+*Rejected:* one server that owns each map. Requests would have to find it, and someone would have to decide when it is gone.
 
 ### D11. Comments are kept beside the map, not in it
 A thread names the topic, shape or connector it belongs to. Threads live in their own tables, and new ones reach open apps through the same connection. They are not part of the CRDT, so a third role can comment without the right to edit, and a map file that is passed on does not carry a private discussion.
@@ -117,7 +133,8 @@ The list of people to mention holds those who can open the map. For access throu
 ## Risks / Trade-offs
 
 - The operator can read shared maps → said plainly in the share dialog and the README; encrypted disks and backups are the operator's task.
-- Several server processes → updates go through PostgreSQL notifications, so no other service is needed. Measure before adding Redis.
+- Several server processes → they tell each other through PostgreSQL notifications that there is something new, and read it from the tables, so no other service is needed. PostgreSQL commits transactions with notifications one after the other: in a measurement, 450 instead of 2900 per second. So notifications about changes and people are collected and sent after the commit. One can get lost if a server crashes in between, so every room also looks by itself every 8 seconds. Measure before adding Redis.
+- Memory → an open map is held in memory, twice and together with its fields, on every server where someone has it open. The largest maps need several hundred MB.
 - Growth of the update log → compaction, with a test that the compacted map equals the original.
 - A hostile client sends a broken tree → the server applies each update to a copy and checks it with the core before passing it on.
 
@@ -127,5 +144,7 @@ Sharing uploads the map once and gives ids to sheets that have none. Topics keep
 
 ## Open Questions
 
+- How do tokens of Pyloros name the organization, and do access tokens hold the verified address? The server reads `org_id` (can be changed in its settings), `email` and `email_verified`. To be checked with a test installation.
+- Connectors have no id in the document, only a key in `cybermind-sync`. The app needs a function for it before connectors can have threads.
 - Does Pyloros accept a member check for organizations that the owner does not belong to? Until verified, owners can share only with their own organizations.
 - Should invitations also be sent by mail? This needs a mail service. The first version shows a link to copy.

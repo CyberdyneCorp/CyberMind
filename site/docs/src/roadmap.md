@@ -9,7 +9,7 @@ This is the planned order. There are no dates, and plans can change.
 | 3 | Sequence diagrams | Done |
 | 4 | The tasks of a map as a board | Done |
 | 5 | An optional sign-in to keep files in the cloud | Planned |
-| 6 | Sharing, comments and co-editing for connected users | Merging of edits done, the rest planned |
+| 6 | Sharing, comments and co-editing for connected users | Merging of edits and the server done, the app planned |
 | 7 | Maps inside other sites | Planned |
 
 Nothing marked as planned is in the app today.

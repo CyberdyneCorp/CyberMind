@@ -369,6 +369,9 @@ flowchart TD
 - `crates/cybermind-agent`: the conversation with Claude. It hands every tool call to the editor.
 - `crates/cybermind-mcp`: the MCP server, and the connection to the open map (`live.rs`).
 - `crates/cybermind-sync`: merges the changes of several people to one document. The app does not use it yet.
+- `crates/cybermind-server`: the server for sharing, comments and co-editing, with PostgreSQL. The app does not use it yet
+  either, and nobody needs it to build or run the app. Its [README](crates/cybermind-server/README.md) has settings,
+  self-hosting and backups, and [PROTOCOL.md](crates/cybermind-server/PROTOCOL.md) what an app has to send.
 - `crates/cybermind-update`: finds, checks and installs new versions.
 - `crates/cybermind-app`: the GPUI interface. `editor/` holds the state and panels, `platform/` the
   only code that differs between desktop and web, `commands.rs` the table behind shortcuts, menus
@@ -380,6 +383,9 @@ To add an export format, extend `export::Format`. To add a command, extend `Comm
 cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
+
+Without `--workspace`, Cargo leaves out the server. Tests that need PostgreSQL are listed as ignored; the README of the
+server says how to run them.
 
 ## Roadmap
 
@@ -396,7 +402,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 6 | [Project site](https://cyberdynecorp.github.io/CyberMind/) with documentation, a presentation and the web app | Done |
 | 7 | First release with signed installers | Planned |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
-| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits done, server planned |
+| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits and server done, the app does not use them yet |
 | 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
 
 ```mermaid
@@ -405,9 +411,9 @@ flowchart LR
   structured --> sequence["Sequence diagrams"]:::done
   maps --> kanban["Kanban board"]:::done
   structured --> site["Project site"]:::done
-  structured --> merge["Merging of edits"]:::done
-  cloud["Cloud files"]:::next --> server["Sharing, comments,<br/>co-editing"]:::next
-  merge --> server --> embeds["Embeds"]:::next
+  structured --> merge["Merging of edits,<br/>server"]:::done
+  cloud["Cloud files"]:::next --> sharing["Sharing, comments,<br/>co-editing in the app"]:::next
+  merge --> sharing --> embeds["Embeds"]:::next
   classDef done fill:#2f9e63,color:#ffffff,stroke:#1f7a4a
   classDef next fill:#dfe3ee,color:#23262f,stroke:#8b93a7
 ```
