@@ -242,7 +242,8 @@ impl Editor {
             return scene.clone();
         }
         let layout = self.shown_layout();
-        let scene = Rc::new(Scene::build(self.current(), self.theme(), &layout));
+        let sheet = self.preview.as_ref().unwrap_or(self.current());
+        let scene = Rc::new(Scene::build(sheet, self.theme(), &layout));
         self.scene = Some(scene.clone());
         scene
     }
