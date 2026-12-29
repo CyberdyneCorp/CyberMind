@@ -99,6 +99,9 @@ impl Editor {
             &fields.link,
             &fields.labels,
             &fields.caption,
+            &fields.stereotype,
+            &fields.line_start,
+            &fields.line_end,
             &fields.start,
             &fields.due,
             &fields.theme_name,
@@ -170,7 +173,7 @@ impl Editor {
         };
         // Only what does something on this kind of sheet.
         let fitting = |icon: &str, command: Command, on: bool| {
-            command.fits(in_diagram).then(|| button(icon, command, on))
+            command.fits(self.kind()).then(|| button(icon, command, on))
         };
         let gap = || div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(palette.border);
         let mark = if self.unsaved { " •" } else { "" };
@@ -653,6 +656,7 @@ impl Editor {
                 Command::Boundary,
                 Command::Summary,
                 Command::AddLane,
+                Command::AddRow,
                 Command::DeleteSingle,
             ],
             &[
@@ -671,10 +675,17 @@ impl Editor {
             &[Command::Delete],
         ];
         const ON_LINE: &[&[Command]] = &[&[Command::Delete]];
+        const ON_ROW: &[&[Command]] = &[
+            &[Command::AddRow, Command::MoveUp, Command::MoveDown],
+            &[Command::Delete],
+        ];
         const SHEETS: &[&[Command]] = &[&[
             Command::AddSheet,
-            Command::AddFlowchart,
-            Command::AddConceptMap,
+            Command::AddDiagram(Kind::Flowchart),
+            Command::AddDiagram(Kind::ConceptMap),
+            Command::AddDiagram(Kind::State),
+            Command::AddDiagram(Kind::Entity),
+            Command::AddDiagram(Kind::Class),
         ]];
         const ON_MAP: &[&[Command]] = &[
             &[
@@ -695,12 +706,13 @@ impl Editor {
             (Menu::Sheets, _) => SHEETS,
             (_, Selection::Topics(_)) => ON_TOPIC,
             (_, Selection::Relationship(_)) => ON_LINE,
+            (_, Selection::Row(..)) => ON_ROW,
             _ => ON_MAP,
         };
-        let in_diagram = self.in_diagram();
+        let (kind, in_diagram) = (self.kind(), self.in_diagram());
         let fitting = groups.iter().map(|group| {
             let commands = group.iter().copied();
-            let commands = commands.filter(|command| command.fits(in_diagram));
+            let commands = commands.filter(|command| command.fits(kind));
             commands.collect::<Vec<_>>()
         });
         let groups: Vec<Vec<Command>> = fitting.filter(|group| !group.is_empty()).collect();
@@ -750,6 +762,9 @@ fn kind_icon(kind: Kind) -> &'static str {
     match kind {
         Kind::Flowchart => "workflow",
         Kind::ConceptMap => "share-2",
+        Kind::State => "refresh-cw",
+        Kind::Entity => "database",
+        Kind::Class => "boxes",
     }
 }
 

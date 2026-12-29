@@ -3,6 +3,8 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::date;
+use crate::diagram::Kind;
+use crate::diagram::rows::Table;
 use crate::font;
 use crate::geometry::{Point, Rect, pt};
 use crate::math::{self, Formula, Piece};
@@ -62,6 +64,11 @@ pub struct TopicBox {
     header: bool,
     /// From the middle of the outline to the middle of the content.
     shift: (f32, f32),
+    /// Only in records: what the title is below and above.
+    pub(crate) stereotype: Option<String>,
+    pub(crate) table: Table,
+    /// Height of the part of a record that the title is in.
+    head: f32,
 }
 
 /// The text of a callout.
@@ -118,7 +125,10 @@ impl TopicBox {
     }
 
     /// The box of a shape in a diagram, or the title of a group.
-    pub fn of_shape(content: &Content, level: &Level, group: bool) -> Self {
+    pub fn of_shape(content: &Content, level: &Level, group: bool, kind: Kind) -> Self {
+        if level.shape.is_sign() && !group {
+            return TopicBox::sign(content, level);
+        }
         let least = content.style.size.filter(|_| !group).unwrap_or_default();
         let text_width = SHAPE_TEXT_WIDTH.max(least.0 - 40.);
         let mut shape = TopicBox::filled(content, level, true, text_width);
@@ -132,8 +142,66 @@ impl TopicBox {
             shape.width = size.0.max(least.0).max(shape.font_size * 2.);
             shape.height = size.1.max(least.1);
             shape.shift = shift;
+            if level.shape == Shape::Record {
+                shape.add_rows(content, kind, least);
+            }
         }
         shape
+    }
+
+    /// Signs show nothing of their content.
+    fn sign(content: &Content, level: &Level) -> TopicBox {
+        let empty = Content {
+            style: content.style.clone(),
+            ..Content::default()
+        };
+        let mut sign = TopicBox::filled(&empty, level, true, SHAPE_TEXT_WIDTH);
+        let least = content.style.size.unwrap_or_default();
+        let ((width, height), _) = shapes::room(level.shape, 0., 0.);
+        sign.lines.clear();
+        sign.width = width.max(least.0);
+        sign.height = height.max(least.1);
+        sign
+    }
+
+    /// Makes room for the rows below the title and what is above it.
+    fn add_rows(&mut self, content: &Content, kind: Kind, least: (f32, f32)) {
+        let stereotype = content.stereotype.trim();
+        if !stereotype.is_empty() {
+            let text = format!("«{stereotype}»");
+            self.width = self.width.max(font::width(&text, LABEL_SIZE, false) + 24.);
+            self.stereotype = Some(text);
+        }
+        self.table = Table::new(kind, &content.rows);
+        self.head = shapes::room(Shape::Record, 0., self.content_size().1).0.1 + self.above();
+        self.width = self.width.max(self.table.width);
+        self.height = (self.head + self.table.height).max(least.1);
+    }
+
+    /// Room for the stereotype.
+    fn above(&self) -> f32 {
+        if self.stereotype.is_some() { 13. } else { 0. }
+    }
+
+    /// The part of a record above its rows.
+    pub(crate) fn head(&self, rect: Rect) -> Rect {
+        Rect::new(rect.x, rect.y, rect.w, self.head)
+    }
+
+    /// The row of a record at a point.
+    pub fn row_at(&self, rect: Rect, point: Point) -> Option<usize> {
+        if !rect.contains(point) {
+            return None;
+        }
+        self.table.row_at(point.y - rect.y - self.head)
+    }
+
+    /// Where a row is.
+    pub fn row_area(&self, rect: Rect, index: usize) -> Option<Rect> {
+        let mut rows = self.table.rows.iter();
+        let row = rows.find(|row| row.index == index)?;
+        let top = rect.y + self.head + row.top;
+        Some(Rect::new(rect.x, top, rect.w, row.height()))
     }
 
     /// Everything but the size.
@@ -171,6 +239,9 @@ impl TopicBox {
             callouts: content.callouts.iter().map(Bubble::new).collect(),
             header: false,
             shift: (0., 0.),
+            stereotype: None,
+            table: Table::default(),
+            head: 0.,
         }
     }
 
@@ -183,6 +254,15 @@ impl TopicBox {
     pub fn room(&self, rect: Rect) -> Rect {
         if self.header {
             Rect::new(rect.x, rect.y, rect.w, self.height)
+        } else if self.head > 0. {
+            // Without rows, the title is in the middle of all of it.
+            let height = if self.table.rows.is_empty() {
+                rect.h
+            } else {
+                self.head
+            };
+            let above = self.above();
+            Rect::new(rect.x, rect.y + above, rect.w, height - above)
         } else {
             rect.translate(self.shift.0, self.shift.1)
         }

@@ -2,7 +2,7 @@
 
 use crate::diagram::Kind;
 use crate::import::plain_text;
-use crate::mermaid::Flowchart;
+use crate::mermaid::Chart;
 use crate::model::{Document, Sheet, Structure};
 
 pub struct Template {
@@ -30,7 +30,7 @@ impl Template {
             Start::Diagram(kind) => {
                 let mut sheet = Sheet::new_diagram(self.name, kind);
                 // A test reads them all.
-                let chart = Flowchart::read(self.outline);
+                let chart = Chart::read(self.outline);
                 chart.unwrap_or_default().apply(&mut sheet);
                 sheet
             }
@@ -40,7 +40,7 @@ impl Template {
     }
 }
 
-pub static TEMPLATES: [Template; 11] = [
+pub static TEMPLATES: [Template; 14] = [
     Template {
         name: "Blank",
         description: "A single central topic",
@@ -146,5 +146,79 @@ pub static TEMPLATES: [Template; 11] = [
   c -->|makes| e("Sugar")
   c -->|releases| f("Oxygen")
   e -->|feeds| g("Plant growth")"#,
+    },
+    Template {
+        name: "State Diagram",
+        description: "What something can be, and what changes it",
+        start: Start::Diagram(Kind::State),
+        theme: "aurora",
+        outline: r#"stateDiagram-v2
+  [*] --> Draft
+  Draft --> Review : submit
+  state decision <<choice>>
+  Review --> decision
+  decision --> Draft : changes needed
+  decision --> Published : approved
+  Published --> [*] : archive"#,
+    },
+    Template {
+        name: "Database Diagram",
+        description: "Entities, their attributes and relationships",
+        start: Start::Diagram(Kind::Entity),
+        theme: "ocean",
+        outline: r#"erDiagram
+  Customer {
+    int id PK
+    string name
+    string email UK
+  }
+  Order {
+    int id PK
+    int customer_id FK
+    date placed_on
+  }
+  Line {
+    int order_id PK, FK
+    int product_id PK, FK
+    int quantity
+  }
+  Product {
+    int id PK
+    string name
+    decimal price "without tax"
+  }
+  Customer ||--o{ Order : places
+  Order ||--|{ Line : contains
+  Product ||--o{ Line : "is in""#,
+    },
+    Template {
+        name: "Class Diagram",
+        description: "Classes, their members and relations",
+        start: Start::Diagram(Kind::Class),
+        theme: "aurora",
+        outline: r#"classDiagram
+  class Payment {
+    <<interface>>
+    +pay(amount) bool
+  }
+  class Card {
+    -String number
+    +pay(amount) bool
+  }
+  class Cash {
+    +pay(amount) bool
+  }
+  class Order {
+    +int id
+    +total() decimal
+  }
+  class Line {
+    +int quantity
+    +decimal price
+  }
+  Order --> Payment : paid by
+  Card ..|> Payment
+  Cash ..|> Payment
+  Order "1" *-- "1..*" Line"#,
     },
 ];

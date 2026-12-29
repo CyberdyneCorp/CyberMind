@@ -1,13 +1,15 @@
 //! Paints diagrams: groups, then connectors, shapes, arrowheads and labels.
 
 use super::layout::label_size;
-use super::route::{ARROW, RING};
-use super::{LineKind, Mark};
+use super::route::{ARROW, DIAMOND, FOOT, RING, TRIANGLE};
+use super::rows;
+use super::{LineKind, Mark, Scope};
 use crate::color::Color;
+use crate::font;
 use crate::geometry::{Point, Rect, pt};
 use crate::layout::Node;
 use crate::model::{Shape, TopicStyle};
-use crate::scene::{Look, Painter, Primitive, Segment, Stroke};
+use crate::scene::{Look, Painter, Primitive, Segment, Stroke, TextRun};
 use crate::shapes::{ellipse, polygon};
 
 impl Painter<'_> {
@@ -23,8 +25,15 @@ impl Painter<'_> {
         for node in layout.iter().filter(|node| !is_group(node)) {
             let style = &self.sheet.content(node.id).style;
             let shape = layout.boxes[&node.id].shape;
+            if shape.is_sign() {
+                self.sign(node, shape, style.fill.unwrap_or(node.color));
+                continue;
+            }
             let look = self.shape_look(node, shape, style);
             self.outline(node, shape, &look);
+            if shape == Shape::Record {
+                self.rows(node, look.text);
+            }
             self.inside(node, look.text);
         }
         // Not under slanted sides.
@@ -33,6 +42,7 @@ impl Painter<'_> {
         }
         for index in 0..self.sheet.relationships.len() {
             self.label(index);
+            self.end_labels(index);
         }
     }
 
@@ -48,6 +58,75 @@ impl Painter<'_> {
             _ => theme.text,
         };
         Look { fill, stroke, text }
+    }
+
+    /// Start, end and bar.
+    fn sign(&mut self, node: &Node, shape: Shape, color: Color) {
+        let rect = node.rect;
+        let disc = |inset: f32| ellipse(rect.center(), rect.w / 2. - inset, rect.h / 2. - inset);
+        match shape {
+            Shape::Start => self.fill_path(disc(0.), color),
+            Shape::End => {
+                self.items.push(Primitive::Path {
+                    segments: disc(0.8),
+                    fill: Some(self.theme.background),
+                    stroke: Stroke::solid(color, 1.6),
+                });
+                self.fill_path(disc(5.), color);
+            }
+            _ => self.items.push(Primitive::Rect {
+                rect,
+                radius: 2.,
+                fill: Some(color),
+                stroke: None,
+            }),
+        }
+    }
+
+    /// Everything of a record but its title.
+    fn rows(&mut self, node: &Node, ink: Color) {
+        let measured = &self.layout.boxes[&node.id];
+        let rect = node.rect;
+        let head = measured.head(rect);
+        if let Some(text) = &measured.stereotype {
+            // Close to the title, which can be in the middle of a taller shape.
+            let title = measured.room(rect);
+            let above = title.center().y - (head.h - 13.) / 2. - 1.;
+            let center = pt(rect.center().x, above + 6.);
+            self.centered_text(text, center, 11., false, ink.alpha(0.75));
+        }
+        for at in &measured.table.dividers {
+            let y = head.bottom() + at;
+            let line = vec![
+                Segment::Move(pt(rect.x, y)),
+                Segment::Line(pt(rect.right(), y)),
+            ];
+            self.stroke_path(line, Stroke::solid(node.color, 1.2));
+        }
+        for row in &measured.table.rows {
+            let middle = head.bottom() + row.top + row.height() / 2.;
+            let top = middle - rows::SIZE * font::LINE_HEIGHT / 2.;
+            for cell in &row.cells {
+                let at = pt(rect.x + cell.x, top + font::baseline(rows::SIZE));
+                self.items.push(Primitive::Text(TextRun {
+                    at,
+                    text: cell.text.clone(),
+                    size: rows::SIZE,
+                    bold: false,
+                    italic: row.scope == Some(Scope::Abstract),
+                    strike: false,
+                    color: if cell.faint { ink.alpha(0.65) } else { ink },
+                    width: cell.width,
+                }));
+                if row.scope == Some(Scope::Static) {
+                    let line = vec![
+                        Segment::Move(pt(at.x, at.y + 2.5)),
+                        Segment::Line(pt(at.x + cell.width, at.y + 2.5)),
+                    ];
+                    self.stroke_path(line, Stroke::solid(ink, 0.9));
+                }
+            }
+        }
     }
 
     fn group(&mut self, node: &Node) {
@@ -108,6 +187,29 @@ impl Painter<'_> {
         }
     }
 
+    /// Texts next to the ends of a line.
+    fn end_labels(&mut self, index: usize) {
+        let line = &self.sheet.relationships[index];
+        if line.start.trim().is_empty() && line.end.trim().is_empty() {
+            return;
+        }
+        let Some(drawn) = self.layout.connector(self.sheet, index) else {
+            return;
+        };
+        for (text, (tip, towards)) in [(&line.start, drawn.start), (&line.end, drawn.end)] {
+            let text = text.trim();
+            let half = font::width(text, 11.5, false) / 2.;
+            // Beside the line and past its mark.
+            let along = 15. + half * towards.x.abs();
+            let aside = 9. * towards.x.abs() + (half + 8.) * towards.y.abs();
+            let center = tip.offset(
+                -towards.x * along + towards.y.abs() * aside,
+                -towards.y * along - towards.x.abs() * aside,
+            );
+            self.centered_text(text, center, 11.5, false, self.theme.text);
+        }
+    }
+
     fn mark(&mut self, mark: Mark, tip: Point, towards: Point, color: Color) {
         let back = |along: f32, aside: f32| {
             tip.offset(
@@ -136,7 +238,60 @@ impl Painter<'_> {
                     self.stroke_path(line, Stroke::solid(color, 1.8));
                 }
             }
+            Mark::Triangle => {
+                let wing = TRIANGLE * 0.55;
+                let points = [tip, back(TRIANGLE, wing), back(TRIANGLE, -wing)];
+                self.head(&points, self.theme.background, color);
+            }
+            Mark::Diamond | Mark::HollowDiamond => {
+                let (half, wing) = (DIAMOND / 2., DIAMOND * 0.3);
+                let points = [tip, back(half, wing), back(DIAMOND, 0.), back(half, -wing)];
+                let is_filled = mark == Mark::Diamond;
+                let fill = if is_filled {
+                    color
+                } else {
+                    self.theme.background
+                };
+                self.head(&points, fill, color);
+            }
+            Mark::One | Mark::ZeroOrOne | Mark::OneOrMore | Mark::ZeroOrMore => {
+                let stroke = Stroke::solid(color, 1.5);
+                let stem = vec![Segment::Move(tip), Segment::Line(back(FOOT, 0.))];
+                self.stroke_path(stem, stroke);
+                let across = |at: f32| {
+                    let ends = (back(at, 6.5), back(at, -6.5));
+                    vec![Segment::Move(ends.0), Segment::Line(ends.1)]
+                };
+                let near = if matches!(mark, Mark::One | Mark::ZeroOrOne) {
+                    across(7.)
+                } else {
+                    vec![
+                        Segment::Move(back(0., 7.)),
+                        Segment::Line(back(12., 0.)),
+                        Segment::Line(back(0., -7.)),
+                    ]
+                };
+                self.stroke_path(near, stroke);
+                if matches!(mark, Mark::ZeroOrOne | Mark::ZeroOrMore) {
+                    self.items.push(Primitive::Path {
+                        segments: ellipse(back(16.5, 0.), RING, RING),
+                        fill: Some(self.theme.background),
+                        stroke,
+                    });
+                } else {
+                    let at = if mark == Mark::One { 12. } else { 15. };
+                    self.stroke_path(across(at), stroke);
+                }
+            }
         }
+    }
+
+    fn head(&mut self, points: &[Point], fill: Color, line: Color) {
+        self.items.push(Primitive::Path {
+            segments: polygon(points),
+            fill: Some(fill),
+            stroke: Stroke::solid(line, 1.4),
+        });
     }
 
     fn label(&mut self, index: usize) {

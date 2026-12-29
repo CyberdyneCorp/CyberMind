@@ -16,6 +16,7 @@ mod notes;
 mod panels;
 mod pictures;
 mod remote;
+mod rows;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -29,7 +30,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use cybermind_agent::Model;
-use cybermind_core::diagram::Kind;
+use cybermind_core::diagram::{Kind, Row};
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
@@ -73,6 +74,8 @@ enum Selection {
     Boundary(TopicId, usize),
     /// Topic and index in its list of callouts.
     Callout(TopicId, usize),
+    /// Shape and index in its list of attributes or members.
+    Row(TopicId, usize),
 }
 
 /// Which list of commands is open.
@@ -110,8 +113,12 @@ struct Fields {
     note: Entity<TextInput>,
     link: Entity<TextInput>,
     labels: Entity<TextInput>,
-    /// Text of the selected relationship, boundary or callout.
+    /// Text of the selected relationship, boundary, callout or row.
     caption: Entity<TextInput>,
+    stereotype: Entity<TextInput>,
+    /// Numbers at the ends of a relation between classes.
+    line_start: Entity<TextInput>,
+    line_end: Entity<TextInput>,
     start: Entity<TextInput>,
     due: Entity<TextInput>,
     theme_name: Entity<TextInput>,
@@ -217,6 +224,9 @@ impl Editor {
             link: field(Mode::Line, "https://"),
             labels: field(Mode::Line, "Labels, separated by commas"),
             caption: field(Mode::Title, "Title"),
+            stereotype: field(Mode::Line, "interface, abstract, …"),
+            line_start: field(Mode::Line, "1"),
+            line_end: field(Mode::Line, "0..*"),
             start: field(Mode::Line, "2026-01-31"),
             due: field(Mode::Line, "2026-01-31"),
             theme_name: field(Mode::Line, "Name of the theme"),
@@ -232,6 +242,9 @@ impl Editor {
             cx.subscribe_in(&fields.link, window, Self::link_changed),
             cx.subscribe_in(&fields.labels, window, Self::labels_changed),
             cx.subscribe_in(&fields.caption, window, Self::caption_changed),
+            cx.subscribe_in(&fields.stereotype, window, Self::stereotype_changed),
+            cx.subscribe_in(&fields.line_start, window, Self::line_end_changed),
+            cx.subscribe_in(&fields.line_end, window, Self::line_end_changed),
             cx.subscribe_in(&fields.start, window, Self::date_changed),
             cx.subscribe_in(&fields.due, window, Self::date_changed),
             cx.subscribe_in(&fields.theme_name, window, Self::theme_name_changed),
@@ -419,6 +432,9 @@ impl Editor {
             Selection::Callout(id, index) => sheet
                 .get(*id)
                 .is_some_and(|topic| *index < topic.content.callouts.len()),
+            Selection::Row(id, index) => sheet
+                .get(*id)
+                .is_some_and(|topic| *index < topic.content.rows.len()),
         };
         if !valid {
             self.selection = Selection::None;
@@ -553,7 +569,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.current().get(id).is_none() {
+        let sheet = self.current();
+        let is_sign = sheet.is_diagram() && sheet.shape_of(id).is_sign();
+        if sheet.get(id).is_none() || is_sign {
             return;
         }
         // Titles are edited on the map.
@@ -706,10 +724,13 @@ impl Editor {
             return;
         }
         let in_diagram = self.in_diagram();
-        if !command.fits(in_diagram) {
-            let what = if in_diagram { "mind maps" } else { "diagrams" };
+        if !command.fits(self.kind()) {
+            let here = self.kind().map_or("Mind Map", Kind::name);
             let name = command.name(in_diagram);
-            return self.show_message(format!("“{name}” is for {what}"), cx);
+            return self.show_message(format!("“{name}” does nothing in a {here}"), cx);
+        }
+        if self.run_on_row(command, window, cx) {
+            return cx.notify();
         }
         match command {
             Command::New => self.open_dialog(Dialog::Templates, window, cx),
@@ -774,6 +795,10 @@ impl Editor {
             Command::Relationship => self.connect(Connect::Line, window, cx),
             Command::Boundary if in_diagram => self.group_shapes(window, cx),
             Command::AddLane => self.add_lane(window, cx),
+            Command::AddRow => self.add_row(window, cx),
+            Command::MoveUp | Command::MoveDown if in_diagram => {
+                self.show_message("Select a row to move it", cx)
+            }
             Command::TidyUp => self.tidy_up(cx),
             Command::Align(how) => self.align(how, cx),
             Command::CopyMermaid => self.copy_mermaid(cx),
@@ -826,8 +851,7 @@ impl Editor {
             Command::Present => self.present(cx),
 
             Command::AddSheet
-            | Command::AddFlowchart
-            | Command::AddConceptMap
+            | Command::AddDiagram(_)
             | Command::DuplicateSheet
             | Command::DeleteSheet
             | Command::NextSheet
@@ -941,6 +965,7 @@ impl Editor {
                 });
                 self.select(Selection::Topics(vec![id]), cx);
             }
+            Selection::Row(id, index) => self.delete_row(id, index, cx),
             Selection::Topics(ids) => {
                 let ids = self.current().topmost(&ids);
                 let next = ids.first().and_then(|id| self.neighbour_after_delete(*id));
@@ -1065,25 +1090,20 @@ impl Editor {
                 sheet.id = 0;
                 self.add_sheet(sheet, cx);
             }
-            Command::AddSheet | Command::AddFlowchart | Command::AddConceptMap => {
+            Command::AddSheet | Command::AddDiagram(_) => {
                 let number = count + 1;
                 let mut sheet = match command {
-                    Command::AddFlowchart => {
-                        let mut first = TopicTree::new("Start");
-                        first.content.style.shape = Some(Shape::Pill);
-                        first_shape(Kind::Flowchart, number, first)
-                    }
-                    Command::AddConceptMap => {
-                        first_shape(Kind::ConceptMap, number, TopicTree::new("Idea"))
-                    }
+                    Command::AddDiagram(kind) => new_diagram(kind, number),
                     _ => Sheet::from_tree(format!("Map {number}"), TopicTree::new("Central Topic")),
                 };
                 let old = self.current();
                 sheet.theme.clone_from(&old.theme);
                 sheet.own_theme.clone_from(&old.own_theme);
                 self.add_sheet(sheet, cx);
-                if let Some(home) = self.home() {
-                    self.select(Selection::Topics(vec![home]), cx);
+                // The last is the one to go on from.
+                let last = self.current().shapes().pop();
+                if let Some(id) = last.filter(|_| self.in_diagram()) {
+                    self.select(Selection::Topics(vec![id]), cx);
                 }
             }
             _ => {}
@@ -1150,9 +1170,31 @@ impl Editor {
     }
 }
 
-/// A diagram with one shape to go on from.
-fn first_shape(kind: Kind, number: usize, shape: TopicTree) -> Sheet {
+/// A diagram with something to go on from.
+fn new_diagram(kind: Kind, number: usize) -> Sheet {
     let mut sheet = Sheet::new_diagram(format!("{} {number}", kind.name()), kind);
-    sheet.append(sheet.root, shape);
+    let title = match kind {
+        Kind::Flowchart => "Start",
+        Kind::ConceptMap => "Idea",
+        Kind::State => "First State",
+        Kind::Entity => "Entity",
+        Kind::Class => "Class",
+    };
+    let mut tree = TopicTree::new(title);
+    match kind {
+        Kind::Flowchart => tree.content.style.shape = Some(Shape::Pill),
+        Kind::Entity => tree.content.rows = vec![Row::parse(kind, "int id PK")],
+        Kind::Class => tree.content.rows = vec![Row::parse(kind, "+int id")],
+        Kind::ConceptMap | Kind::State => {}
+    }
+    if kind == Kind::State {
+        let mut start = TopicTree::new("");
+        start.content.style.shape = Some(Shape::Start);
+        let start = sheet.append(sheet.root, start);
+        let first = sheet.append(sheet.root, tree);
+        sheet.connect(start, first);
+    } else {
+        sheet.append(sheet.root, tree);
+    }
     sheet
 }

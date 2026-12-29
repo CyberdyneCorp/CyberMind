@@ -195,12 +195,9 @@ pub fn export(
         Format::XMind => return crate::xmind::write(document),
         Format::Markdown if sheet.is_diagram() => {
             let title = outline::markdown_escape(&one_line(&sheet.title));
-            format!(
-                "# {title}\n\n```mermaid\n{}```\n",
-                mermaid::flowchart(sheet)
-            )
+            format!("# {title}\n\n```mermaid\n{}```\n", mermaid::text(sheet))
         }
-        Format::MermaidFlowchart if sheet.is_diagram() => mermaid::flowchart(sheet),
+        Format::MermaidFlowchart if sheet.is_diagram() => mermaid::text(sheet),
         Format::Markdown => markdown(sheet, root),
         Format::MermaidMindmap => mermaid_mindmap(sheet, root),
         Format::MermaidFlowchart => mermaid_flowchart(sheet, root),

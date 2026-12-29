@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::layers::{self, Band, Edge, Item, Spot};
-use super::route;
+use super::{Kind, route};
 use crate::color::Color;
 use crate::font;
 use crate::geometry::{Point, Rect, pt};
@@ -67,6 +67,8 @@ pub(crate) fn compute(sheet: &Sheet, theme: &Theme) -> Layout {
 /// Every shape with its size and colour, but not yet at its place.
 fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
     let mut layout = Layout::default();
+    let diagram = sheet.diagram.unwrap_or_default();
+    let across = diagram.direction.dir().is_horizontal();
     let mut open: Vec<(TopicId, usize)> = vec![(sheet.root, 0)];
     while let Some((id, depth)) = open.pop() {
         let topic = sheet.topic(id);
@@ -82,7 +84,11 @@ fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
             font_size: if group { 13. } else { FONT_SIZE },
             bold: group,
         };
-        let mut measured = TopicBox::of_shape(&topic.content, &level, group);
+        let mut measured = TopicBox::of_shape(&topic.content, &level, group, diagram.kind);
+        // Across the flow.
+        if shape == Shape::Bar && across && topic.content.style.size.is_none() {
+            std::mem::swap(&mut measured.width, &mut measured.height);
+        }
         measured.shape = shape;
         layout.boxes.insert(id, measured);
         layout.order.push(id);
@@ -109,6 +115,7 @@ fn color(theme: &Theme, shape: Shape) -> Color {
         Shape::Cylinder | Shape::Document => 3,
         Shape::Parallelogram | Shape::ParallelogramBack => 4,
         Shape::Note | Shape::Flag => 5,
+        Shape::Start | Shape::End | Shape::Bar => return theme.text.mix(theme.background, 0.15),
         Shape::Frame | Shape::Lane => return theme.text.mix(theme.background, 0.45),
         _ => 0,
     };
@@ -299,10 +306,13 @@ impl Arranger<'_> {
         let known: Vec<(usize, usize, usize)> = known.collect();
         let pairs: Vec<(usize, usize)> = known.iter().map(|(_, a, b)| (*a, *b)).collect();
         let repeated = layers::repeated(&pairs);
+        let is_entity = self.sheet.diagram.unwrap_or_default().kind == Kind::Entity;
         let edges = known.iter().enumerate().map(|(n, (index, from, to))| {
             let label = label_size(&self.sheet.relationships[*index].title);
             // Lines between the same shapes get different ways.
-            let apart = repeated.contains(&n).then_some((8., 8.));
+            // The marks of databases need more room.
+            let apart = is_entity || repeated.contains(&n);
+            let apart = apart.then_some((8., 8.));
             Edge {
                 from: *from,
                 to: *to,

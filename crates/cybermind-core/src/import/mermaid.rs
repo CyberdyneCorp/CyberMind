@@ -14,7 +14,7 @@ pub fn mermaid(text: &str) -> Result<TopicTree> {
     let header = lines.next().map(str::trim);
     ensure!(
         header == Some("mindmap"),
-        "only Mermaid mind maps and flowcharts can be imported"
+        "this kind of Mermaid diagram cannot be imported; mindmap, flowchart, stateDiagram-v2, erDiagram and classDiagram can"
     );
     let mut outline = OutlineBuilder::new();
     for line in lines {

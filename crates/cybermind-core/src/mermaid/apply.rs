@@ -1,15 +1,15 @@
 use std::collections::HashSet;
 
 use super::text::encode;
-use super::{Colors, Flowchart, Line, Step};
+use super::{Chart, Colors, Line, Step};
 use crate::diagram::{Diagram, Kind};
-use crate::model::{Relationship, Sheet, TopicId, TopicTree};
+use crate::model::{Relationship, Shape, Sheet, TopicId, TopicTree};
 
-impl Flowchart {
+impl Chart {
     /// A new sheet with the diagram.
     pub fn into_sheet(self, title: &str) -> Sheet {
         let title = self.title.clone().unwrap_or_else(|| title.to_owned());
-        let mut sheet = Sheet::new_diagram(title, Kind::Flowchart);
+        let mut sheet = Sheet::new_diagram(title, self.kind);
         self.apply(&mut sheet);
         sheet
     }
@@ -18,21 +18,17 @@ impl Flowchart {
     /// shapes with these numbers: they keep everything that Mermaid cannot
     /// say, such as notes, pictures and places set by hand.
     pub fn apply(self, sheet: &mut Sheet) {
-        let kind = sheet.diagram.unwrap_or_default().kind;
+        let kind = match sheet.diagram.unwrap_or_default().kind {
+            // Both are written as flowcharts.
+            Kind::ConceptMap if self.kind == Kind::Flowchart => Kind::ConceptMap,
+            _ => self.kind,
+        };
         sheet.diagram = Some(Diagram {
             kind,
             direction: self.direction,
         });
-        let mut used = HashSet::new();
-        let known = |step: &Step| {
-            let id = TopicId(step.name.strip_prefix('n')?.parse().ok()?);
-            (id != sheet.root && sheet.get(id).is_some()).then_some(id)
-        };
-        let known: Vec<Option<TopicId>> = self.steps.iter().map(known).collect();
-        let known: Vec<_> = known
-            .into_iter()
-            .map(|id| id.filter(|id| used.insert(*id)))
-            .collect();
+        let known = self.known(sheet);
+        let used: HashSet<TopicId> = known.iter().flatten().copied().collect();
         // Out of their groups first, so that groups can go in any order.
         for id in sheet.shapes() {
             sheet.move_to(id, sheet.root, usize::MAX);
@@ -59,6 +55,39 @@ impl Flowchart {
         let lines = self.lines.into_iter();
         sheet.relationships = lines.map(|line| joined(line, &ids, &mut old)).collect();
     }
+
+    /// The shapes that the steps of the text stand for.
+    fn known(&self, sheet: &Sheet) -> Vec<Option<TopicId>> {
+        let mut used = HashSet::new();
+        let by_name = self.steps.iter().map(|step| {
+            let id = TopicId(step.name.strip_prefix('n')?.parse().ok()?);
+            let is_shape = id != sheet.root && sheet.get(id).is_some();
+            (is_shape && used.insert(id)).then_some(id)
+        });
+        let mut known: Vec<Option<TopicId>> = by_name.collect();
+        let shapes = sheet.shapes();
+        // Points and notes have no names in some dialects.
+        for (index, step) in self.steps.iter().enumerate() {
+            let shape = step.shape.filter(|s| s.is_sign() || *s == Shape::Note);
+            let Some(shape) = shape.filter(|_| known[index].is_none()) else {
+                continue;
+            };
+            let parent = step.group.map_or(Some(sheet.root), |group| known[group]);
+            let title = encode(step.title.as_deref().unwrap_or_default());
+            let is_same = |id: &TopicId| {
+                sheet.shape_of(*id) == shape
+                    && !used.contains(id)
+                    && match shape {
+                        Shape::Note => encode(sheet.content(*id).caption().trim()) == title,
+                        _ => sheet.topic(*id).parent == parent,
+                    }
+            };
+            let found = shapes.iter().copied().find(is_same);
+            used.extend(found);
+            known[index] = found;
+        }
+        known
+    }
 }
 
 /// Only changes what the text says differently from how it would be written.
@@ -71,6 +100,7 @@ fn describe(sheet: &mut Sheet, id: TopicId, step: &Step, is_new: bool) {
     let same_title =
         |title: &str, content: &crate::Content| encode(title) == encode(content.caption().trim());
     let colors = step.colors;
+    let has_rows = sheet.diagram.unwrap_or_default().kind.has_rows();
     sheet.edit(id, |content| {
         if !same_shape {
             content.style.shape = Some(shape).filter(|shape| *shape != default);
@@ -80,6 +110,10 @@ fn describe(sheet: &mut Sheet, id: TopicId, step: &Step, is_new: bool) {
             // Mermaid shows the name of a step without a title.
             None if is_new => content.title = step.name.clone(),
             _ => {}
+        }
+        if has_rows {
+            content.rows.clone_from(&step.rows);
+            content.stereotype.clone_from(&step.stereotype);
         }
         if Colors::of(content).css() != colors.css() {
             content.style.fill = colors.fill;
@@ -106,6 +140,8 @@ fn joined(line: Line, ids: &[TopicId], old: &mut Vec<Relationship>) -> Relations
         to,
         title: line.title,
         style,
+        start: line.start,
+        end: line.end,
         original: None,
     }
 }

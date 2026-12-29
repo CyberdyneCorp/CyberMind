@@ -50,7 +50,9 @@ pub fn outline(shape: Shape, rect: Rect) -> Option<(Vec<Segment>, Vec<Segment>)>
     let cut = slant(shape, rect);
     let mut inside = Vec::new();
     let outline = match shape {
-        Shape::Ellipse | Shape::Circle => ellipse(c, rect.w / 2., rect.h / 2.),
+        Shape::Ellipse | Shape::Circle | Shape::Start | Shape::End => {
+            ellipse(c, rect.w / 2., rect.h / 2.)
+        }
         Shape::DoubleCircle => {
             inside = ellipse(c, rect.w / 2. - 4., rect.h / 2. - 4.);
             ellipse(c, rect.w / 2., rect.h / 2.)
@@ -157,6 +159,8 @@ pub fn outline(shape: Shape, rect: Rect) -> Option<(Vec<Segment>, Vec<Segment>)>
         | Shape::Pill
         | Shape::Underline
         | Shape::Plain
+        | Shape::Record
+        | Shape::Bar
         | Shape::Frame
         | Shape::Lane => return None,
     };
@@ -186,7 +190,9 @@ fn inset(shape: Shape, rect: Rect, side: Dir, t: f32) -> f32 {
     let cut = slant(shape, rect);
     match shape {
         Shape::Diamond => depth * t.abs(),
-        Shape::Ellipse | Shape::Circle | Shape::DoubleCircle => round(depth),
+        Shape::Ellipse | Shape::Circle | Shape::DoubleCircle | Shape::Start | Shape::End => {
+            round(depth)
+        }
         Shape::Pill if across => round((rect.h / 2.).min(depth)),
         Shape::Hexagon if across => cut * t.abs(),
         Shape::Flag if side == Dir::Left => cut * (1. - t.abs()),
@@ -229,6 +235,10 @@ pub fn room(shape: Shape, w: f32, h: f32) -> ((f32, f32), (f32, f32)) {
         Shape::Flag => ((plain.0 + 12., plain.1), (6., 0.)),
         Shape::Note => ((plain.0 + 6., plain.1), (0., 0.)),
         Shape::Plain | Shape::Underline => ((w + 12., h + 8.), (0., 0.)),
+        Shape::Start => ((18., 18.), (0., 0.)),
+        Shape::End => ((22., 22.), (0., 0.)),
+        Shape::Bar => ((90., 8.), (0., 0.)),
+        Shape::Record => ((plain.0.max(90.), plain.1), (0., 0.)),
         Shape::Rounded | Shape::Rectangle | Shape::Frame | Shape::Lane => (plain, (0., 0.)),
     }
 }

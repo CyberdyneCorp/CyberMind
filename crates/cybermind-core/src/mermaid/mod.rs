@@ -1,26 +1,31 @@
-//! Mermaid flowcharts as text: reading and writing them, and applying a text
-//! to a diagram that exists already.
+//! Diagrams as Mermaid text: reading and writing them, and applying a text to
+//! a diagram that exists already. Every kind of diagram has its own dialect.
 
 mod apply;
+mod class;
+mod entity;
+mod lines;
 mod read;
 mod scan;
+mod state;
 mod text;
 mod write;
 
 use crate::color::Color;
-use crate::diagram::{Connector, Direction};
+use crate::diagram::{Connector, Direction, Kind, Row};
 use crate::model::Shape;
 
-pub use read::is_flowchart;
+pub use read::is_diagram_text;
 pub(crate) use text::decode;
-pub use write::{flowchart, flowchart_of};
+pub use write::{text, text_of};
 
 /// Name of the class that marks a group as a lane.
 const LANE: &str = "lane";
 
-/// What a flowchart text says.
+/// What a text says.
 #[derive(Clone, Debug, Default)]
-pub struct Flowchart {
+pub struct Chart {
+    pub kind: Kind,
     pub title: Option<String>,
     pub direction: Direction,
     /// Groups come before their members.
@@ -39,6 +44,8 @@ pub struct Step {
     /// Index of the group it is in.
     pub group: Option<usize>,
     pub colors: Colors,
+    pub stereotype: String,
+    pub rows: Vec<Row>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -48,10 +55,13 @@ pub struct Colors {
     pub line: Option<Color>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Line {
     pub from: usize,
     pub to: usize,
     pub title: String,
     pub style: Connector,
+    /// At the ends of the line.
+    pub start: String,
+    pub end: String,
 }

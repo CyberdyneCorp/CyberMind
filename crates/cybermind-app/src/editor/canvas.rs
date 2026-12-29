@@ -220,6 +220,16 @@ impl Editor {
                 });
                 items.extend(area.map(|area| frame(area, 2., 2.)));
             }
+            Selection::Row(id, index) => {
+                let measured = self.layout.boxes.get(&id);
+                let area = shown(id).and_then(|rect| measured?.row_area(rect, index));
+                items.extend(area.map(|area| Primitive::Rect {
+                    rect: area.inflate(-2., 0.),
+                    radius: 3.,
+                    fill: Some(accent.alpha(0.16)),
+                    stroke: Stroke::solid(accent, 1.5 * unit),
+                }));
+            }
             _ => {}
         }
         self.overlay_drag(accent, unit, &mut items);

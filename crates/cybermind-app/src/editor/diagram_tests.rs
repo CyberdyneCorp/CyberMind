@@ -1,7 +1,7 @@
 //! Drives the editor on diagram sheets.
 
 use cybermind_core::diagram::{Align, Kind};
-use cybermind_core::{Shape, Sheet, Target, TopicId, import, mermaid};
+use cybermind_core::{Document, History, Shape, Sheet, Target, TopicId, import, mermaid};
 use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, Pixels, TestAppContext};
 use gpui::{VisualTestContext, point, px};
 
@@ -236,7 +236,7 @@ fn copies_keep_their_connectors_and_other_programs_get_mermaid(cx: &mut TestAppC
     run(&editor, Command::SelectAll, cx);
     run(&editor, Command::Copy, cx);
     let text = cx.read_from_clipboard().unwrap().text().unwrap();
-    assert!(mermaid::is_flowchart(&text), "{text}");
+    assert!(mermaid::is_diagram_text(&text), "{text}");
     run(&editor, Command::Paste, cx);
     let now = sheet(&editor, cx);
     assert_eq!((now.shapes().len(), now.relationships.len()), (8, 6));
@@ -267,7 +267,7 @@ fn pasted_mermaid_text_becomes_a_sheet(cx: &mut TestAppContext) {
 #[gpui::test]
 fn new_sheets_and_links_between_them(cx: &mut TestAppContext) {
     let (editor, cx) = open(FLOW, cx);
-    run(&editor, Command::AddConceptMap, cx);
+    run(&editor, Command::AddDiagram(Kind::ConceptMap), cx);
     let kind = sheet(&editor, cx).diagram.unwrap().kind;
     assert_eq!(kind, Kind::ConceptMap);
     run(&editor, Command::AddSheet, cx);
@@ -307,4 +307,171 @@ fn no_command_breaks_a_diagram(cx: &mut TestAppContext) {
         &[None, Some("One"), Some("Three"), Some("Team")],
         cx,
     );
+}
+
+const TABLES: &str = "erDiagram\n  Customer {\n    int id PK\n    string name\n  }\n  Order {\n    int id PK\n  }\n  Customer ||--o{ Order : places\n";
+const CLASSES: &str = "classDiagram\n  class Shape {\n    +area() float\n    -int size\n  }\n  class Circle\n  namespace Kit {\n    class Pen\n  }\n  Shape <|-- Circle\n";
+const STATES: &str = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy\n  state Busy {\n    Reading --> Writing\n  }\n  Busy --> Done\n";
+
+fn rows(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> Vec<String> {
+    let id = find(editor, title, cx);
+    let sheet = sheet(editor, cx);
+    let kind = sheet.diagram.unwrap().kind;
+    let rows = sheet.content(id).rows.iter();
+    rows.map(|row| row.text(kind)).collect()
+}
+
+/// Where a row is on the screen.
+fn row_place(
+    editor: &Entity<Editor>,
+    title: &str,
+    index: usize,
+    cx: &mut VisualTestContext,
+) -> gpui::Point<Pixels> {
+    let id = find(editor, title, cx);
+    editor.read_with(cx, |editor, _| {
+        let rect = editor.layout.nodes[&id].rect;
+        let area = editor.layout.boxes[&id].row_area(rect, index).unwrap();
+        editor
+            .camera
+            .to_screen(area.center(), editor.viewport.get())
+    })
+}
+
+#[gpui::test]
+fn attributes_are_typed_in_a_row(cx: &mut TestAppContext) {
+    let (editor, cx) = open(TABLES, cx);
+    click(&editor, "Order", cx);
+    run(&editor, Command::AddRow, cx);
+    cx.simulate_input("int customer_id fk");
+    // Enter ends the row, and once more starts the next one.
+    cx.simulate_keystrokes("enter enter");
+    cx.simulate_input("total");
+    cx.simulate_keystrokes("enter");
+    let expected = ["int id PK", "int customer_id FK", "string total"];
+    assert_eq!(rows(&editor, "Order", cx), expected);
+    assert_eq!(undo_steps(&editor, cx), 4);
+    run(&editor, Command::MoveUp, cx);
+    assert_eq!(rows(&editor, "Order", cx)[1], "string total");
+    cx.simulate_keystrokes("up delete");
+    let expected = ["string total", "int customer_id FK"];
+    assert_eq!(rows(&editor, "Order", cx), expected);
+    let order = find(&editor, "Order", cx);
+    let selected = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| match editor.selection {
+            Selection::Row(id, index) if id == order => Some(index),
+            _ => None,
+        })
+    };
+    assert_eq!(selected(cx), Some(0));
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(cx), Some(1));
+    // Below the last row is the shape itself.
+    cx.simulate_keystrokes("down");
+    editor.read_with(cx, |editor, _| assert_eq!(editor.topics(), [order]));
+}
+
+#[gpui::test]
+fn rows_are_selected_with_the_mouse(cx: &mut TestAppContext) {
+    let (editor, cx) = open(CLASSES, cx);
+    let shape = find(&editor, "Shape", cx);
+    let at = row_place(&editor, "Shape", 1, cx);
+    cx.simulate_click(at, Modifiers::none());
+    editor.read_with(cx, |editor, _| assert_eq!(editor.topics(), [shape]));
+    cx.simulate_click(at, Modifiers::none());
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.selection, Selection::Row(shape, 1));
+    });
+    // Fields are shown above methods, in whatever order they were added.
+    cx.simulate_keystrokes("down");
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.selection, Selection::Row(shape, 0));
+    });
+    // A row does not get in the way of moving the class.
+    let at = row_place(&editor, "Shape", 0, cx);
+    drag(at, at + point(px(-60.), px(-40.)), cx);
+    settle(&editor, cx);
+    let now = sheet(&editor, cx);
+    assert!(now.topic(shape).position.is_some());
+}
+
+#[gpui::test]
+fn dropping_a_state_on_another_puts_it_inside(cx: &mut TestAppContext) {
+    let (editor, cx) = open(STATES, cx);
+    let (idle, done) = (find(&editor, "Idle", cx), find(&editor, "Done", cx));
+    drag(screen(&editor, "Idle", cx), screen(&editor, "Done", cx), cx);
+    settle(&editor, cx);
+    let now = sheet(&editor, cx);
+    assert_eq!(now.topic(idle).parent, Some(done));
+    now.validate().unwrap();
+    assert_eq!(undo_steps(&editor, cx), 1);
+}
+
+#[gpui::test]
+fn the_next_state_follows_one_with_states_inside(cx: &mut TestAppContext) {
+    let (editor, cx) = open(STATES, cx);
+    let busy = find(&editor, "Busy", cx);
+    editor.update(cx, |editor, cx| editor.select_topic(busy, cx));
+    run(&editor, Command::AddChild, cx);
+    cx.simulate_input("Failed");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(lines(&editor, cx).last().unwrap(), "Busy > Failed");
+    // Signs have no title to type.
+    let start = sheet(&editor, cx).shapes()[0];
+    editor.update(cx, |editor, cx| editor.select_topic(start, cx));
+    run(&editor, Command::EditTitle, cx);
+    editor.read_with(cx, |editor, _| assert!(editor.title_edit.is_none()));
+}
+
+#[gpui::test]
+fn relations_have_numbers_at_their_ends(cx: &mut TestAppContext) {
+    let (editor, cx) = open(CLASSES, cx);
+    editor.update_in(cx, |editor, window, cx| {
+        editor.select(Selection::Relationship(0), cx);
+        let field = editor.fields.line_end.clone();
+        window.focus(&gpui::Focusable::focus_handle(&field, cx), cx);
+    });
+    cx.simulate_input("0..*");
+    cx.simulate_keystrokes("enter");
+    let line = sheet(&editor, cx).relationships[0].clone();
+    assert_eq!((line.start.as_str(), line.end.as_str()), ("", "0..*"));
+    assert_eq!(undo_steps(&editor, cx), 1);
+}
+
+#[gpui::test]
+fn every_kind_of_diagram_can_be_begun(cx: &mut TestAppContext) {
+    let (editor, cx) = open(FLOW, cx);
+    for kind in Kind::ALL {
+        run(&editor, Command::AddDiagram(kind), cx);
+        let now = sheet(&editor, cx);
+        assert_eq!(now.diagram.unwrap().kind, kind);
+        let (chart, skipped) = import::diagram(&mermaid::text(&now), "Test").unwrap();
+        assert_eq!(
+            (chart.shapes().len(), skipped.len()),
+            (now.shapes().len(), 0)
+        );
+        cx.simulate_keystrokes("tab");
+        cx.simulate_input("Next");
+        cx.simulate_keystrokes("enter");
+        find(&editor, "Next", cx);
+    }
+}
+
+#[gpui::test]
+fn no_command_breaks_the_other_diagrams(cx: &mut TestAppContext) {
+    let all = [
+        (STATES, vec![Some("Idle"), Some("Busy"), Some("")]),
+        (TABLES, vec![None, Some("Customer")]),
+        (CLASSES, vec![Some("Shape"), Some("Kit"), Some("Pen")]),
+    ];
+    let (editor, cx) = open(FLOW, cx);
+    for (text, titles) in all {
+        let (sheet, _) = import::diagram(text, "Test").unwrap();
+        editor.update_in(cx, |editor, _, cx| {
+            editor.history = History::new(Document::from_sheet(sheet));
+            editor.show_sheet(0, cx);
+        });
+        settle(&editor, cx);
+        run_every_command(&editor, &titles, cx);
+    }
 }

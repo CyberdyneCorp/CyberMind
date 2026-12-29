@@ -109,7 +109,7 @@ impl Editor {
                 .iter()
                 .filter(|entry| entry.group != Group::Navigate)
                 .filter(|entry| entry.command != Command::Palette)
-                .filter(|entry| entry.command.fits(self.in_diagram()))
+                .filter(|entry| entry.command.fits(self.kind()))
                 .filter_map(|entry| {
                     let hit = Hit::Command(entry.command);
                     let name = entry.command.name(self.in_diagram());
@@ -375,7 +375,13 @@ impl Editor {
     fn export_body(&self, palette: Palette, cx: &Context<Self>) -> AnyElement {
         let formats = Format::ALL.into_iter();
         let formats = formats.filter(|format| format.fits(self.current()));
+        let in_diagram = self.in_diagram();
         let cards = formats.map(|format| {
+            let name = match format {
+                // Each kind of diagram has its own text.
+                Format::MermaidFlowchart if in_diagram => "Mermaid",
+                _ => format.name(),
+            };
             let copy = icon_button(
                 "copy",
                 "copy",
@@ -388,13 +394,13 @@ impl Editor {
                     this.copy_export(format, cx);
                 }),
             );
-            tile(format.name(), palette)
+            tile(name, palette)
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .child(
                     div()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(format.name()))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
                         .child(
                             div()
                                 .text_color(palette.muted)

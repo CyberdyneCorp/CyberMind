@@ -86,7 +86,7 @@ impl Files {
                 "type": "object", "required": ["file", "outline"], "additionalProperties": false,
                 "properties": {
                     "file": { "type": "string", "description": "New file, ending in .cybermind or .xmind." },
-                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or a Mermaid flowchart for a diagram." },
+                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or Mermaid text (flowchart, stateDiagram-v2, erDiagram or classDiagram) for a diagram." },
                 },
             }),
             true,

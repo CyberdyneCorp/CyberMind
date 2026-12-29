@@ -59,6 +59,10 @@ impl Shapes {
         let moved = self.moved.as_ref()?;
         let mut sheet = sheet.clone();
         let mut emptied: Vec<TopicId> = Vec::new();
+        if let Some(target) = sheet.topic_mut(moved.into) {
+            // A group is where its members are.
+            target.position = None;
+        }
         for id in &self.ids {
             let parent = sheet.topic(*id).parent;
             if parent != Some(moved.into) && sheet.move_to(*id, moved.into, usize::MAX) {
@@ -110,9 +114,12 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let sheet = self.current();
+        let kind = sheet.diagram.unwrap_or_default().kind;
         let primary = self.primary();
         if command == Command::AddChild
             && let Some(group) = primary.filter(|id| sheet.is_group(*id))
+            // One state leads to the next, also when it contains others.
+            && !kind.nests(kind.shape())
         {
             let insert = move |s: &mut Sheet| Some(s.append(group, TopicTree::new("")));
             return self.add_and_edit(insert, window, cx);
@@ -199,6 +206,8 @@ impl Editor {
             if kind == Some(Kind::ConceptMap) {
                 self.edit_caption(window, cx);
             }
+        } else {
+            self.show_message("Groups of classes have no relations", cx);
         }
     }
 
@@ -307,8 +316,8 @@ impl Editor {
     pub(super) fn copy_mermaid(&mut self, cx: &mut Context<Self>) {
         let sheet = self.current();
         let text = match self.topics() {
-            [] => mermaid::flowchart(sheet),
-            ids => mermaid::flowchart_of(sheet, ids),
+            [] => mermaid::text(sheet),
+            ids => mermaid::text_of(sheet, ids),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.show_message("Copied as Mermaid, without notes, pictures and places", cx);
@@ -321,7 +330,7 @@ impl Editor {
         let branch = self.primary().unwrap_or(self.current().root);
         let (new, _) = self.history.change(|document| match kind {
             Kind::Flowchart => document.turn_into_flowchart(index, branch),
-            Kind::ConceptMap => {
+            _ => {
                 let sheet = document.sheets[index].concept_map();
                 document.sheets.insert(index + 1, sheet);
                 index + 1
@@ -438,7 +447,9 @@ impl Editor {
             !shapes.ids.iter().any(dragged)
         };
         let mut groups = shapes.base.order.iter().rev().copied().filter(outside);
-        let into = groups.find(|id| sheet.is_group(*id) && shapes.base.nodes[id].rect.contains(at));
+        let kind = sheet.diagram.unwrap_or_default().kind;
+        let takes = |id: &TopicId| sheet.is_group(*id) || kind.nests(sheet.shape_of(*id));
+        let into = groups.find(|id| takes(id) && shapes.base.nodes[id].rect.contains(at));
         // Lanes are only useful side by side.
         let has_lane = shapes.ids.iter().any(|id| sheet.is_lane(*id));
         let into = into.filter(|_| !has_lane).unwrap_or(sheet.root);

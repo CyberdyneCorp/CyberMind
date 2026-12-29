@@ -1,6 +1,6 @@
 //! The format panel on the right.
 
-use cybermind_core::diagram::{Connector, Direction, Kind, LineKind, Mark, Route};
+use cybermind_core::diagram::{Connector, Direction, Kind, LineKind, Mark, RELATIONS, Route, Row};
 use cybermind_core::xmind::hidden_in;
 use cybermind_core::{Color, Content, Date, Flag, Shape, Structure, TopicStyle};
 use gpui::prelude::*;
@@ -99,7 +99,25 @@ impl Editor {
             Selection::Relationship(i) => self.current().relationships[i].title.clone(),
             Selection::Boundary(id, i) => self.current().topic(id).boundaries[i].title.clone(),
             Selection::Callout(id, i) => self.current().content(id).callouts[i].title.clone(),
+            Selection::Row(id, i) => {
+                let kind = self.kind().unwrap_or_default();
+                let row = &self.current().content(id).rows[i];
+                // Half a row already means something while it is typed.
+                let typed = self.fields.caption.read(cx).text().to_owned();
+                if Row::parse(kind, &typed) == *row {
+                    typed
+                } else {
+                    row.text(kind)
+                }
+            }
             _ => String::new(),
+        };
+        let ends = match self.selection {
+            Selection::Relationship(i) => {
+                let line = &self.current().relationships[i];
+                (line.start.clone(), line.end.clone())
+            }
+            _ => Default::default(),
         };
         let (theme_name, color) = (self.theme().name.clone(), self.theme_color());
         let fields = &self.fields;
@@ -110,6 +128,13 @@ impl Editor {
             .link
             .update(cx, |f, cx| f.set_text(content.address(), cx));
         fields.caption.update(cx, |f, cx| f.set_text(&caption, cx));
+        fields
+            .stereotype
+            .update(cx, |f, cx| f.set_text(&content.stereotype, cx));
+        fields
+            .line_start
+            .update(cx, |f, cx| f.set_text(&ends.0, cx));
+        fields.line_end.update(cx, |f, cx| f.set_text(&ends.1, cx));
         fields
             .theme_name
             .update(cx, |f, cx| f.set_text(&theme_name, cx));
@@ -240,6 +265,7 @@ impl Editor {
                 let key = format!("relationship:{i}");
                 self.edit_merged(&key, cx, |s| s.relationships[i].title = text);
             }
+            Selection::Row(..) => self.type_row(&text, cx),
             Selection::Boundary(id, i) => {
                 let key = format!("boundary:{}:{i}", id.0);
                 self.edit_merged(&key, cx, |s| {
@@ -249,6 +275,46 @@ impl Editor {
                 });
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn stereotype_changed(
+        &mut self,
+        field: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_field(*event, window, cx);
+        if let (InputEvent::Changed, Some(id)) = (event, self.primary()) {
+            let text = field.read(cx).text().to_owned();
+            let key = format!("stereotype:{}", id.0);
+            self.edit_merged(&key, cx, |s| s.edit(id, |c| c.stereotype = text));
+        }
+    }
+
+    /// Typing the number at the start or end of a relation.
+    pub(super) fn line_end_changed(
+        &mut self,
+        field: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_field(*event, window, cx);
+        if let (InputEvent::Changed, Selection::Relationship(i)) = (event, &self.selection) {
+            let i = *i;
+            let text = field.read(cx).text().to_owned();
+            let is_start = *field == self.fields.line_start;
+            let key = format!("line end:{i}:{is_start}");
+            self.edit_merged(&key, cx, |sheet| {
+                let line = &mut sheet.relationships[i];
+                *(if is_start {
+                    &mut line.start
+                } else {
+                    &mut line.end
+                }) = text;
+            });
         }
     }
 
@@ -276,7 +342,10 @@ impl Editor {
         ];
         let captioned = matches!(
             self.selection,
-            Selection::Relationship(_) | Selection::Boundary(..) | Selection::Callout(..)
+            Selection::Relationship(_)
+                | Selection::Boundary(..)
+                | Selection::Callout(..)
+                | Selection::Row(..)
         );
         let body = match self.tab {
             Tab::Map if in_diagram => self.diagram_tab(palette, cx),
@@ -347,18 +416,15 @@ impl Editor {
         let (italic, strike) = (style.italic, style.strike);
         let in_diagram = self.in_diagram();
         let is_group = in_diagram && self.current().is_group(id);
-        let options: &[Shape] = match (in_diagram, is_group) {
-            (false, _) => &Shape::ALL,
-            (true, false) => &Shape::STEPS,
-            (true, true) => &[Shape::Frame, Shape::Lane],
+        let kind = self.kind();
+        let options = match (kind, is_group) {
+            (None, _) => &Shape::ALL,
+            (Some(kind), false) => kind.shapes(),
+            (Some(kind), true) => kind.groups(),
         };
         let shapes = options.iter().map(|option| {
             let option = *option;
-            let name = if in_diagram {
-                option.step_name()
-            } else {
-                option.name()
-            };
+            let name = kind.map_or(option.name(), |kind| kind.shape_name(option));
             chip(option.name(), shape == Some(option), palette)
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -449,12 +515,27 @@ impl Editor {
                     this.edit_style(cx, |style| style.size = None);
                 }))
         });
+        let is_record = in_diagram && self.current().shape_of(id) == Shape::Record;
+        let stereotype = (is_record && kind == Some(Kind::Class)).then(|| {
+            section("Stereotype", palette).child(self.field_box(&self.fields.stereotype, palette))
+        });
+        let rows = is_record.then(|| {
+            section("Rows", palette).child(row().child(self.command_button(
+                Command::AddRow,
+                palette,
+                cx,
+            )))
+        });
+        // There is nothing to choose from one.
+        let shapes = (options.len() > 1).then(|| row().children(shapes));
+        let has_shape = shapes.is_some() || own_size.is_some();
+        let shape = section("Shape", palette)
+            .children(shapes)
+            .children(own_size);
         div()
-            .child(
-                section("Shape", palette)
-                    .child(row().children(shapes))
-                    .children(own_size),
-            )
+            .children(rows)
+            .children(stereotype)
+            .when(has_shape, |tab| tab.child(shape))
             .child(self.swatches("Fill", ColorOf::Fill, style.fill, palette, cx))
             .child(self.swatches("Text colour", ColorOf::Text, style.text, palette, cx))
             .child(self.swatches(line, ColorOf::Branch, style.branch, palette, cx))
@@ -677,11 +758,14 @@ impl Editor {
             Selection::Relationship(_) if self.in_diagram() => "Label",
             Selection::Relationship(_) => "Relationship title",
             Selection::Callout(..) => "Callout text",
+            Selection::Row(..) if self.kind() == Some(Kind::Entity) => "Attribute",
+            Selection::Row(..) => "Member",
             _ => "Boundary title",
         };
         div()
             .child(section(title, palette).child(self.field_box(&self.fields.caption, palette)))
             .children(self.connector_sections(palette, cx))
+            .children(self.row_sections(palette, cx))
             .child(self.command_button(Command::Delete, palette, cx))
     }
 
@@ -690,9 +774,9 @@ impl Editor {
         let Selection::Relationship(index) = self.selection else {
             return Vec::new();
         };
-        if !self.in_diagram() {
+        let Some(kind) = self.kind() else {
             return Vec::new();
-        }
+        };
         let style = self.current().relationships[index].style;
         let option = |group: &'static str, name: &'static str, new: Connector| {
             chip(
@@ -705,15 +789,34 @@ impl Editor {
                 this.edit(cx, |sheet| sheet.relationships[index].style = new);
             }))
         };
-        let lines = LineKind::ALL.map(|line| {
+        let relations = RELATIONS.map(|(name, relation)| {
+            let route = style.route;
+            option("relation", name, Connector { route, ..relation })
+        });
+        let relations = (kind == Kind::Class)
+            .then(|| section("Relation", palette).child(row().children(relations)));
+        // Only flowcharts know thick lines.
+        let lines = LineKind::ALL.into_iter();
+        let lines = lines.filter(|line| *line != LineKind::Thick || !kind.has_rows());
+        let lines = lines.map(|line| {
             let new = Connector { line, ..style };
             option("line", line.name(), new)
         });
-        let starts = Mark::ALL.map(|start| {
-            let new = Connector { start, ..style };
-            option("start", start.name(), new)
+        let marks = kind.marks();
+        let mark_section = |name: &'static str, with: fn(Connector, Mark) -> Connector| {
+            let marks = marks
+                .iter()
+                .map(|mark| option(name, mark.name(), with(style, *mark)));
+            (marks.len() > 1).then(|| section(name, palette).child(row().children(marks)))
+        };
+        let start = mark_section("Start", |style, start| Connector { start, ..style });
+        let end = mark_section("End", |style, end| Connector { end, ..style });
+        let numbers = (kind == Kind::Class).then(|| {
+            let fields = [&self.fields.line_start, &self.fields.line_end];
+            let fields = fields.map(|field| self.field_box(field, palette).flex_1().min_w_0());
+            section("Numbers at start and end", palette)
+                .child(div().flex().gap(px(6.)).children(fields))
         });
-        let ends = Mark::ALL.map(|end| option("end", end.name(), Connector { end, ..style }));
         let routes = Route::ALL.map(|route| {
             let new = Connector { route, ..style };
             option("route", route.name(), new)
@@ -724,20 +827,21 @@ impl Editor {
                 this.edit(cx, |sheet| {
                     let line = &mut sheet.relationships[index];
                     std::mem::swap(&mut line.from, &mut line.to);
+                    std::mem::swap(&mut line.start, &mut line.end);
                 });
             }));
-        vec![
-            section("Line", palette).child(row().children(lines)),
-            section("Route", palette).child(row().children(routes)),
-            section("Start", palette).child(row().children(starts)),
-            section("End", palette).child(row().children(ends)),
-            div().flex().child(reverse),
-        ]
+        let line = section("Line", palette).child(row().children(lines));
+        let route = section("Route", palette).child(row().children(routes));
+        let sections = [relations, numbers, Some(line), Some(route), start, end];
+        let reverse = div().flex().child(reverse);
+        sections.into_iter().flatten().chain([reverse]).collect()
     }
 
     fn diagram_tab(&self, palette: Palette, cx: &Context<Self>) -> Div {
         let current = self.current().diagram.unwrap_or_default();
-        let kinds = Kind::ALL.map(|kind| {
+        // The others are made of other things.
+        let similar = [Kind::Flowchart, Kind::ConceptMap];
+        let kinds = similar.map(|kind| {
             chip(kind.name(), current.kind == kind, palette)
                 .child(kind.name())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -761,9 +865,12 @@ impl Editor {
                 }))
         });
         let tools = [Command::TidyUp, Command::AddLane, Command::CopyMermaid];
+        let tools = tools.into_iter().filter(|c| c.fits(Some(current.kind)));
         let tools = tools.map(|command| self.command_button(command, palette, cx));
         div()
-            .child(section("Kind", palette).child(row().children(kinds)))
+            .when(similar.contains(&current.kind), |tab| {
+                tab.child(section("Kind", palette).child(row().children(kinds)))
+            })
             .child(section("Direction", palette).child(row().children(directions)))
             .child(section("Arrange", palette).child(row().children(tools)))
             .child(self.theme_sections(palette, cx))

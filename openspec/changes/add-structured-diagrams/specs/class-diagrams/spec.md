@@ -19,4 +19,5 @@ The app SHALL read and write `classDiagram`. Writing and reading again SHALL giv
 
 #### Scenario: Generic type
 - **WHEN** a user pastes a class named `List~T~`
-- **THEN** the class SHALL be shown as `List<T>` and written back as `List~T~`
+- **THEN** the class SHALL be shown as `List<T>`
+- **AND** it SHALL be written so that Mermaid shows `List<T>` too
