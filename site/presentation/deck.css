@@ -1,0 +1,506 @@
+/* The page as a deck: one slide at a time, on a plate in the map. Only with the class that index.html sets.
+   In 3D, map3d.js moves slides and cards with `transform`. */
+
+.deck {
+  --bar: 3.25rem;
+  --edge: clamp(0.5rem, 2.2vmin, 1.75rem);
+
+  height: 100%;
+  overflow: hidden;
+  background: var(--stage);
+}
+
+.deck body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--stage);
+}
+
+.deck :is(.site-header, .site-footer, .skip, .slide > .notes) {
+  display: none;
+}
+
+.backdrop {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+}
+
+.backdrop canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* Slides. The neighbours on the map look out behind both sides. */
+
+@media (min-width: 48.01rem) and (min-height: 26.01rem) {
+  .deck {
+    --side: 7vw;
+  }
+}
+
+.deck .slide {
+  position: fixed;
+  z-index: 20;
+  inset: calc(var(--edge) * 1.4) var(--side, var(--edge)) calc(var(--bar) + var(--edge) * 0.8);
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1.25rem, 4.6vmin, 4rem) clamp(1.25rem, 5vmin, 4.5rem);
+  border: 0;
+  border-radius: calc(var(--corner) * 2);
+  background: var(--ground);
+  font-size: clamp(1rem, min(1.5vw, 2.75vh), 3.5rem);
+  line-height: 1.45;
+  touch-action: pan-y pinch-zoom;
+  transform-origin: 0 0;
+  visibility: hidden;
+}
+
+.deck.with-notes .slide:not(.title) {
+  bottom: calc(var(--bar) + 36vh);
+  font-size: clamp(1rem, min(1.5vw, 1.9vh), 3.5rem);
+}
+
+.deck .slide.shown {
+  visibility: visible;
+}
+
+.deck .slide:focus {
+  outline: none;
+}
+
+.deck .content {
+  width: 100%;
+  max-width: none;
+  margin: auto;
+}
+
+.deck .slide.title {
+  inset: 0 0 var(--bar);
+  padding-inline: clamp(1.25rem, 6vw, 8rem);
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.in-3d .title .content {
+  display: block;
+  max-width: 28em;
+  margin: auto 0;
+}
+
+.in-3d .talk {
+  display: none;
+}
+
+/* A slide with the picture below fills its height, and the picture takes what the text leaves. */
+@media (min-width: 48.01rem) {
+  .deck .slide .top {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .deck .slide .top > picture img {
+    object-position: center;
+  }
+
+  .deck .top .screen,
+  .deck .top .screen img {
+    flex: none;
+    height: auto;
+    max-height: 100%;
+  }
+
+  .deck .top > * {
+    flex: none;
+  }
+
+  .deck .top > :is(picture, .forms, .drawings, .pair, .row, .demo-place) {
+    flex: 1 1 0;
+    min-height: 9em;
+  }
+
+  .deck .top :is(picture, .pair figure, .row figure, .forms, .drawings) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .deck .top :is(.pair, .row) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* One drawing at a time has the whole width. */
+  .deck .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deck .row figcaption {
+    display: none;
+  }
+
+  .deck .drawings > div {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .deck .drawings dt {
+    display: none;
+  }
+
+  .deck .drawings dd span {
+    font-weight: 600;
+  }
+
+  .deck .top picture {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .deck .top :is(img, .form-map) {
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+    object-position: center;
+  }
+}
+
+.deck .demo-place:has(iframe) {
+  min-height: 60vh;
+}
+
+.deck .slide:not(.demo) > .side {
+  font-size: 1.1em;
+}
+
+.demo-close {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1em;
+  margin-bottom: 0.5em;
+}
+
+.deck .demo-close p {
+  max-width: none;
+  margin: 0;
+}
+
+.deck .demo:has(iframe) {
+  padding: clamp(0.5rem, 1.6vmin, 1.25rem);
+}
+
+.deck .demo:has(iframe) h2 {
+  display: none;
+}
+
+.deck .demo-place:has(iframe) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+  height: 100%;
+}
+
+.deck .demo-place iframe {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The map: a card for every slide, a label for every branch */
+
+#contents ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#contents a {
+  color: var(--ink);
+  font: 700 1.625rem / 1.1 var(--display);
+  text-decoration: none;
+}
+
+#contents .number {
+  color: var(--quiet);
+  font: 400 1rem / 1.2 var(--sans);
+}
+
+.in-3d:not(.list) #contents {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  pointer-events: none;
+}
+
+.in-3d:not(.list) #contents a {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.25rem;
+  background: var(--ground);
+  transform-origin: 0 0;
+}
+
+.in-3d:not(.list) #contents li:first-child a {
+  justify-content: center;
+  padding: 1rem 1.75rem;
+  font-size: 3.25rem;
+  text-align: center;
+}
+
+.in-3d:not(.list) #contents li:first-child .number {
+  display: none;
+}
+
+.in-3d.overview:not(.list) #contents a {
+  pointer-events: auto;
+}
+
+.in-3d:not(.list) #contents a:is(:hover, :focus-visible) {
+  outline: 6px solid var(--stage-3);
+  outline-offset: 0;
+}
+
+.in-3d.overview:not(.list) #contents a[aria-current] {
+  box-shadow: inset 0 0 0 5px var(--stage-3);
+}
+
+#labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-content: center;
+  border-radius: 12px;
+  color: var(--stage-ink);
+  font: 700 2.5rem / 1 var(--display);
+  text-align: center;
+  transform-origin: 0 0;
+}
+
+/* The root has the colours of a slide, not of the stage. */
+#labels .root {
+  color: light-dark(#23262f, #e4e6ee);
+}
+
+/* The overview as a list: on small screens and without WebGL */
+
+.deck.list #contents {
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 var(--bar);
+  overflow: auto;
+  padding: var(--gutter);
+  background: var(--stage);
+}
+
+.deck.list:not(.overview) #contents,
+.speaker #contents {
+  display: none;
+}
+
+.deck.list #contents ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0.6rem 1rem;
+}
+
+.deck.list #contents a {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  height: 100%;
+  padding: 0.8rem 1rem;
+  border-left: 0.5rem solid var(--color);
+  border-radius: var(--corner);
+  background: var(--ground);
+  font-size: 1.25rem;
+}
+
+/* Controls */
+
+.bar {
+  position: fixed;
+  z-index: 40;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 3.25rem;
+  padding: 0 var(--edge, 1rem);
+}
+
+.bar :is(button, .home) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.bar button:hover,
+.bar button[aria-pressed="true"] {
+  background: var(--stage-deep);
+}
+
+.bar svg {
+  width: 1.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bar progress {
+  flex: 1;
+  height: 3px;
+  margin-inline: 0.5rem 1rem;
+  border: 0;
+  border-radius: 2px;
+  background: var(--rule);
+  appearance: none;
+}
+
+.bar progress::-webkit-progress-bar {
+  background: var(--rule);
+}
+
+.bar progress::-webkit-progress-value {
+  background: var(--stage-3);
+}
+
+.bar progress::-moz-progress-bar {
+  background: var(--stage-3);
+}
+
+#count {
+  min-width: 4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Notes over the slide */
+
+#notes {
+  position: fixed;
+  z-index: 35;
+  right: var(--edge);
+  bottom: calc(var(--bar) + var(--edge));
+  left: var(--edge);
+  max-height: 32vh;
+  overflow: auto;
+  padding: 1.25rem 1.5rem 0.5rem;
+  border-radius: calc(var(--corner) * 2);
+  background: var(--stage-deep);
+  color: var(--on-stage);
+  font-size: 1.125rem;
+}
+
+/* Help */
+
+#help {
+  max-width: min(38rem, calc(100vw - 2rem));
+  padding: 2rem;
+  border: 0;
+  border-radius: calc(var(--corner) * 2);
+  background: var(--ground);
+  color: var(--ink);
+}
+
+#help::backdrop {
+  background: rgb(20 25 63 / 0.6);
+}
+
+#help h2 {
+  font-size: 2rem;
+}
+
+#help dl > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1rem;
+  padding-block: 0.4rem;
+}
+
+#help dd {
+  margin: 0;
+}
+
+/* Second window with the notes */
+
+.speaker :is(main, .site-header, .site-footer, .skip, .backdrop) {
+  display: none;
+}
+
+.speaker body {
+  background: var(--ground);
+}
+
+.speaker #notes {
+  position: static;
+  max-width: 48rem;
+  max-height: none;
+  margin-inline: auto;
+  padding: 2rem 1.5rem 6rem;
+  background: none;
+  color: var(--ink);
+  font-size: 1.5rem;
+  line-height: 1.45;
+}
+
+.speaker .bar {
+  background: var(--stage);
+}
+
+.speaker .bar [data-do]:not([data-do="previous"], [data-do="next"]) {
+  display: none;
+}
+
+@media (max-width: 48rem) {
+  .in-3d .title .content {
+    margin: 8vh 0 auto;
+  }
+
+  .bar :is(.extra, progress) {
+    display: none;
+  }
+
+  .bar .home {
+    margin-right: auto;
+  }
+
+  .deck .bar :is(button, .home) {
+    padding-inline: 0.5rem;
+  }
+
+  #help {
+    padding: 1.25rem;
+  }
+
+  #help dl > div {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+}

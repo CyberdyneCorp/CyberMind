@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Presentation | CyberMind</title>
+  <meta name="description" content="CyberMind in fifteen slides: one document with many forms, how it is built, what is open, and what is planned.">
+  <meta name="theme-color" content="#2338a0">
+  <link rel="icon" href="../shared/logo/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../shared/logo/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../shared/logo/apple-touch-icon.png">
+  <link rel="preload" href="../shared/fonts/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../shared/fonts/IBMPlexSansCondensed-Bold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="slides.css">
+  <link rel="stylesheet" href="deck.css" media="screen">
+  <link rel="stylesheet" href="print.css" media="print">
+  <meta property="og:title" content="CyberMind in fifteen slides">
+  <meta property="og:description" content="One document with many forms, how it is built, what is open, and what is planned.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://cyberdynecorp.github.io/CyberMind/shared/social/social.png">
+  <meta property="og:image:alt" content="CyberMind: one map, many forms. A map about restoring a lighthouse.">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- Without scripts the page is a plain article. This class turns it into a deck before the first paint. -->
+  <script>
+    document.documentElement.classList.add(new URLSearchParams(location.search).has("notes") ? "speaker" : "deck");
+  </script>
+  <script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+  <script type="module" src="deck.js" onerror="document.documentElement.classList.remove('deck', 'speaker')"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="site-name" href="../"><img src="../shared/logo/logo.svg" alt="" width="32" height="32">CyberMind</a>
+    <nav class="site-links" aria-label="Site">
+      <a href="../docs/">Docs</a>
+      <a href="./" aria-current="page">Presentation</a>
+      <a href="https://github.com/CyberdyneCorp/CyberMind">GitHub</a>
+    </nav>
+    <a class="button" href="../app/">Open the app</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+<section class="slide title stage" id="1" aria-labelledby="t1" data-short="CyberMind" data-by="0:20">
+  <div class="content">
+    <h1 id="t1">One map, many&nbsp;forms</h1>
+    <p class="lead">CyberMind is an open source editor for mind maps and diagrams. It runs on Mac, Windows, Linux and in the browser.</p>
+    <picture class="talk"><source srcset="pictures/talk-dark.svg" media="(prefers-color-scheme: dark)"><img src="pictures/talk-light.svg" width="1145" height="410" alt="Mind map of this talk with the branches why, what it does, how it is built, open and next."></picture>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>What you see behind the title is this talk, drawn as a mind map. Five branches: why, what it does, how it is built, what is open, and what is next. We travel through it topic by topic.</p>
+    <p>Everything shown exists today, except slide 14, which says so.</p>
+  </details>
+</section>
+
+<section class="slide" id="2" aria-labelledby="t2" data-short="One plan, drawn four times" data-by="1:10">
+  <div class="content top">
+    <h2 id="t2">One plan, drawn four times</h2>
+    <p class="lead">Each drawing answers one question. When the plan changes, somebody has to redraw the other three.</p>
+    <dl class="drawings" data-chooser="Question to the plan">
+      <div data-choice="What belongs to it?">
+        <dt>What belongs to it?</dt>
+        <dd><span>Mind map</span>
+          <picture><source srcset="../shared/pictures/forms/mind-map-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/forms/mind-map-light.svg" width="1028" height="420" alt=""></picture></dd>
+      </div>
+      <div data-choice="Who does what?">
+        <dt>Who does what?</dt>
+        <dd><span>Org chart</span>
+          <picture><source srcset="../shared/pictures/forms/org-down-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/forms/org-down-light.svg" width="1620" height="318" alt=""></picture></dd>
+      </div>
+      <div data-choice="In which order?">
+        <dt>In which order?</dt>
+        <dd><span>Timeline</span>
+          <picture><source srcset="../shared/pictures/forms/timeline-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/forms/timeline-light.svg" width="1293" height="341" alt=""></picture></dd>
+      </div>
+      <div data-choice="What could go wrong?">
+        <dt>What could go wrong?</dt>
+        <dd><span>Fishbone</span>
+          <picture><source srcset="../shared/pictures/forms/fishbone-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/forms/fishbone-light.svg" width="1258" height="433" alt=""></picture></dd>
+      </div>
+    </dl>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Our example for the whole talk is a small project: restoring a lighthouse. The first meeting gives a mind map. Then someone wants an org chart, someone else a timeline, and later we ask what could go wrong. Choose the questions under the drawing one after the other.</p>
+    <p>Ask the room: who has copied the same list into a second drawing? The boxes are the same four times. Only the arrangement differs.</p>
+  </details>
+</section>
+
+<section class="slide" id="3" aria-labelledby="t3" data-short="Keep the document, change the form" data-by="2:10">
+  <div class="content top">
+    <h2 id="t3">Keep the document, change the form</h2>
+    <figure class="forms" id="forms">
+      <picture><source srcset="../shared/pictures/forms/mind-map-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/forms/mind-map-light.svg" width="1028" height="420" alt="Mind map “Restore the lighthouse” with the branches survey, lens, tower, power and open day."></picture>
+      <figcaption>The same nineteen topics in every form. Nothing is typed twice.</figcaption>
+    </figure>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Choose the forms under the map one after the other. Follow one topic with your finger, for example “Paint the bands”, and show that it only moves.</p>
+    <p>In the app this is one click in the Map tab. For a flowchart, “Turn Into Flowchart” makes a new sheet from a branch.</p>
+  </details>
+</section>
+
+<section class="slide" id="4" aria-labelledby="t4" data-short="Eleven structures" data-by="2:50">
+  <div class="content natural">
+    <h2 id="t4">Eleven structures, mixed as you like</h2>
+    <div class="pair">
+      <figure>
+        <picture><source srcset="../shared/pictures/maps/ferry-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/maps/ferry-light.svg" width="1141" height="392" alt="Fishbone about a ferry that leaves late, with causes in boarding, crew, vehicles and harbour."></picture>
+        <figcaption><b>Fishbone</b> for causes</figcaption>
+      </figure>
+      <figure>
+        <picture><source srcset="../shared/pictures/maps/bridges-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/maps/bridges-light.svg" width="862" height="487" alt="Matrix that compares beam, arch, suspension and cable-stayed bridges."></picture>
+        <figcaption><b>Matrix</b> for comparing</figcaption>
+      </figure>
+    </div>
+    <p>Also mind map, logic chart right and left, brace map, org chart down and up, tree chart, timeline and table. <b>Any branch can have its own.</b></p>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>A structure is a setting, not a kind of file. A mind map can have one branch that is a timeline and another that is a table.</p>
+    <p>There are ten themes too, and you can make your own.</p>
+  </details>
+</section>
+
+<section class="slide" id="5" aria-labelledby="t5" data-short="A topic holds more" data-by="3:30">
+  <div class="content natural">
+    <h2 id="t5">A topic holds more than its title</h2>
+    <picture><source srcset="../shared/pictures/maps/reef-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/maps/reef-light.svg" width="1569" height="367" alt="Mind map of a coral reef survey with stickers, to-dos, a frame around two topics, a summary, a callout, a chemical formula and an arrow between two topics."></picture>
+    <ul class="columns">
+      <li><b>In it:</b> images, notes, links, files, LaTeX</li>
+      <li><b>On it:</b> to-dos, priority, progress, labels, stickers</li>
+      <li><b>Around it:</b> frames, summaries, callouts, relationships</li>
+    </ul>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Point at the picture. The formula on the right is LaTeX typed into the title. The dashed frame is a boundary, the brace on the left a summary, the arrow a relationship.</p>
+    <p>All of this can be typed without leaving the keyboard. Tab adds a subtopic, Enter the next one, and undo goes back up to 500 steps.</p>
+  </details>
+</section>
+
+<section class="slide" id="6" aria-labelledby="t6" data-short="Diagrams next to the maps" data-by="4:10">
+  <div class="content top">
+    <h2 id="t6">Diagrams next to the maps</h2>
+    <div class="row" data-chooser="Kind of diagram">
+      <figure data-choice="Flowchart">
+        <picture><source srcset="../shared/pictures/diagrams/library-flowchart-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/diagrams/library-flowchart-light.svg" width="572" height="660" alt="Flowchart of a returned library book."></picture>
+        <figcaption><b>Flowchart</b></figcaption>
+      </figure>
+      <figure data-choice="Database">
+        <picture><source srcset="../shared/pictures/diagrams/seeds-database-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/diagrams/seeds-database-light.svg" width="470" height="628" alt="Database diagram of a seed library with variety, packet, member and loan."></picture>
+        <figcaption><b>Database</b></figcaption>
+      </figure>
+      <figure data-choice="Class">
+        <picture><source srcset="../shared/pictures/diagrams/weather-class-dark.svg" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/diagrams/weather-class-light.svg" width="513" height="370" alt="Class diagram of a weather station and its sensors."></picture>
+        <figcaption><b>Class</b></figcaption>
+      </figure>
+    </div>
+    <p>Also swimlanes, concept maps and state diagrams. All but concept maps go <b>from Mermaid text to shapes and back</b>.</p>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>One file holds several sheets, and each sheet is a map or a diagram. Topics can link from one sheet to another.</p>
+    <p>Paste Mermaid text and you get shapes that you can drag. Copy them and you get Mermaid text again. Lines that are not supported are listed, not dropped in silence.</p>
+  </details>
+</section>
+
+<section class="slide" id="7" aria-labelledby="t7" data-short="From map to schedule" data-by="4:40">
+  <div class="content side wide-right">
+    <div>
+      <h2 id="t7">From map to schedule</h2>
+      <p>Give topics dates and people, then press <kbd>F10</kbd>.</p>
+      <p>Drag a bar and the topic in the map gets the new date.</p>
+    </div>
+    <picture class="screen"><source srcset="../shared/pictures/app/timeline-dark.webp" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/app/timeline-light.webp" width="2880" height="1688" alt="The app with the tasks of a community radio as bars over the days of March 2027."></picture>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>This is the app in the browser. The bars are the topics of a map about starting a community radio. There is no second list of tasks to keep up to date.</p>
+    <p>The timeline can be exported as a PDF.</p>
+  </details>
+</section>
+
+<section class="slide" id="8" aria-labelledby="t8" data-short="An assistant you can overrule" data-by="5:20">
+  <div class="content side">
+    <div>
+      <h2 id="t8">An assistant you can overrule</h2>
+      <p class="lead">Claude can expand, summarise and reorganise a map, or start one from a PDF or a web page.</p>
+    </div>
+    <ul class="facts">
+      <li><b>You decide.</b> Changes are marked until you choose Keep or Discard.</li>
+      <li><b>One undo</b> takes back all of it.</li>
+      <li><b>Your own key.</b> It needs your Anthropic API key, and Anthropic bills you.</li>
+      <li><b>Nothing is sent</b> before you ask something.</li>
+    </ul>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>The assistant is optional. Without a key the rest of the app works the same.</p>
+    <p>Be open about the data: questions, added PDFs and the parts of the map it reads go to Anthropic, which keeps them for 30 days. On the desktop the key is in the system's keychain. In the browser it is forgotten when the tab closes.</p>
+  </details>
+</section>
+
+<section class="slide demo" id="9" aria-labelledby="t9" data-short="Now for real" data-by="7:00">
+  <div class="content top">
+    <h2 id="t9">Now for real</h2>
+    <div class="demo-place side wide-right" id="demo">
+      <div>
+        <p class="lead">This is the full editor, running in this page. It loads only when you ask for it.</p>
+        <p class="actions"><button class="button" type="button" id="demo-start" hidden>Start the editor here</button> <a class="button outline" href="../app/" target="_blank" rel="noopener">Open it in a new tab</a></p>
+        <ol>
+          <li><kbd>Tab</kbd> adds a subtopic, <kbd>Enter</kbd> the next topic</li>
+          <li>Choose another structure in the Map tab</li>
+          <li><kbd>F1</kbd> lists every shortcut</li>
+        </ol>
+      </div>
+      <picture class="screen"><source srcset="../shared/pictures/app/structures-dark.webp" media="(prefers-color-scheme: dark)"><img src="../shared/pictures/app/structures-light.webp" width="2880" height="1688" alt="The editor with the lighthouse map, and the structures and themes of the Map tab beside it."></picture>
+    </div>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Start the editor before the talk once, so the browser has it in its cache.</p>
+    <p>Type three topics with Tab and Enter. Change the structure in the Map tab. Then export as SVG. While the editor has the keyboard, the slide keys do not work: press Ctrl+F6 to come back, choose “Close the editor”, or use the arrows at the bottom.</p>
+    <p>No network? Go on to the next slide. Slide 3 shows the same idea without the app.</p>
+  </details>
+</section>
+
+<section class="slide" id="10" aria-labelledby="t10" data-short="One Rust code base" data-by="7:40">
+  <div class="content side wide-right">
+    <div>
+      <h2 id="t10">One Rust code base for desktop and web</h2>
+      <p>The interface uses <b>GPUI</b>, which draws on the graphics card.</p>
+      <p>In the browser the same code runs as <b>WebAssembly</b>, on WebGPU or WebGL2.</p>
+      <p>The core knows nothing of the interface.</p>
+    </div>
+    <figure>
+      <picture><source srcset="pictures/crates-dark.svg" media="(prefers-color-scheme: dark)"><img src="pictures/crates-light.svg" width="600" height="306" alt="cybermind-app uses the crates agent, mcp, update and core. The agent and mcp crates use cybermind-core too."></picture>
+      <figcaption>The crates, drawn with CyberMind</figcaption>
+    </figure>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>GPUI is the interface framework of the Zed editor. The code that differs between desktop and web sits in one folder called platform.</p>
+    <p>The core holds the document, undo, layout, import and export. It can be used and tested without a window.</p>
+  </details>
+</section>
+
+<section class="slide" id="11" aria-labelledby="t11" data-short="Exports look like the screen" data-by="8:10">
+  <div class="content side wide-right">
+    <div>
+      <h2 id="t11">Exports look like the screen</h2>
+      <p>Layout turns a document into a <b>scene</b>, one list of shapes. The app draws that list, and so do the picture exports.</p>
+      <p>The maps and diagrams in this talk are its SVG exports.</p>
+    </div>
+    <picture><source srcset="pictures/scene-dark.svg" media="(prefers-color-scheme: dark)"><img src="pictures/scene-light.svg" width="693" height="354" alt="A map or diagram goes through layout into a scene. From the scene come the window or browser, SVG, PNG and PDF."></picture>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>This is the most useful decision in the code. There is no separate drawing code per export that could drift away from the screen. A new structure works in every picture format at once.</p>
+    <p>This diagram is Mermaid text, opened in CyberMind and exported.</p>
+  </details>
+</section>
+
+<section class="slide" id="12" aria-labelledby="t12" data-short="Other assistants can use it" data-by="8:40">
+  <div class="content side">
+    <div>
+      <h2 id="t12">Other assistants can use it too</h2>
+      <p>CyberMind has a server for the Model Context Protocol. Assistants that support MCP can read, create, edit and export maps.</p>
+      <p>You choose the folders. Exports never replace a file.</p>
+    </div>
+    <figure>
+<pre><code>{
+  "mcpServers": {
+    "cybermind": {
+      "command": "/path/to/cybermind-mcp",
+      "args": ["--open", "/Users/me/Maps"]
+    }
+  }
+}</code></pre>
+      <figcaption><code>--open</code> adds the map that is open in the app, after you allow it there.</figcaption>
+    </figure>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>The built-in assistant and the MCP server use the same set of tools, defined once in the core.</p>
+    <p>For the open map, the app listens on this computer only, and only for programs that can read a secret in your user folder. Changes appear at once, with Keep and Discard.</p>
+  </details>
+</section>
+
+<section class="slide" id="13" aria-labelledby="t13" data-short="Your files stay yours" data-by="9:10">
+  <div class="content side">
+    <div>
+      <h2 id="t13">Your files stay yours</h2>
+      <p class="lead">No account and no server. Maps stay on your computer or in your browser. The code is under the MIT License.</p>
+    </div>
+    <dl class="formats">
+      <dt>Open</dt>
+      <dd>XMind, Markdown, Mermaid, OPML, FreeMind and Freeplane, plain text</dd>
+      <dt>Export</dt>
+      <dd>SVG, PNG, PDF, Word, PowerPoint, HTML, XMind, Markdown, Mermaid, PlantUML, Graphviz, OPML, FreeMind, CSV, plain text</dd>
+      <dt>Coming from XMind</dt>
+      <dd>What CyberMind cannot show is listed, kept, and written back on export. Some content of old XMind 8 files, such as audio notes, is lost.</dd>
+    </dl>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Only features that you use send anything: today that is the assistant. Desktop builds made with an update address can also look for updates, which can be turned off and carries no map data.</p>
+    <p>There are limits, and the README lists them. For example, emoji stickers are lost in XMind files, and audio notes of old XMind 8 files too.</p>
+  </details>
+</section>
+
+<section class="slide" id="14" aria-labelledby="t14" data-short="Planned, not there yet" data-by="9:40">
+  <div class="content side">
+    <div>
+      <h2 id="t14">Planned, not there yet</h2>
+      <p class="lead">The specifications are in the repository, in this order. There are no dates.</p>
+      <p><b>What works without an account today will keep working without one.</b></p>
+    </div>
+    <ol class="planned">
+      <li><b>Sequence diagrams</b></li>
+      <li><b>Kanban board</b> of the tasks in a map</li>
+      <li><b>Cloud storage</b> with an optional sign-in</li>
+      <li><b>Sharing, comments and co-editing</b></li>
+      <li><b>Live maps inside other sites</b></li>
+    </ol>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>None of this can be used today. There is no real-time collaboration yet.</p>
+    <p>The plans are written as OpenSpec changes in the folder openspec/changes, so you can read and discuss them before they are built.</p>
+  </details>
+</section>
+
+<section class="slide" id="15" aria-labelledby="t15" data-short="Try it, then change it" data-by="10:00">
+  <div class="content side">
+    <div>
+      <h2 id="t15">Try it, then change it</h2>
+      <p class="lead">Nothing to install in the browser. Ready-made installers are not published yet, so build the desktop app from source.</p>
+      <p class="actions"><a class="button" href="../app/">Open the app</a> <a class="button outline" href="https://github.com/CyberdyneCorp/CyberMind">Source code</a> <a class="button outline" href="../docs/">Docs</a></p>
+    </div>
+    <div>
+<pre><code>git clone https://github.com/CyberdyneCorp/CyberMind
+cd CyberMind
+cargo run --release -p cybermind-app
+cargo test --workspace</code></pre>
+      <p><b>Good places to begin:</b> an export format extends <code>export::Format</code>, a command extends <code>Command</code> and <code>COMMANDS</code>.</p>
+      <p class="address">cyberdynecorp.github.io/CyberMind</p>
+    </div>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>Leave this slide up during questions. Press O for the whole map when someone asks about an earlier topic, and click it.</p>
+    <p>Reports of files that open badly are a real help, above all XMind and Mermaid files from other programs.</p>
+  </details>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>CyberMind is open source under the MIT License.</p>
+    <ul>
+      <li><a href="../app/">App</a></li>
+      <li><a href="../docs/">Docs</a></li>
+      <li><a href="./">Presentation</a></li>
+      <li><a href="https://github.com/CyberdyneCorp/CyberMind">Source code</a></li>
+      <li><a href="../shared/licences.html">Licences of fonts, icons and scripts</a></li>
+    </ul>
+  </div>
+</footer>
+
+<!-- The parts below belong to the deck and stay hidden without scripts. -->
+<div class="backdrop stage" id="backdrop" hidden><canvas id="world" aria-hidden="true"></canvas><div id="labels" aria-hidden="true"></div></div>
+<nav id="contents" aria-label="All slides" hidden><ol></ol></nav>
+<aside id="notes" aria-label="Speaker notes" tabindex="-1" hidden></aside>
+<div class="bar stage" id="bar" role="group" aria-label="Presentation controls" hidden>
+  <a class="home" href="../"><img src="../shared/logo/mark-white.svg" alt="CyberMind home" width="24" height="24"></a>
+  <progress id="progress" max="15" value="1" aria-label="Progress"></progress>
+  <button type="button" data-do="previous" aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <span id="count">1 / 15</span>
+  <button type="button" data-do="next" aria-label="Next slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <button type="button" data-do="overview" aria-pressed="false">Overview</button>
+  <button type="button" data-do="notes" aria-pressed="false" class="extra">Notes</button>
+  <button type="button" data-do="fullscreen" class="extra">Full screen</button>
+  <button type="button" data-do="help">Help</button>
+</div>
+<p class="visually-hidden" id="announce" aria-live="polite"></p>
+<dialog id="help" aria-labelledby="help-title">
+  <h2 id="help-title">Using this presentation</h2>
+  <dl>
+    <div><dt><kbd>→</kbd> <kbd>↓</kbd> <kbd>Space</kbd></dt><dd>Next slide, or swipe left</dd></div>
+    <div><dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>Shift</kbd>+<kbd>Space</kbd></dt><dd>Previous slide, or swipe right</dd></div>
+    <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>First and last slide</dd></div>
+    <div><dt><kbd>O</kbd></dt><dd>Overview of the whole map</dd></div>
+    <div><dt><kbd>N</kbd></dt><dd>Speaker notes</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div>
+    <div><dt><kbd>?</kbd></dt><dd>This help</dd></div>
+  </dl>
+  <p>To save a PDF, print the page. Each slide is one page.</p>
+  <form method="dialog" class="actions"><button class="button">Close</button> <button class="button outline" type="button" data-do="speaker">Open notes in a second window</button></form>
+</dialog>
+</body>
+</html>
