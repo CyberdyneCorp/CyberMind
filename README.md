@@ -128,7 +128,7 @@ See [Desktop](#desktop) for installers and [Web](#web) for the version that runs
 Indented text and Markdown lists can also be pasted straight into a map.
 
 Add images with the toolbar, by pasting, or by dropping files on the desktop app (PNG, JPEG, GIF,
-WebP, SVG, BMP, TIFF). Large ones are scaled down to 2048 pixels. CyberMind, XMind, SVG, PNG, PDF and
+WebP, SVG, BMP, TIFF). Drag the corner of the image in a selected topic to resize it. Large ones are scaled down to 2048 pixels. CyberMind, XMind, SVG, PNG, PDF and
 HTML exports contain them.
 
 Write LaTeX in any topic title: `$E=mc^2$` within text, `$$\frac{a}{b}$$` for a large formula.

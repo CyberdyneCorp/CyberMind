@@ -253,8 +253,8 @@ impl Editor {
         }
     }
 
-    /// Dots around shapes from which connectors are drawn, and the corner that
-    /// changes the size.
+    /// Dots around shapes from which connectors are drawn, and the corners that
+    /// change the size of a shape or image.
     fn overlay_dots(&self, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
         let background = self.theme().background;
         let dots = self.dotted().into_iter().flat_map(|id| self.dots(id));
@@ -266,8 +266,11 @@ impl Editor {
                 stroke: Stroke::solid(accent, 1.6 * unit),
             });
         }
-        let corner = self.corner().filter(|_| self.animated_at.is_none());
-        items.extend(corner.map(|(_, corner)| Primitive::Rect {
+        let shape = self.corner().map(|(_, corner)| corner);
+        let image = self.image_corner().map(|(_, corner)| corner);
+        let is_still = self.animated_at.is_none();
+        let corners = shape.into_iter().chain(image).filter(|_| is_still);
+        items.extend(corners.map(|corner| Primitive::Rect {
             rect: Rect::centered(corner, 9. * unit, 9. * unit),
             radius: 2. * unit,
             fill: Some(accent),

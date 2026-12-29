@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
-use cybermind_core::{Blob, Picture, Point, TopicId, TopicTree, picture};
+use cybermind_core::{Blob, Layout, Picture, Point, Rect, Sheet, TopicId, TopicTree, picture};
 use gpui::{AppContext, ClipboardEntry, ClipboardItem, Context, RenderImage, Task};
 
+use super::drag::Drag;
 use super::{Editor, Selection};
 use crate::platform;
 
@@ -64,7 +65,93 @@ fn for_screen(data: &Blob) -> Result<RenderImage> {
     Ok(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
+/// Dragging the corner of an image.
+#[derive(Clone, Copy, Debug)]
+pub struct Stretch {
+    id: TopicId,
+    /// The image and the pointer when the drag began.
+    area: Rect,
+    from: Point,
+    /// 1 when the corner is on the right, -1 on the left.
+    side: f32,
+    factor: f32,
+}
+
+impl Stretch {
+    /// The image keeps its proportions, so only the way along its diagonal counts.
+    fn follow(&mut self, at: Point) {
+        let (w, h) = (self.area.w, self.area.h);
+        let (dx, dy) = ((at.x - self.from.x) * self.side, at.y - self.from.y);
+        self.factor = 1. + (dx * w + dy * h) / (w * w + h * h);
+    }
+
+    pub fn apply(&self, sheet: &mut Sheet) {
+        sheet.edit(self.id, |content| {
+            if let Some(image) = &mut content.image {
+                image.scale(self.factor);
+            }
+        });
+    }
+}
+
 impl Editor {
+    /// The corner that changes the size of the image in the selected topic, and
+    /// a drag from there. It is away from the parent, where the topic grows.
+    pub(super) fn image_corner(&self) -> Option<(Stretch, Point)> {
+        let [id] = *self.topics() else { return None };
+        let node = self.layout.nodes.get(&id)?;
+        let area = self.layout.boxes[&id].image_area(node.rect)?;
+        let parent = node.parent.and_then(|id| self.layout.nodes.get(&id));
+        let is_left = parent.is_some_and(|p| node.rect.center().x < p.rect.x);
+        let (side, x) = if is_left {
+            (-1., area.x)
+        } else {
+            (1., area.right())
+        };
+        let from = Point {
+            x,
+            y: area.bottom(),
+        };
+        let stretch = Stretch {
+            id,
+            area,
+            from,
+            side,
+            factor: 1.,
+        };
+        Some((stretch, from))
+    }
+
+    /// Starts a drag from the corner of an image, if there is one at a point.
+    pub(super) fn press_image_corner(&mut self, at: Point) -> bool {
+        let reach = super::diagram::DOT_REACH / self.camera.zoom;
+        let found = self.image_corner();
+        let found = found.filter(|(_, corner)| corner.distance(at) < reach);
+        if let Some((mut stretch, _)) = found {
+            stretch.from = at;
+            self.drag = Drag::Image(stretch);
+        }
+        found.is_some()
+    }
+
+    pub(super) fn image_stretched(
+        &mut self,
+        mut stretch: Stretch,
+        at: Point,
+        cx: &mut Context<Self>,
+    ) {
+        stretch.follow(at);
+        self.drag = Drag::Image(stretch);
+        let mut sheet = self.current().clone();
+        stretch.apply(&mut sheet);
+        let layout = Layout::compute(&sheet, sheet.look(), self.focus);
+        self.show_layout(layout, true);
+        if let Some(node) = self.layout.nodes.get(&stretch.id) {
+            self.shown.insert(stretch.id, node.rect);
+        }
+        cx.notify();
+    }
+
     /// Starts decoding images that are new on the sheet and lets go of others.
     pub(super) fn load_images(&mut self, cx: &mut Context<Self>) {
         let topics = self.current().topics.values();

@@ -7,6 +7,7 @@ use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window}
 
 use super::diagram::Shapes;
 use super::inspector::Tab;
+use super::pictures::Stretch;
 use super::rearrange::Carried;
 use super::{Editor, Menu, Selection};
 
@@ -42,6 +43,8 @@ pub enum Drag {
         center: Point,
         size: Option<(f32, f32)>,
     },
+    /// The size of the image in a topic.
+    Image(Stretch),
 }
 
 /// Whether the pointer has moved enough for a drag.
@@ -108,6 +111,9 @@ impl Editor {
         }
         if let Some(id) = self.handle_at(at) {
             return self.toggle_collapsed(id, cx);
+        }
+        if self.connecting.is_none() && self.press_image_corner(at) {
+            return cx.notify();
         }
         if self.connecting.is_none() && self.press_handle(at, event.click_count, cx) {
             return cx.notify();
@@ -284,6 +290,10 @@ impl Editor {
                 let (id, center) = (*id, *center);
                 return self.resized(id, center, at, cx);
             }
+            Drag::Image(stretch) => {
+                let stretch = *stretch;
+                return self.image_stretched(stretch, at, cx);
+            }
             Drag::Topics(carried) => {
                 if carried.at.is_some() || is_far(carried.start, position) {
                     let carried = carried.clone();
@@ -301,6 +311,7 @@ impl Editor {
         match &drag {
             Drag::Shapes(shapes) => self.shapes_dropped(shapes, cx),
             Drag::Topics(carried) => self.topics_dropped(carried, cx),
+            Drag::Image(stretch) => self.edit(cx, |sheet| stretch.apply(sheet)),
             Drag::Connector { from, at, to } => {
                 self.connector_dropped(*from, *to, *at, window, cx);
             }
