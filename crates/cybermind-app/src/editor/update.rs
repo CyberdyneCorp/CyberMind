@@ -47,7 +47,7 @@ impl Editor {
                 }
                 Ok(None) if asked => this.show_message("This is the newest version", cx),
                 Err(error) if asked => {
-                    this.show_message(format!("No answer about updates: {error:#}"), cx);
+                    this.show_message(format!("The check for updates failed: {error:#}"), cx);
                 }
                 Ok(None) | Err(_) => {}
             })

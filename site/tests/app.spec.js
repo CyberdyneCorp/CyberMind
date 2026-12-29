@@ -125,3 +125,17 @@ test("saves a file and opens it again", async ({ page }, testInfo) => {
   await (await choosing).setFiles(file);
   await expect(page).toHaveTitle("saved — CyberMind");
 });
+
+test("shows the licences of the libraries beside the app", async ({ page, context }) => {
+  await start(page);
+  const opening = context.waitForEvent("page");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("licences");
+  await page.keyboard.press("Enter");
+  const licences = await opening;
+  await expect(licences.getByRole("heading", { level: 1 })).toHaveText(/^Licences of CyberMind \d/);
+  await expect(licences.getByRole("row", { name: /^gpui \d/ })).toBeVisible();
+  await licences.getByRole("link", { name: "Rust standard library" }).click();
+  await expect(licences.getByRole("heading", { level: 1 })).toContainText("Rust Standard Library");
+  await expect(map(page)).toBeVisible();
+});

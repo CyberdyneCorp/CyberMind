@@ -236,6 +236,17 @@ pub fn live_calls() -> Result<(LiveCalls, mpsc::UnboundedReceiver<LiveCall>)> {
     bail!("this needs the desktop app")
 }
 
+/// Trunk.toml puts the page beside the app.
+pub fn open_licences(_cx: &App) -> Result<()> {
+    let window = web_sys::window().context("there is no browser window")?;
+    // Later and without GPUI: Safari draws the app again while it opens a
+    // page, which fails as long as the app is busy.
+    wasm_bindgen_futures::spawn_local(async move {
+        window.open_with_url("licences/index.html").ok();
+    });
+    Ok(())
+}
+
 /// A page is always the version that its server has.
 pub fn find_update() -> Option<LocalBoxFuture<'static, Result<Option<Release>>>> {
     None

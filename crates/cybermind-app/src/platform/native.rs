@@ -212,7 +212,7 @@ pub fn install_update(release: Release) -> BoxFuture<'static, Result<PathBuf>> {
         ensure!(
             installed.is_writable(),
             "you may not change the folder of the app. On a Mac, move CyberMind into the \
-             Applications folder first"
+             Applications folder first. If it came from a .deb, install the newer .deb"
         );
         let archive = release.update.download().await?;
         installed.replace(&archive)?;
@@ -221,6 +221,32 @@ pub fn install_update(release: Release) -> BoxFuture<'static, Result<PathBuf>> {
             Installed::Folder(_) => program,
         })
     })
+}
+
+// ---- licences --------------------------------------------------------------
+
+/// Shows the licence texts of the libraries, fonts and icons in the app.
+pub fn open_licences(cx: &App) -> Result<()> {
+    let page = licences_of(&std::env::current_exe()?.canonicalize()?);
+    let page = page.context("The licence texts are part of the packages of CyberMind")?;
+    cx.open_with_system(&page);
+    Ok(())
+}
+
+/// Where packaging/package.py puts them.
+fn licences_of(program: &Path) -> Option<PathBuf> {
+    let folder = program.parent()?;
+    let places = [
+        Some(folder.join("licences")),
+        folder
+            .parent()
+            .map(|above| above.join("Resources/licences")),
+        folder
+            .parent()
+            .map(|above| above.join("share/cybermind/licences")),
+    ];
+    let mut pages = places.into_iter().flatten().map(|p| p.join("index.html"));
+    pages.find(|page| page.is_file())
 }
 
 /// Files the user opens with the app from outside, such as by a double click.
@@ -236,4 +262,31 @@ pub fn opened_files(app: &Application) -> mpsc::UnboundedReceiver<PathBuf> {
         }
     });
     receiver
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_licences_of_every_package_are_found() {
+        let root = std::env::temp_dir().join(format!("cybermind licences {}", std::process::id()));
+        for (program, licences) in [
+            (
+                "CyberMind.app/Contents/MacOS",
+                "CyberMind.app/Contents/Resources/licences",
+            ),
+            ("CyberMind", "CyberMind/licences"),
+            ("usr/bin", "usr/share/cybermind/licences"),
+        ] {
+            let program = root.join(program).join("cybermind");
+            assert_eq!(licences_of(&program), None);
+            let folder = root.join(licences);
+            std::fs::create_dir_all(&folder).unwrap();
+            let page = folder.join("index.html");
+            std::fs::write(&page, "").unwrap();
+            assert_eq!(licences_of(&program), Some(page));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -783,6 +783,11 @@ impl Editor {
             Command::SaveAs => self.save_as(Format::CyberMind, cx),
             Command::Export => self.open_dialog(Dialog::Export, window, cx),
             Command::CheckForUpdates => self.check_for_updates(true, cx),
+            Command::Licences => {
+                if let Err(error) = crate::platform::open_licences(cx) {
+                    self.show_message(error.to_string(), cx);
+                }
+            }
             Command::Undo => self.time_travel(History::undo, window, cx),
             Command::Redo => self.time_travel(History::redo, window, cx),
             Command::Find => self.open_dialog(Dialog::topics(), window, cx),
