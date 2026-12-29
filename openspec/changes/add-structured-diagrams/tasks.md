@@ -12,4 +12,4 @@
 
 ## 4. Finish
 - [x] 4.1 Templates, assistant guide text and README
-- [ ] 4.2 Clippy for native and WebAssembly, and a check in a real browser
+- [x] 4.2 Clippy for native and WebAssembly, and a check in a real browser
