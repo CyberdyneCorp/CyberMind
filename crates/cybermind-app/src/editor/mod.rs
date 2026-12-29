@@ -15,6 +15,7 @@ mod links;
 mod notes;
 mod panels;
 mod pictures;
+mod rearrange;
 mod remote;
 mod rows;
 #[cfg(test)]
@@ -149,6 +150,9 @@ pub struct Editor {
     style_clipboard: Option<TopicStyle>,
 
     layout: Rc<Layout>,
+    /// The sheet as it will be when dragged topics are dropped, while `layout`
+    /// shows it.
+    preview: Option<Sheet>,
     /// Where topics are drawn right now while they glide to `layout`.
     shown: HashMap<TopicId, Rect>,
     scene: Option<Rc<Scene>>,
@@ -193,6 +197,8 @@ pub struct Editor {
     focus_handle: FocusHandle,
     autosave: Option<Task<()>>,
     message_timer: Option<Task<()>>,
+    /// Makes room for dragged topics.
+    drop_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -277,6 +283,7 @@ impl Editor {
             clipboard: None,
             style_clipboard: None,
             layout: Rc::default(),
+            preview: None,
             shown: HashMap::new(),
             scene: None,
             images: Images::default(),
@@ -310,6 +317,7 @@ impl Editor {
             focus_handle,
             autosave: None,
             message_timer: None,
+            drop_timer: None,
             _subscriptions: subscriptions,
         };
         editor.relayout(false);
@@ -412,6 +420,10 @@ impl Editor {
         self.focus = self.focus.filter(|id| exists(*id));
         self.connecting = self.connecting.filter(|(_, id)| exists(*id));
         self.hovered = self.hovered.filter(|id| exists(*id));
+        if matches!(&self.drag, Drag::Topics(carried) if !carried.ids.iter().all(|id| exists(*id)))
+        {
+            self.drag = Drag::None;
+        }
         if self
             .title_edit
             .as_ref()
@@ -442,6 +454,7 @@ impl Editor {
     }
 
     fn relayout(&mut self, animate: bool) {
+        self.preview = None;
         let layout = Layout::compute(self.current(), self.theme(), self.focus);
         self.show_layout(layout, animate);
     }
