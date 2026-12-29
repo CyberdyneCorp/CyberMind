@@ -16,6 +16,8 @@ Free, open source ([MIT](LICENSE)), and complete without an account or a server.
 
 ## Try it
 
+**[Open the app in your browser](https://cyberdynecorp.github.io/CyberMind/app/)**, with nothing to install.
+
 There are no installers to download yet. With [Rust](https://rustup.rs) you can run it from the source:
 
 ```sh
@@ -391,7 +393,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 3 | State, database and class diagrams | Done |
 | 4 | Sequence diagrams | Done |
 | 5 | Tasks of a map as a kanban board | Done |
-| 6 | Project site with documentation, a presentation and the web app | In progress |
+| 6 | [Project site](https://cyberdynecorp.github.io/CyberMind/) with documentation, a presentation and the web app | Done |
 | 7 | First release with signed installers | Planned |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
 | 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits done, server planned |
@@ -402,16 +404,15 @@ flowchart LR
   maps["Mind maps"]:::done --> flow["Flowcharts"]:::done --> structured["State, database,<br/>class diagrams"]:::done
   structured --> sequence["Sequence diagrams"]:::done
   maps --> kanban["Kanban board"]:::done
-  structured --> site["Project site"]:::now
+  structured --> site["Project site"]:::done
   structured --> merge["Merging of edits"]:::done
   cloud["Cloud files"]:::next --> server["Sharing, comments,<br/>co-editing"]:::next
   merge --> server --> embeds["Embeds"]:::next
   classDef done fill:#2f9e63,color:#ffffff,stroke:#1f7a4a
-  classDef now fill:#f2b84b,color:#23262f,stroke:#b9811b
   classDef next fill:#dfe3ee,color:#23262f,stroke:#8b93a7
 ```
 
-Green is done, yellow is in progress, grey is planned.
+Green is done, grey is planned.
 
 Nobody will need the cloud steps: CyberMind stays usable in full without an account or a server
 ([`local-first`](openspec/specs/local-first/spec.md)).
