@@ -1,0 +1,5 @@
+/dist
+/target
+/crates/cybermind-app/dist
+.DS_Store
+*.key

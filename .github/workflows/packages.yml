@@ -1,0 +1,39 @@
+# Tests every system and builds its installers. Nothing is published: download
+# the results from the run, then sign and upload them as the README describes.
+name: packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CYBERMIND_UPDATE_URL: ${{ vars.CYBERMIND_UPDATE_URL }}
+      CYBERMIND_UPDATE_KEY: ${{ vars.CYBERMIND_UPDATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwayland-dev
+          libx11-xcb-dev libxkbcommon-x11-dev libvulkan1
+      - if: runner.os == 'Windows'
+        run: choco install innosetup --no-progress -y
+      - run: cargo test --workspace
+      - run: python packaging/package.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: dist/*

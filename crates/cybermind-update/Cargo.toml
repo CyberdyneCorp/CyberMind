@@ -1,0 +1,21 @@
+[package]
+name = "cybermind-update"
+description = "Finds, checks and installs new versions of CyberMind"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ed25519-dalek = { version = "2", features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+semver = { version = "1", features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zip = { version = "7", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+getrandom = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }

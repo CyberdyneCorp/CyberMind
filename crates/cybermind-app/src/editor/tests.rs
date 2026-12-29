@@ -1,0 +1,860 @@
+//! Drives the real editor in a test window: keys, mouse and rendering.
+
+use cybermind_core::{Color, Content, Date, Document, Sheet, Structure, TopicId, TopicTree};
+use gpui::{
+    Entity, Focusable, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
+};
+
+use super::files::Session;
+use super::inspector::Tab;
+use super::{Editor, Selection};
+use crate::commands::{COMMANDS, Command};
+
+fn open(cx: &mut TestAppContext) -> (Entity<Editor>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        crate::commands::bind_keys(cx);
+        crate::text_input::bind_keys(cx);
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| {
+        let tree = TopicTree::new("Root").with([
+            TopicTree::new("A").with([TopicTree::new("A1"), TopicTree::new("A2")]),
+            TopicTree::new("B"),
+        ]);
+        let mut sheet = Sheet::from_tree("Test", tree);
+        sheet.structure = Structure::LogicRight;
+        Editor::with_document(Document::from_sheet(sheet), Session::default(), window, cx)
+    });
+    settle(&editor, cx);
+    (editor, cx)
+}
+
+/// Skips animations, which depend on real time.
+fn settle(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    editor.update(cx, |editor, cx| {
+        if let Some(goal) = editor.camera_goal.take() {
+            editor.camera = goal;
+        }
+        editor.relayout(false);
+        editor.animated_at = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn outline(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> String {
+    editor.read_with(cx, |editor, _| {
+        let sheet = editor.current();
+        cybermind_core::export::plain_text(sheet, sheet.root)
+    })
+}
+
+fn find(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> TopicId {
+    editor.read_with(cx, |editor, _| {
+        let sheet = editor.current();
+        let mut all = sheet.all().into_iter();
+        all.find(|id| sheet.content(*id).title == title)
+            .unwrap_or_else(|| panic!("no topic {title}"))
+    })
+}
+
+fn screen(
+    editor: &Entity<Editor>,
+    title: &str,
+    cx: &mut VisualTestContext,
+) -> gpui::Point<gpui::Pixels> {
+    let id = find(editor, title, cx);
+    editor.read_with(cx, |editor, _| {
+        let center = editor.layout.nodes[&id].rect.center();
+        editor.camera.to_screen(center, editor.viewport.get())
+    })
+}
+
+fn click(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) {
+    let at = screen(editor, title, cx);
+    cx.simulate_click(at, Modifiers::none());
+}
+
+fn run(editor: &Entity<Editor>, command: Command, cx: &mut VisualTestContext) {
+    editor.update_in(cx, |editor, window, cx| editor.run(command, window, cx));
+    settle(editor, cx);
+}
+
+#[gpui::test]
+fn typing_an_outline_with_the_keyboard(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("enter enter");
+    cx.simulate_input("two");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("deep");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        outline(&editor, cx),
+        "Root\n\tA\n\t\tA1\n\t\tA2\n\tB\n\t\tone\n\t\ttwo\n\t\t\tdeep\n"
+    );
+}
+
+#[gpui::test]
+fn adding_and_naming_a_topic_is_one_undo_step(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    click(&editor, "B", cx);
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("new");
+    cx.simulate_keystrokes("enter");
+    let after = outline(&editor, cx);
+    assert_ne!(before, after);
+    run(&editor, Command::Undo, cx);
+    assert_eq!(outline(&editor, cx), before);
+    run(&editor, Command::Redo, cx);
+    assert_eq!(outline(&editor, cx), after);
+}
+
+#[gpui::test]
+fn a_new_topic_left_empty_disappears(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    click(&editor, "B", cx);
+    cx.simulate_keystrokes("tab escape");
+    assert_eq!(outline(&editor, cx), before);
+    editor.read_with(cx, |editor, _| assert!(editor.title_edit.is_none()));
+}
+
+#[gpui::test]
+fn escape_restores_the_old_title(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    click(&editor, "A1", cx);
+    cx.simulate_keystrokes("f2");
+    cx.simulate_input("changed");
+    assert!(outline(&editor, cx).contains("changed"));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(outline(&editor, cx), before);
+}
+
+#[gpui::test]
+fn deleting_selects_a_neighbour(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "A1", cx);
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\tB\n");
+    let a2 = find(&editor, "A2", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.primary(), Some(a2)));
+}
+
+#[gpui::test]
+fn arrow_keys_follow_the_layout(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "Root", cx);
+    for (key, expected) in [
+        ("right", "A"),
+        ("right", "A1"),
+        ("down", "A2"),
+        ("left", "A"),
+        ("down", "B"),
+        ("left", "Root"),
+    ] {
+        cx.simulate_keystrokes(key);
+        let id = find(&editor, expected, cx);
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.primary(), Some(id), "{key} should reach {expected}");
+        });
+    }
+}
+
+#[gpui::test]
+fn dragging_a_topic_onto_another_moves_it(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let (from, to) = (screen(&editor, "A1", cx), screen(&editor, "B", cx));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(20.), px(5.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\tB\n\t\tA1\n");
+}
+
+#[gpui::test]
+fn double_clicking_empty_space_adds_a_floating_topic(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let empty = editor.read_with(cx, |editor, _| {
+        editor.viewport.get().origin + point(px(30.), px(30.))
+    });
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: empty,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_input("free");
+    cx.simulate_keystrokes("enter");
+    let id = find(&editor, "free", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.current().floating, [id]));
+}
+
+#[gpui::test]
+fn double_clicking_a_topic_edits_its_title(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let position = screen(&editor, "B", cx);
+    cx.simulate_event(gpui::MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_input("two words");
+    cx.simulate_keystrokes("enter");
+    assert!(outline(&editor, cx).ends_with("\ttwo words\n"));
+}
+
+#[gpui::test]
+fn shift_drag_selects_with_a_rubber_band(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let from = screen(&editor, "A1", cx) + point(px(-45.), px(-30.));
+    let to = screen(&editor, "A2", cx) + point(px(40.), px(20.));
+    let shift = Modifiers::shift();
+    cx.simulate_mouse_down(from, MouseButton::Left, shift);
+    cx.simulate_mouse_move(to, MouseButton::Left, shift);
+    cx.simulate_mouse_up(to, MouseButton::Left, shift);
+    let ids = [find(&editor, "A1", cx), find(&editor, "A2", cx)];
+    editor.read_with(cx, |editor, _| {
+        assert!(ids.iter().all(|id| editor.is_selected(*id)));
+    });
+}
+
+#[gpui::test]
+fn copy_and_paste_keep_formatting(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "A", cx);
+    editor.update(cx, |editor, cx| {
+        editor.edit_selected(cx, |content| content.markers.star = true);
+    });
+    cx.simulate_keystrokes("secondary-c");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("A\n\tA1\n\tA2\n"));
+    click(&editor, "B", cx);
+    cx.simulate_keystrokes("secondary-v");
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        let pasted = editor.primary().expect("the copy is selected");
+        assert!(editor.current().content(pasted).markers.star);
+        assert_eq!(editor.current().subtree(pasted).len(), 3);
+    });
+}
+
+#[gpui::test]
+fn pasted_outlines_become_topics(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    editor.update(cx, |editor, cx| {
+        editor.paste_text(Some("- x\n  - y\n- z".into()), cx);
+    });
+    assert!(outline(&editor, cx).ends_with("\tB\n\t\tx\n\t\t\ty\n\t\tz\n"));
+}
+
+#[gpui::test]
+fn notes_are_edited_in_the_panel(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "A", cx);
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    cx.simulate_input("first");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("second");
+    let a = find(&editor, "A", cx);
+    let note = editor.read_with(cx, |editor, _| editor.current().content(a).note.clone());
+    assert_eq!(note, "first\nsecond");
+    // Escape returns to the map, where keys mean commands again.
+    cx.simulate_keystrokes("escape right");
+    let a1 = find(&editor, "A1", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.primary(), Some(a1)));
+}
+
+#[gpui::test]
+fn relationships_connect_two_clicked_topics(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "A1", cx);
+    run(&editor, Command::Relationship, cx);
+    click(&editor, "B", cx);
+    let ends = (find(&editor, "A1", cx), find(&editor, "B", cx));
+    editor.read_with(cx, |editor, _| {
+        let r = &editor.current().relationships[0];
+        assert_eq!((r.from, r.to), ends);
+        assert_eq!(editor.selection, Selection::Relationship(0));
+    });
+    cx.simulate_keystrokes("delete");
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.current().relationships.is_empty())
+    });
+}
+
+#[gpui::test]
+fn the_palette_finds_and_runs_commands(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    cx.simulate_input("collapse all");
+    cx.simulate_keystrokes("enter");
+    let a = find(&editor, "A", cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.dialog.is_none());
+        assert!(editor.current().content(a).collapsed);
+    });
+}
+
+#[gpui::test]
+fn finding_a_hidden_topic_reveals_it(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    run(&editor, Command::CollapseAll, cx);
+    cx.simulate_keystrokes("secondary-f");
+    cx.run_until_parked();
+    cx.simulate_input("a2");
+    cx.simulate_keystrokes("enter");
+    let a2 = find(&editor, "A2", cx);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.primary(), Some(a2));
+        assert!(editor.layout.nodes.contains_key(&a2));
+    });
+}
+
+#[gpui::test]
+fn presenting_steps_through_branches_without_editing(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    run(&editor, Command::Present, cx);
+    cx.simulate_keystrokes("right");
+    let a = find(&editor, "A", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.focus, Some(a)));
+    cx.simulate_keystrokes("tab secondary-x right escape");
+    editor.read_with(cx, |editor, _| assert!(editor.slide.is_none()));
+    assert_eq!(outline(&editor, cx), before);
+}
+
+#[gpui::test]
+fn a_new_map_can_be_undone(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    run(&editor, Command::DuplicateSheet, cx);
+    run(&editor, Command::AddSheet, cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.sheet, 2));
+    for _ in 0..2 {
+        run(&editor, Command::Undo, cx);
+    }
+    editor.read_with(cx, |editor, _| assert_eq!(editor.sheet, 0));
+    assert_eq!(outline(&editor, cx), before);
+}
+
+/// Every command in every kind of selection must leave a valid document and
+/// a window that still renders.
+#[gpui::test]
+fn no_command_breaks_the_document(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    for title in [None, Some("Root"), Some("A"), Some("A1")] {
+        for entry in COMMANDS {
+            // These open system dialogs.
+            if matches!(
+                entry.command,
+                Command::Open | Command::Save | Command::SaveAs | Command::AddImage
+            ) {
+                continue;
+            }
+            editor.update_in(cx, |editor, window, cx| {
+                editor.cancel(window, cx);
+                let sheet = editor.current();
+                let id = title.and_then(|title| {
+                    let mut all = sheet.all().into_iter();
+                    all.find(|id| sheet.content(*id).title == title)
+                });
+                editor.select(
+                    id.map_or(Selection::None, |id| Selection::Topics(vec![id])),
+                    cx,
+                );
+            });
+            run(&editor, entry.command, cx);
+            editor.update_in(cx, |editor, window, cx| {
+                for sheet in &editor.history.document().sheets {
+                    let valid = sheet.validate();
+                    assert!(valid.is_ok(), "{:?} on {title:?}: {valid:?}", entry.command);
+                }
+                editor.slide = None;
+                editor.dialog = None;
+                editor.zen = false;
+                editor.finish_editing(window, cx);
+                while editor.history.undo() {}
+                editor.focus = None;
+                editor.document_changed(cx);
+            });
+            settle(&editor, cx);
+        }
+    }
+}
+
+#[gpui::test]
+fn shortcuts_of_the_map_are_known_everywhere(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx);
+    cx.update(|_, cx| {
+        for entry in COMMANDS.iter().filter(|entry| !entry.keys.is_empty()) {
+            assert_ne!(
+                super::panels::shortcut(entry.command, cx),
+                "",
+                "{}",
+                entry.name
+            );
+        }
+    });
+}
+
+#[gpui::test]
+fn the_keyboard_works_after_clicking_a_button(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "A", cx);
+    cx.update(|window, cx| window.blur(cx));
+    run(&editor, Command::ToggleOutline, cx);
+    cx.simulate_keystrokes("right");
+    let a1 = find(&editor, "A1", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.primary(), Some(a1)));
+}
+
+#[gpui::test]
+fn a_fitted_map_stays_fitted_when_the_space_changes(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let zoom_after = |size: f32, cx: &mut VisualTestContext| {
+        cx.simulate_resize(gpui::size(px(size), px(size * 0.7)));
+        settle(&editor, cx);
+        editor.read_with(cx, |editor, _| editor.camera.zoom)
+    };
+    let small = zoom_after(560., cx);
+    let large = zoom_after(1200., cx);
+    assert!(small < large, "{small} should be smaller than {large}");
+    // A zoom level the user chose is kept.
+    run(&editor, Command::ZoomReset, cx);
+    assert_eq!(zoom_after(560., cx), 1.);
+}
+
+fn png() -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    let picture = image::RgbaImage::from_pixel(120, 80, image::Rgba([200, 40, 90, 255]));
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+fn paste_png(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
+    let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, png());
+    cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
+    run(editor, Command::Paste, cx);
+}
+
+#[gpui::test]
+fn pasting_an_image_fills_the_topic_and_then_adds_subtopics(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    paste_png(&editor, cx);
+    let b = find(&editor, "B", cx);
+    editor.read_with(cx, |editor, _| {
+        let image = editor.current().content(b).image.clone().unwrap();
+        assert_eq!((image.width, image.height), (120., 80.));
+        assert!(editor.images.get(&image.data).is_some(), "it is decoded");
+    });
+    paste_png(&editor, cx);
+    assert_eq!(
+        outline(&editor, cx),
+        "Root\n\tA\n\t\tA1\n\t\tA2\n\tB\n\t\tImage\n"
+    );
+    run(&editor, Command::Undo, cx);
+    run(&editor, Command::Undo, cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.current().content(b).image.is_none());
+    });
+}
+
+#[gpui::test]
+fn a_file_that_is_no_image_changes_nothing(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let b = find(&editor, "B", cx);
+    editor.update(cx, |editor, cx| {
+        editor.place_image(b"plain text".to_vec(), super::pictures::Place::On(b), cx);
+    });
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        assert!(!editor.history.can_undo());
+        let message = editor.message.as_deref().unwrap();
+        assert!(message.starts_with("The image was not added"), "{message}");
+    });
+}
+
+#[gpui::test]
+fn the_title_below_an_image_can_be_edited(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    paste_png(&editor, cx);
+    cx.simulate_keystrokes("f2");
+    cx.simulate_input("caption");
+    cx.simulate_keystrokes("enter");
+    let id = find(&editor, "caption", cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.current().content(id).image.is_some());
+    });
+}
+
+#[gpui::test]
+fn opening_a_map_tells_what_is_not_shown(cx: &mut TestAppContext) {
+    use super::dialogs::Dialog;
+    let (editor, cx) = open(cx);
+    let topic =
+        |extra: &str| format!(r#"[{{"title":"S","rootTopic":{{"id":"r","title":"R"{extra}}}}}]"#);
+    let with_audio = topic(r#","extensions":[{"provider":"org.xmind.ui.audionotes"}]"#);
+    for (content, warned) in [(topic(""), false), (with_audio, true)] {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("content.json", options).unwrap();
+        std::io::Write::write_all(&mut zip, content.as_bytes()).unwrap();
+        let file = crate::platform::OpenedFile {
+            name: "a.xmind".into(),
+            path: None,
+            bytes: zip.finish().unwrap().into_inner(),
+        };
+        editor.update_in(cx, |editor, window, cx| editor.opened(Ok(file), window, cx));
+        settle(&editor, cx);
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(matches!(editor.dialog, Some(Dialog::Report(_))), warned);
+        });
+    }
+}
+
+#[gpui::test]
+fn an_equation_is_typed_into_the_title(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::AddEquation, cx);
+    cx.simulate_input("x^2");
+    cx.simulate_keystrokes("enter");
+    let id = find(&editor, "B $x^2$", cx);
+    run(&editor, Command::Undo, cx);
+    assert_eq!(find(&editor, "B", cx), id);
+
+    run(&editor, Command::AddChild, cx);
+    run(&editor, Command::AddEquation, cx);
+    cx.simulate_input("\\frac{a}{b}");
+    cx.simulate_keystrokes("enter");
+    find(&editor, "$$\\frac{a}{b}$$", cx);
+}
+
+#[gpui::test]
+fn an_equation_left_empty_leaves_nothing_behind(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::AddEquation, cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(outline(&editor, cx), before);
+    run(&editor, Command::AddChild, cx);
+    run(&editor, Command::AddEquation, cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(outline(&editor, cx), before);
+}
+
+fn content(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> Content {
+    let id = find(editor, title, cx);
+    editor.read_with(cx, |editor, _| editor.current().content(id).clone())
+}
+
+#[gpui::test]
+fn a_topic_link_is_made_with_a_click_and_followed(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::LinkTopic, cx);
+    click(&editor, "A1", cx);
+    let target = find(&editor, "A1", cx);
+    assert_eq!(content(&editor, "B", cx).linked_topic(), Some(target));
+    // Also when the target is inside a closed topic.
+    click(&editor, "A", cx);
+    run(&editor, Command::ToggleCollapse, cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::OpenLink, cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.primary(), Some(target)));
+    run(&editor, Command::Delete, cx);
+    assert_eq!(content(&editor, "B", cx).link, None);
+}
+
+#[gpui::test]
+fn callouts_are_added_typed_selected_and_deleted(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::AddCallout, cx);
+    cx.simulate_input("Careful");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(content(&editor, "B", cx).callouts[0].title, "Careful");
+    let id = find(&editor, "B", cx);
+    click(&editor, "A", cx);
+    let at = editor.read_with(cx, |editor, _| {
+        let layout = &editor.layout;
+        let area = layout.boxes[&id].area(layout.nodes[&id].rect);
+        let top = cybermind_core::geometry::pt(area.center().x, area.y + 8.);
+        editor.camera.to_screen(top, editor.viewport.get())
+    });
+    cx.simulate_click(at, Modifiers::none());
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.selection, Selection::Callout(id, 0));
+    });
+    cx.simulate_keystrokes("backspace");
+    assert!(content(&editor, "B", cx).callouts.is_empty());
+}
+
+#[gpui::test]
+fn dates_are_typed_and_dragged_on_the_timeline(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    editor.update(cx, |editor, _| editor.tab = Tab::Markers);
+    for (start, text) in [(true, "2026-03-02"), (false, "2026-03-05")] {
+        editor.update_in(cx, |editor, window, cx| {
+            let fields = &editor.fields;
+            let field = if start { &fields.start } else { &fields.due };
+            window.focus(&field.focus_handle(cx), cx);
+        });
+        cx.simulate_input(text);
+    }
+    let day = |day| Date::new(2026, 3, day);
+    let dates = |c: Content| (c.start, c.due);
+    assert_eq!(dates(content(&editor, "B", cx)), (day(2), day(5)));
+
+    run(&editor, Command::Timeline, cx);
+    let bar = |editor: &Entity<Editor>, cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| editor.bar_on_screen(0))
+    };
+    let from = bar(&editor, cx).center();
+    let to = from + point(px(56.), px(0.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(20.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    assert_eq!(dates(content(&editor, "B", cx)), (day(4), day(7)));
+    // The end of the bar, and all of a drag is one undo step.
+    let bounds = bar(&editor, cx);
+    let from = point(bounds.right() - px(2.), bounds.center().y);
+    let to = from - point(px(28.), px(0.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    assert_eq!(dates(content(&editor, "B", cx)), (day(4), day(6)));
+    run(&editor, Command::Undo, cx);
+    run(&editor, Command::Undo, cx);
+    assert_eq!(dates(content(&editor, "B", cx)), (day(2), day(5)));
+    run(&editor, Command::Cancel, cx);
+    editor.read_with(cx, |editor, _| assert!(editor.timeline.is_none()));
+}
+
+#[gpui::test]
+fn notes_are_formatted_with_the_toolbar(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::EditNote, cx);
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("two");
+    let field = editor.read_with(cx, |editor, _| editor.fields.note.clone());
+    field.update_in(cx, |field, window, cx| {
+        field.select_everything(cx);
+        field.mark_lines("- ", window, cx);
+    });
+    assert_eq!(content(&editor, "B", cx).note, "- one\n- two");
+    field.update_in(cx, |field, window, cx| {
+        field.select_everything(cx);
+        field.mark_lines("- ", window, cx);
+        field.select_everything(cx);
+        field.surround("**", window, cx);
+    });
+    assert_eq!(content(&editor, "B", cx).note, "**one\ntwo**");
+}
+
+#[gpui::test]
+fn an_own_theme_is_made_kept_and_used(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    editor.update_in(cx, |editor, window, cx| {
+        editor.tab = Tab::Map;
+        editor.start_own_theme(cx);
+        let color = editor.fields.color.clone();
+        window.focus(&color.focus_handle(cx), cx);
+        color.update(cx, |field, cx| field.select_everything(cx));
+    });
+    cx.simulate_input("#102030");
+    editor.update(cx, |editor, cx| {
+        assert_eq!(editor.theme().background, Color::hex(0x102030));
+        editor.keep_theme(cx);
+        assert_eq!(editor.themes.len(), 1);
+    });
+    run(&editor, Command::Undo, cx);
+    run(&editor, Command::Undo, cx);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.current().own_theme, None);
+        assert_eq!(editor.themes[0].background, Color::hex(0x102030));
+    });
+}
+
+/// An assistant whose API gives these answers, one for each request.
+fn pretend_assistant(
+    editor: &Entity<Editor>,
+    answers: &[serde_json::Value],
+    cx: &mut VisualTestContext,
+) {
+    let api = anthropic::transport::mock::MockHttpClient::new();
+    for content in answers {
+        let calls = content.to_string().contains("tool_use");
+        let message: anthropic::types::beta::messages::BetaMessage =
+            serde_json::from_value(serde_json::json!({
+                "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+                "content": content, "stop_reason": if calls { "tool_use" } else { "end_turn" },
+                "stop_sequence": null, "usage": { "input_tokens": 1, "output_tokens": 1 },
+            }))
+            .unwrap();
+        api.push_message_stream(message);
+    }
+    let agent = cybermind_agent::Agent::with_client(api.client(), &cybermind_agent::MODELS[0]);
+    editor.update(cx, |editor, _| editor.assistant.agent = Some(agent));
+}
+
+fn add_topics(parent: TopicId, outline: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "type": "tool_use", "id": "t1", "name": "add_topics",
+        "input": { "parent": parent.0, "outline": outline },
+    }])
+}
+
+fn said(text: &str) -> serde_json::Value {
+    serde_json::json!([{ "type": "text", "text": text }])
+}
+
+#[gpui::test]
+fn changes_of_the_assistant_can_be_kept_or_discarded(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    let b = find(&editor, "B", cx);
+    let answers = [
+        add_topics(b, "- B1\n- B2"),
+        add_topics(b, "- B3"),
+        said("Three ideas."),
+    ];
+    pretend_assistant(&editor, &answers, cx);
+    run(&editor, Command::Assistant, cx);
+    cx.simulate_input("Expand B");
+    cx.simulate_keystrokes("enter");
+    settle(&editor, cx);
+    assert!(outline(&editor, cx).contains("B3"));
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.marked().len(), 3);
+        assert_eq!(
+            editor.assistant.transcript(),
+            ["Expand B", "Adding topics", "Three ideas."]
+        );
+    });
+    // Discarding goes back in one step, and so does undoing after keeping.
+    editor.update(cx, |editor, cx| editor.discard_changes(cx));
+    assert_eq!(outline(&editor, cx), before);
+
+    pretend_assistant(&editor, &answers, cx);
+    editor.update(cx, |editor, cx| editor.ask("Again".into(), cx));
+    settle(&editor, cx);
+    editor.update(cx, |editor, cx| editor.keep_changes(cx));
+    assert!(outline(&editor, cx).contains("B3"));
+    assert!(editor.read_with(cx, |editor, _| editor.marked().is_empty()));
+    run(&editor, Command::Undo, cx);
+    assert_eq!(outline(&editor, cx), before);
+}
+
+#[gpui::test]
+fn going_on_editing_keeps_the_changes_of_the_assistant(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let b = find(&editor, "B", cx);
+    pretend_assistant(&editor, &[add_topics(b, "- B1"), said("Done")], cx);
+    editor.update(cx, |editor, cx| editor.ask("Expand B".into(), cx));
+    settle(&editor, cx);
+    assert!(editor.read_with(cx, |editor, _| editor.pending.is_some()));
+    editor.update(cx, |editor, cx| {
+        editor.edit(cx, |sheet| sheet.sort_children(b))
+    });
+    // Nothing changed, so there still is a choice.
+    assert!(editor.read_with(cx, |editor, _| editor.pending.is_some()));
+    click(&editor, "A2", cx);
+    cx.simulate_keystrokes("delete");
+    settle(&editor, cx);
+    assert!(editor.read_with(cx, |editor, _| editor.pending.is_none()));
+    run(&editor, Command::Undo, cx);
+    let text = outline(&editor, cx);
+    assert!(text.contains("A2") && text.contains("B1"), "{text}");
+}
+
+#[gpui::test]
+fn the_api_key_is_never_shown_or_stored(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    run(&editor, Command::Assistant, cx);
+    let field = editor.read_with(cx, |editor, _| editor.fields.key.clone());
+    cx.simulate_input("sk-ant-secret");
+    cx.simulate_keystrokes("secondary-a secondary-c");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied, None);
+    cx.simulate_keystrokes("enter");
+    editor.read_with(cx, |editor, cx| {
+        assert!(editor.assistant.agent.is_some());
+        assert_eq!(field.read(cx).text(), "");
+        let (_, session) = editor.session();
+        let stored = serde_json::to_string(&session).unwrap();
+        assert!(!stored.contains("secret"), "{stored}");
+    });
+}
+
+#[gpui::test]
+fn another_assistant_edits_the_open_map(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let b = find(&editor, "B", cx);
+    let mut call = |tool: &str, args: serde_json::Value| {
+        let (answer, mut result) = futures::channel::oneshot::channel();
+        let tool = tool.to_owned();
+        let call = crate::platform::LiveCall { tool, args, answer };
+        editor.update(cx, |editor, cx| editor.live_call(call, cx));
+        settle(&editor, cx);
+        result.try_recv().unwrap().unwrap()
+    };
+    let map = call("read_map", serde_json::json!({})).unwrap();
+    assert!(map.contains(&format!("[{}] B", b.0)), "{map}");
+    let args = serde_json::json!({ "parent": b.0, "outline": "- From outside" });
+    call("add_topics", args).unwrap();
+    assert!(call("add_topics", serde_json::json!({ "parent": 99 })).is_err());
+    assert!(outline(&editor, cx).contains("From outside"));
+    editor.update(cx, |editor, cx| editor.discard_changes(cx));
+    assert!(!outline(&editor, cx).contains("From outside"));
+}
+
+#[gpui::test]
+fn opening_a_file_does_not_lose_an_unsaved_map(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    cx.simulate_keystrokes("delete");
+    let unsaved = outline(&editor, cx);
+    let bytes = Document::from_sheet(Sheet::from_tree("S", TopicTree::new("Other")))
+        .to_json()
+        .unwrap()
+        .into_bytes();
+    let file = crate::platform::OpenedFile {
+        name: "other.cybermind".into(),
+        path: Some("/tmp/other.cybermind".into()),
+        bytes,
+    };
+    editor.update_in(cx, |editor, window, cx| editor.opened(Ok(file), window, cx));
+    settle(&editor, cx);
+    assert!(outline(&editor, cx).contains("Other"));
+    run(&editor, Command::Undo, cx);
+    assert_eq!(outline(&editor, cx), unsaved);
+    // Saving must not write this map over the other file.
+    editor.read_with(cx, |editor, _| assert_eq!(editor.path, None));
+}

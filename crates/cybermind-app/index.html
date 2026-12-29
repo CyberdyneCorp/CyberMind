@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=0" />
+    <title>CyberMind</title>
+    <link data-trunk rel="rust" data-bin="cybermind" data-wasm-opt="s" />
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+      html { color-scheme: light dark; }
+      body { background: light-dark(#f4f4f7, #16181f); color: light-dark(#23262f, #e4e6ee); font: 15px system-ui, sans-serif; }
+      canvas { display: block; touch-action: none; outline: none; }
+      #status { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; pointer-events: none; }
+      /* GPUI adds its own message when neither WebGPU nor WebGL2 is available. */
+      body:has(canvas) #status, body:has(> p:not(#status)) #status { display: none; }
+    </style>
+  </head>
+  <body>
+    <p id="status" role="status">Starting CyberMind…</p>
+    <noscript>CyberMind needs JavaScript to load its WebAssembly module.</noscript>
+    <script>
+      addEventListener("unhandledrejection", () => {
+        document.querySelector("#status").textContent = "CyberMind could not start in this browser.";
+      });
+    </script>
+  </body>
+</html>

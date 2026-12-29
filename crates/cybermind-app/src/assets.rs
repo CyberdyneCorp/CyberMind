@@ -1,0 +1,109 @@
+//! Icons compiled into the binary, so there is nothing to install or fetch.
+
+use std::borrow::Cow;
+
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+
+pub struct Assets;
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] = &[
+            $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
+        ];
+    };
+}
+
+icons!(
+    "arrow-up",
+    "bold",
+    "bookmark",
+    "braces",
+    "brain-circuit",
+    "chart-gantt",
+    "check",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "command",
+    "code",
+    "copy",
+    "corner-down-right",
+    "crosshair",
+    "download",
+    "file-plus",
+    "file-text",
+    "flag",
+    "focus",
+    "folder-open",
+    "heading",
+    "image",
+    "sigma",
+    "italic",
+    "keyboard",
+    "link",
+    "list",
+    "list-plus",
+    "map",
+    "maximize",
+    "menu",
+    "message-square",
+    "message-square-plus",
+    "minus",
+    "notebook-pen",
+    "palette",
+    "panel-left",
+    "panel-right",
+    "paperclip",
+    "play",
+    "plus",
+    "redo-2",
+    "save",
+    "search",
+    "settings-2",
+    "sparkles",
+    "spline",
+    "square",
+    "square-check",
+    "square-dashed",
+    "star",
+    "strikethrough",
+    "trash",
+    "undo-2",
+    "x",
+);
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        let icon = ICONS.iter().find(|(name, _)| *name == path);
+        Ok(icon.map(|(_, data)| Cow::Borrowed(*data)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let names = ICONS.iter().map(|(name, _)| *name);
+        Ok(names
+            .filter(|name| name.starts_with(path))
+            .map(SharedString::from)
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A missing icon is only an empty button, which nobody reports.
+    #[test]
+    fn every_icon_is_compiled_in() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons");
+        for file in std::fs::read_dir(folder).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            let known = Assets.load(&format!("icons/{name}")).unwrap().is_some();
+            assert!(
+                known || !name.ends_with(".svg"),
+                "{name} is not in the list"
+            );
+        }
+    }
+}

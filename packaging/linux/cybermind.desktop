@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CyberMind
+Comment=Mind map editor
+Exec=cybermind %f
+Icon=cybermind
+Terminal=false
+Categories=Office;
+MimeType=application/x-cybermind;application/vnd.xmind.workbook;

@@ -1,0 +1,9 @@
+[build]
+# Relative URLs, so the build can be hosted in any folder.
+public_url = "./"
+# The default preload downloads the module twice.
+pattern_preload = ""
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080

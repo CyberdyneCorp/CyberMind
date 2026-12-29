@@ -1,0 +1,276 @@
+//! Opening, saving, exporting and the session that survives a restart.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Result;
+use cybermind_core::export::{Format, export};
+use cybermind_core::{Document, History, Theme, import};
+use gpui::{AppContext, ClipboardItem, Context, Window};
+use serde::{Deserialize, Serialize};
+
+use super::Editor;
+use super::dialogs::Dialog;
+use crate::platform::{self, OpenedFile, SavedFile};
+
+/// What is stored between runs, so closing the window or tab loses nothing.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub document: String,
+    pub file_name: String,
+    pub path: Option<PathBuf>,
+    pub unsaved: bool,
+    /// Themes the user made.
+    pub themes: Vec<Theme>,
+    /// The model of the assistant.
+    pub model: String,
+    /// Other assistants may use the open map.
+    pub live: bool,
+    /// The user does not want to look for updates at every start.
+    pub skip_updates: bool,
+}
+
+impl Session {
+    pub async fn load() -> Option<Session> {
+        let mut session: Session = serde_json::from_str(&platform::load_session().await?).ok()?;
+        session.themes.retain(|theme| theme.validate().is_ok());
+        Some(session)
+    }
+}
+
+fn written(document: Document, mut session: Session) -> Result<String> {
+    session.document = serde_json::to_string(&document)?;
+    Ok(serde_json::to_string(&session)?)
+}
+
+/// The map shown on the very first start.
+pub fn welcome() -> Document {
+    const OUTLINE: &str = include_str!("welcome.md");
+    import::open("Welcome.md", OUTLINE.as_bytes()).expect("the welcome map is valid")
+}
+
+impl Editor {
+    pub(super) fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        // Tests must not overwrite the user's session.
+        if cfg!(test) {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_millis(800));
+        // Replacing the task cancels the previous timer.
+        self.autosave = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let Ok((document, session)) = this.read_with(cx, |this, _| this.session()) else {
+                return;
+            };
+            // Maps with many images take a while to write.
+            let text = cx.background_spawn(async move { written(document, session) });
+            let stored = match text.await {
+                Ok(text) => platform::store_session(text).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = stored {
+                let message = format!("Autosave failed: {error:#}");
+                this.update(cx, |this, cx| this.show_message(message, cx))
+                    .ok();
+            }
+        }));
+    }
+
+    /// What to restore next time, with the document still to be written.
+    pub(super) fn session(&self) -> (Document, Session) {
+        let session = Session {
+            document: String::new(),
+            file_name: self.file_name.clone(),
+            path: self.path.clone(),
+            unsaved: self.unsaved,
+            themes: self.themes.clone(),
+            model: self.assistant.model.id.to_owned(),
+            live: self.live.is_some(),
+            skip_updates: !self.updates.automatic,
+        };
+        (self.history.document().clone(), session)
+    }
+
+    pub(super) fn session_text(&self) -> Result<String> {
+        let (document, session) = self.session();
+        written(document, session)
+    }
+
+    /// Name without extension, falling back to the central topic.
+    pub(super) fn document_name(&self) -> String {
+        let stem = self.file_name.rsplit_once('.').map(|(stem, _)| stem);
+        let name = stem.unwrap_or(&self.file_name).trim();
+        if !name.is_empty() {
+            return name.to_owned();
+        }
+        let first = &self.history.document().sheets[0];
+        let title: String = first
+            .content(first.root)
+            .title
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || " -_".contains(c) {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .take(60)
+            .collect();
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() {
+            "Untitled".to_owned()
+        } else {
+            title
+        }
+    }
+
+    pub(super) fn replace_document(
+        &mut self,
+        document: Document,
+        file_name: String,
+        path: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_answer(cx);
+        self.pending = None;
+        if self.unsaved {
+            // Undo brings back what was never saved.
+            let old = self.history.document().clone();
+            self.history.change(|current| *current = document.clone());
+            self.replaced = Some((old, document));
+        } else {
+            self.history = History::new(document);
+            self.replaced = None;
+        }
+        self.file_name = file_name;
+        self.path = path;
+        self.unsaved = false;
+        self.show_sheet(0, cx);
+        self.schedule_autosave(cx);
+    }
+
+    pub(super) fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = platform::pick_file(cx, &import::EXTENSIONS);
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = picked.await.transpose();
+            if let Some(opened) = picked {
+                this.update_in(cx, |this, window, cx| this.opened(opened, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn opened(
+        &mut self,
+        file: Result<OpenedFile>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let document = file.and_then(|file| {
+            let (document, report) = import::open_with_report(&file.name, &file.bytes)?;
+            Ok((document, report, file))
+        });
+        match document {
+            Ok((document, report, file)) => {
+                // Imported formats are saved as new CyberMind files.
+                let native = file.name.ends_with(".cybermind");
+                let had_changes = self.unsaved;
+                let path = file.path.filter(|_| native);
+                self.close_dialog(window, cx);
+                self.replace_document(document, file.name, path, cx);
+                if had_changes {
+                    self.show_message("Undo brings back the map that was not saved", cx);
+                }
+                if !report.is_empty() {
+                    self.open_dialog(Dialog::Report(report), window, cx);
+                }
+            }
+            Err(error) => self.show_message(format!("{error:#}"), cx),
+        }
+    }
+
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
+        self.keep_changes(cx);
+        let Some(path) = self.path.clone() else {
+            return self.save_as(Format::CyberMind, cx);
+        };
+        let result = export(self.history.document(), 0, None, Format::CyberMind)
+            .and_then(|bytes| platform::write_file(&path, &bytes));
+        match result {
+            Ok(()) => {
+                self.unsaved = false;
+                self.schedule_autosave(cx);
+                self.show_message(format!("Saved {}", self.file_name), cx);
+            }
+            Err(error) => self.show_message(format!("{error:#}"), cx),
+        }
+    }
+
+    /// Writes any format to a place the user chooses.
+    pub(super) fn save_as(&mut self, format: Format, cx: &mut Context<Self>) {
+        let bytes = export(self.history.document(), self.sheet, self.focus, format);
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(error) => return self.show_message(format!("Export failed: {error:#}"), cx),
+        };
+        let saved = self.history.document().clone();
+        let name = format!("{}.{}", self.document_name(), format.extension());
+        let done = platform::save_as(cx, &name, bytes);
+        cx.spawn(async move |this, cx| {
+            let result = done.await;
+            this.update(cx, |this, cx| this.saved(result, format, &saved, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn saved(
+        &mut self,
+        result: Result<Option<SavedFile>>,
+        format: Format,
+        saved: &Document,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(None) => {}
+            Ok(Some(file)) => {
+                let missing = self.missing_images(format);
+                self.show_message(format!("Saved {}{missing}", file.name), cx);
+                if format == Format::CyberMind {
+                    self.file_name = file.name;
+                    self.path = file.path;
+                    // The map may have changed while the dialog was open.
+                    self.unsaved = self.history.document() != saved;
+                    self.schedule_autosave(cx);
+                }
+            }
+            Err(error) => self.show_message(format!("{error:#}"), cx),
+        }
+    }
+
+    /// Added to messages, so nobody misses the images only later.
+    fn missing_images(&self, format: Format) -> &'static str {
+        let mut topics = self.current().topics.values();
+        if !format.has_images() && topics.any(|topic| topic.content.image.is_some()) {
+            ". This format has no images."
+        } else {
+            ""
+        }
+    }
+
+    pub(super) fn copy_export(&mut self, format: Format, cx: &mut Context<Self>) {
+        let text = export(self.history.document(), self.sheet, self.focus, format)
+            .and_then(|bytes| Ok(String::from_utf8(bytes)?));
+        match text {
+            Ok(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                let missing = self.missing_images(format);
+                self.show_message(format!("{} copied{missing}", format.name()), cx);
+            }
+            Err(error) => self.show_message(format!("Export failed: {error:#}"), cx),
+        }
+    }
+}
