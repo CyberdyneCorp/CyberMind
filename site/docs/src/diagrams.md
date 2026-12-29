@@ -1,8 +1,9 @@
 # Working with diagrams
 
-A diagram is a sheet of its own beside the maps. There are five kinds: [flowchart](flowcharts.md),
-[concept map](concept-maps.md), [state diagram](state-diagrams.md), [database diagram](database-diagrams.md) and
-[class diagram](class-diagrams.md).
+A diagram is a sheet of its own beside the maps. There are six kinds: [flowchart](flowcharts.md),
+[concept map](concept-maps.md), [state diagram](state-diagrams.md), [database diagram](database-diagrams.md),
+[class diagram](class-diagrams.md) and [sequence diagram](sequence-diagrams.md). Sequence diagrams have rules of their
+own; the rest of this page is about the other five.
 
 ## Begin
 

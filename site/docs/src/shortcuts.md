@@ -38,6 +38,8 @@ that they do not update themselves.
 | Add a floating topic or a shape | Double-click empty space |
 | Open the menu | Right-click |
 | Move a topic | Drag it onto a topic, to the edge of a topic, or to empty space |
+| Resize an image | Drag the handle at its corner |
 | Connect shapes | Drag from a dot around a shape |
 
-Presenting and the timeline have [their own keys](sheets.md#presenting): see also [The timeline](tasks.md#the-timeline).
+Presenting, the timeline and the task board have keys of their own: see [Presenting](sheets.md#presenting),
+[The timeline](tasks.md#the-timeline) and [The task board](tasks.md#the-task-board).

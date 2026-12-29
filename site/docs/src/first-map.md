@@ -33,8 +33,8 @@ A new topic that you leave empty disappears again.
 
 ## Move things
 
-Drag a topic onto another one to put it inside, or near the edge of a topic to put it before or after. A marker shows
-where it will go. <kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> takes back any step.
+Drag a topic onto another one to put it inside, or near the edge of a topic to put it before or after. The map
+shows how it will be before you let go. <kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> takes back any step.
 
 ## Keep it
 

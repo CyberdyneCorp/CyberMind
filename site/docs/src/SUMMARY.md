@@ -27,6 +27,7 @@
 - [State diagrams](state-diagrams.md)
 - [Database diagrams](database-diagrams.md)
 - [Class diagrams](class-diagrams.md)
+- [Sequence diagrams](sequence-diagrams.md)
 - [Mermaid](mermaid.md)
 
 # Files

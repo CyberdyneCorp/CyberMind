@@ -1,6 +1,7 @@
 # Architecture
 
-The workspace has five crates. Arrows show what uses what:
+The workspace has six crates. Arrows show what uses what. `cybermind-sync` is not in the picture, because the app does not
+use it yet:
 
 {{#include generated/figure-crates.md}}
 
@@ -9,6 +10,7 @@ The workspace has five crates. Arrows show what uses what:
 | `cybermind-core` | Document, undo, layout, import, export and the tools for assistants. No window, no network, no files |
 | `cybermind-agent` | The conversation with Claude. Hands every tool call to the editor |
 | `cybermind-mcp` | The [MCP server](mcp.md), and the connection to the open map |
+| `cybermind-sync` | Merges the changes of several people to one document, for co-editing later |
 | `cybermind-update` | Finds, checks and installs new versions, desktop only |
 | `cybermind-app` | The interface, built with [GPUI](https://github.com/zed-industries/gpui) |
 

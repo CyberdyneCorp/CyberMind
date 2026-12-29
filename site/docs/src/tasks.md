@@ -49,4 +49,24 @@ appear.
 
 To give the timeline to others, export the map as **Task timeline (PDF)**.
 
+## The task board
+
+<kbd>F3</kbd> shows every topic of the sheet that is a to-do or has progress as a card. The cards are the topics: what you
+change here is changed in the map.
+
+{{#include generated/figure-board.md}}
+
+| To | Do this |
+|---|---|
+| Choose what the columns stand for | **Progress**, **Person**, **Priority** or **Label** above the board |
+| Move a card | Drag it, or press <kbd>Alt</kbd>+<kbd>Left</kbd> or <kbd>Alt</kbd>+<kbd>Right</kbd> |
+| Choose another card | Arrow keys |
+| Go to the topic | Double-click the card |
+| Leave | <kbd>Esc</kbd> or <kbd>F3</kbd> |
+
+A card in **Done** is ticked off. A task with several people or labels is in the column of each. If a branch has the
+[focus](window.md#large-maps), only its tasks appear.
+
+To give the board to others, export it as a picture, as PDF or as Mermaid text.
+
 CyberMind does not send reminders, and tasks do not depend on each other.

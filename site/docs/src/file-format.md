@@ -12,7 +12,7 @@ A `.cybermind` file is JSON in UTF-8. You can read it, compare versions of it, a
 
 | Field | Meaning |
 |---|---|
-| `version` | Version of the format, now 4 |
+| `version` | Version of the format, now 5 |
 | `sheets` | At least one sheet |
 
 ## Sheet
@@ -28,7 +28,7 @@ A `.cybermind` file is JSON in UTF-8. You can read it, compare versions of it, a
 | `structure` | `mind-map`, `logic-right`, `logic-left`, `brace`, `org-down`, `org-up`, `tree`, `timeline`, `fishbone`, `table` or `matrix` |
 | `theme` | `aurora`, `midnight`, `neon`, `paper`, `mono`, `ocean`, `sunset`, `forest`, `blueprint` or `candy` |
 | `own_theme` | A theme made by the user, used instead |
-| `diagram` | Makes the sheet a diagram: `kind` is `flowchart`, `concept-map`, `state`, `entity` or `class`; `direction` is `down`, `up`, `right` or `left` |
+| `diagram` | Makes the sheet a diagram: `kind` is `flowchart`, `concept-map`, `state`, `entity`, `class` or `sequence`; `direction` is `down`, `up`, `right` or `left`; `numbered` numbers the messages of a sequence |
 | `id` | Only on sheets that something links to |
 
 ## Topic
@@ -54,6 +54,7 @@ Only `id` is needed. Fields that are empty are left out.
 | `boundaries` | Frames: `first` and `last` subtopic, and `title` |
 | `summaries` | Brackets: `first` and `last` subtopic, and the number of the summary `topic` |
 | `rows` | Attributes of an entity or members of a class |
+| `part` | What the topic is in a sequence diagram: `is` is `message`, `note`, `activate`, `deactivate`, `fragment` or `branch`. Without it, a participant |
 | `stereotype` | Of a class, such as `interface` |
 
 `original` can appear on several objects. It holds what came from an [XMind file](xmind.md) and cannot be shown.
@@ -67,6 +68,7 @@ Every version of CyberMind opens the files of earlier versions. It refuses files
 | 2 | Links to topics and files, callouts, dates, tables, own themes |
 | 3 | Diagrams, links to sheets |
 | 4 | State, database and class diagrams |
+| 5 | Sequence diagrams |
 
 ## Checks
 

@@ -13,6 +13,9 @@
 | Word document | `.docx` | one sheet or branch | yes | yes |
 | PowerPoint slides | `.pptx` | one sheet or branch | yes | yes |
 | Task timeline (PDF) | `.pdf` | one sheet or branch | no | yes |
+| Task board (PNG) | `.png` | one sheet or branch | no | yes |
+| Task board (PDF) | `.pdf` | one sheet or branch | no | yes |
+| Mermaid kanban | `.mmd` | one sheet or branch | no | yes |
 | Web page | `.html` | one sheet or branch | yes | yes |
 | OPML outline | `.opml` | one sheet or branch | no | no |
 | FreeMind / Freeplane | `.mm` | one sheet or branch | no | no |
