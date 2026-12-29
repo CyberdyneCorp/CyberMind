@@ -1,0 +1,25 @@
+## 1. Merging
+- [ ] 1.1 `cybermind-sync`: document to CRDT and back without loss, for maps and diagrams
+- [ ] 1.2 Random ids, order keys and the rule for loops
+- [ ] 1.3 Randomized test: several clients edit offline in any order and end up equal, with a valid tree
+- [ ] 1.4 Undo of own changes
+
+## 2. Server
+- [ ] 2.1 Crate with layers, settings, health check, migrations and structured logs without map content
+- [ ] 2.2 Token check and relationship checks that refuse when there is no answer; fakes for tests
+- [ ] 2.3 Relationship model and a setup script that can be run again
+- [ ] 2.4 Share, invite, change and withdraw access, each with a test for the denied case
+- [ ] 2.5 WebSocket relay, storage, compaction and limits
+- [ ] 2.6 Pictures and attached files
+
+## 3. App
+- [ ] 3.1 Share dialog and joining by invitation
+- [ ] 3.2 Live changes, people and selections, connection state, offline work
+- [ ] 3.3 Marked assistant changes in shared maps
+- [ ] 3.4 Versions in Rustdrive, and "Stop sharing"
+
+## 4. Finish
+- [ ] 4.1 Container image, compose file for self-hosting, backup and restore instructions
+- [ ] 4.2 Load test with many maps and many people in one map
+- [ ] 4.3 Security review of access checks, invitations and limits
+- [ ] 4.4 README and privacy text

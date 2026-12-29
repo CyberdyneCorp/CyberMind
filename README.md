@@ -187,3 +187,18 @@ cargo clippy --workspace --all-targets
 ## Bundled assets
 
 Fonts: IBM Plex Sans (OFL), and the KaTeX fonts (OFL) through the RaTeX crates (MIT). Icons: Lucide (ISC). Their licences are next to the files.
+
+## Plans
+
+Specifications live in `openspec/`: what holds today in `specs/`, what is planned in `changes/`. The
+planned order is:
+
+1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions
+2. `add-structured-diagrams`: state, database and class diagrams
+3. `add-sequence-diagrams`
+4. `add-kanban-view`: the tasks of a map as a board
+5. `add-cloud-storage`: optional sign-in and maps in Rustdrive, without a CyberMind server
+6. `add-collaboration-server`: sharing and co-editing, with an optional server
+7. `add-embeds`: maps inside CyberArche and other sites
+
+CyberMind stays usable in full without an account or a server (`specs/local-first`).

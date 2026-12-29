@@ -1,0 +1,29 @@
+schema: spec-driven
+
+context: |
+  CyberMind is a mind map and diagram editor in Rust: a native GPUI app for macOS,
+  Linux and Windows, and the same code in the browser through WebAssembly.
+  crates/cybermind-core holds the model, layout, import and export. It has no UI, no
+  I/O and must build for wasm32-unknown-unknown. One Scene feeds the canvas and the
+  SVG, PNG and PDF exports.
+  The app is local-first: everything except cloud storage, co-editing and hosted
+  embeds works without an account, a server or a network connection.
+  Identity comes from Pyloros (OpenID Connect, relationship checks), cloud files live
+  in Rustdrive, and diagrams are embedded in CyberArche.
+  This repository is public. Do not describe internals, hosts or credentials of
+  private services here; refer only to standard protocols and public documentation.
+
+rules:
+  proposal:
+    - List explicit non-goals
+    - State what still works without an account or a server
+  specs:
+    - Requirements describe observable behavior; crate names belong in design.md
+    - Every authorization-sensitive requirement has a scenario for the denied case
+    - Every import names what happens to content that is not understood
+  design:
+    - Name the decision, the reason and the rejected alternative
+  tasks:
+    - Every task group lands its own tests and documentation
+    - Every bug fix gets a regression test in the same change
+    - Cognitive complexity stays within 8-12 for UI code, 15 for the server and 25-35 for parsers
