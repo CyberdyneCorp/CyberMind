@@ -20,17 +20,17 @@ The same code runs as a native desktop app and in the browser through WebAssembl
   copy and paste of topics and styles, unlimited undo.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: steps through the map branch by branch.
-- **Flowcharts, swimlanes, concept maps, state, database and class diagrams** as sheets beside the maps;
-  see below.
-- **Sheets**: several maps and diagrams in one file, links between them, and fourteen templates.
+- **Flowcharts, swimlanes, concept maps, state, database, class and sequence diagrams** as sheets beside
+  the maps; see below.
+- **Sheets**: several maps and diagrams in one file, links between them, and fifteen templates.
 - **XMind files**: whatever CyberMind cannot show (audio notes, numbering, colours in notes…) is
   listed when a file opens, kept in the map, and written back when it is exported to XMind.
 - **Autosave**: the open map is restored after closing the window or tab.
 
 | | Formats |
 |---|---|
-| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart, state, ER, class), OPML, FreeMind/Freeplane, plain text |
-| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
+| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart, state, ER, class, sequence), OPML, FreeMind/Freeplane, plain text |
+| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class, sequence), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
 
 Indented text and Markdown lists can also be pasted straight into a map.
 
@@ -47,8 +47,8 @@ Press <kbd>F1</kbd> in the app for all shortcuts, <kbd>Cmd/Ctrl</kbd>+<kbd>K</kb
 
 ## Diagrams
 
-The + next to the sheet tabs adds a mind map or a diagram: flowchart, concept map, state, database or
-class diagram. "Turn Into Flowchart" makes a flowchart from a branch, and "Turn Map Into Concept Map"
+The + next to the sheet tabs adds a mind map or a diagram: flowchart, concept map, state, database,
+class or sequence diagram. "Turn Into Flowchart" makes a flowchart from a branch, and "Turn Map Into Concept Map"
 uses the whole map.
 
 - <kbd>Tab</kbd> adds the next shape with its connector, <kbd>Enter</kbd> another one after the same
@@ -64,8 +64,19 @@ uses the whole map.
   in Mermaid, such as `int id PK "comment"` or `+pay(amount) bool`; <kbd>Enter</kbd> ends a row, and once
   more begins the next. Click a selected shape to select one of its rows. The inspector has keys,
   access, cardinalities, kinds of relations and the numbers at their ends.
-- Paste or open Mermaid text (`flowchart`, `stateDiagram-v2`, `erDiagram`, `classDiagram`), and copy a
-  diagram or a selection as Mermaid. Lines that are not supported, such as `click`, are listed.
+- Sequence diagrams: participants stand side by side and steps follow from top to bottom, so there is
+  nothing to tidy up.
+  - <kbd>Enter</kbd> on a participant adds the next one, <kbd>Tab</kbd> a message from it. On a message,
+    <kbd>Tab</kbd> adds the answer and <kbd>Enter</kbd> another one the same way. Or drag from one
+    lifeline to another, or double-click between them.
+  - Drag steps up and down and participants sideways, or press <kbd>Alt</kbd> with an arrow key.
+  - <kbd>Alt</kbd>+<kbd>O</kbd> adds a note and <kbd>Alt</kbd>+<kbd>A</kbd> an activation until the answer.
+    <kbd>Alt</kbd>+<kbd>B</kbd> puts the selected steps into a fragment: a loop, alternative, option,
+    parallel steps or a break. <kbd>Alt</kbd>+<kbd>E</kbd> adds a branch to it.
+  - The Style tab has the kinds and ends of messages, notes and fragments, and the Diagram tab numbers
+    for all messages.
+- Paste or open Mermaid text (`flowchart`, `stateDiagram-v2`, `erDiagram`, `classDiagram`,
+  `sequenceDiagram`), and copy a diagram or a selection as Mermaid. Lines that are not supported, such as `click`, are listed.
 - Mermaid text has no notes from the Notes tab, pictures or places set by hand. Several start points at
   the same level become one there, a note in a diagram belongs to at most one state or class, and
   concurrent regions of a state are not supported.
@@ -228,7 +239,7 @@ planned order is:
 
 1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions (done)
 2. `add-structured-diagrams`: state, database and class diagrams (done)
-3. `add-sequence-diagrams`
+3. `add-sequence-diagrams` (done)
 4. `add-kanban-view`: the tasks of a map as a board
 5. `add-cloud-storage`: "Connect to Cyberdyne", an optional sign-in to keep files in the cloud
 6. `add-collaboration-server`: sharing, comments and co-editing for connected users

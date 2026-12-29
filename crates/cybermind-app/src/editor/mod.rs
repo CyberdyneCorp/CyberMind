@@ -17,6 +17,9 @@ mod panels;
 mod pictures;
 mod remote;
 mod rows;
+mod sequence;
+#[cfg(test)]
+mod sequence_tests;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -34,8 +37,8 @@ use cybermind_core::diagram::{Kind, Message, Part, Row, step};
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
-    Content, Document, History, Layout, Rect, Scene, Shape, Sheet, Theme, TopicId, TopicStyle,
-    TopicTree,
+    Content, Document, History, Layout, Point, Rect, Scene, Shape, Sheet, Theme, TopicId,
+    TopicStyle, TopicTree,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -145,6 +148,8 @@ pub struct Editor {
     connecting: Option<(Connect, TopicId)>,
     drag: Drag,
     hovered: Option<TopicId>,
+    /// The lifeline under the pointer, and where on it a message would begin.
+    lifeline: Option<(TopicId, Point)>,
     clipboard: Option<Copied>,
     style_clipboard: Option<TopicStyle>,
 
@@ -274,6 +279,7 @@ impl Editor {
             connecting: None,
             drag: Drag::None,
             hovered: None,
+            lifeline: None,
             clipboard: None,
             style_clipboard: None,
             layout: Rc::default(),
@@ -508,6 +514,12 @@ impl Editor {
             return;
         };
         let sheet = self.current();
+        if sheet.is_sequence() {
+            if let Some(id) = self.step_towards(from.id, dx, dy) {
+                self.reach(id, extend, cx);
+            }
+            return;
+        }
         let center = from.rect.center();
         let related = |id: TopicId| {
             if sheet.is_diagram() {
@@ -548,7 +560,13 @@ impl Editor {
                 Some((distance, node.id))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, id)) = closest else { return };
+        if let Some((_, id)) = closest {
+            self.reach(id, extend, cx);
+        }
+    }
+
+    /// Selects a topic, or adds it to the selection.
+    fn reach(&mut self, id: TopicId, extend: bool, cx: &mut Context<Self>) {
         if extend {
             let mut ids = self.topics().to_vec();
             ids.retain(|other| *other != id);
@@ -724,9 +742,10 @@ impl Editor {
             return;
         }
         let in_diagram = self.in_diagram();
+        let is_sequence = self.current().is_sequence();
         if !command.fits(self.kind()) {
             let here = self.kind().map_or("Mind Map", Kind::name);
-            let name = command.name(in_diagram);
+            let name = command.name(self.kind());
             return self.show_message(format!("“{name}” does nothing in a {here}"), cx);
         }
         if self.run_on_row(command, window, cx) {
@@ -769,6 +788,9 @@ impl Editor {
                 self.edit_selected(cx, |content| content.style = TopicStyle::default())
             }
 
+            Command::AddChild | Command::AddSibling | Command::AddFloating if is_sequence => {
+                self.add_to_sequence(command, window, cx)
+            }
             Command::AddChild | Command::AddSibling | Command::AddFloating if in_diagram => {
                 self.add_shape(command, window, cx)
             }
@@ -793,7 +815,17 @@ impl Editor {
             Command::OpenLink => self.open_link(cx),
             Command::ToggleTask => self.toggle_task(cx),
             Command::Relationship => self.connect(Connect::Line, window, cx),
+            Command::Boundary if is_sequence => self.add_fragment(window, cx),
             Command::Boundary if in_diagram => self.group_shapes(window, cx),
+            Command::AddRemark => self.add_remark(window, cx),
+            Command::AddActivation => self.add_activation(cx),
+            Command::AddBranch => self.add_branch(window, cx),
+            Command::MoveUp | Command::MoveDown if is_sequence => {
+                self.move_steps(command == Command::MoveDown, cx)
+            }
+            Command::MoveLeft | Command::MoveRight => {
+                self.move_aside(command == Command::MoveRight, cx)
+            }
             Command::AddLane => self.add_lane(window, cx),
             Command::AddRow => self.add_row(window, cx),
             Command::MoveUp | Command::MoveDown if in_diagram => {
@@ -984,6 +1016,9 @@ impl Editor {
     /// The topic to select once `id` is gone.
     fn neighbour_after_delete(&self, id: TopicId) -> Option<TopicId> {
         let sheet = self.current();
+        if sheet.is_sequence() {
+            return sheet.slot_after(id).before.or(self.previous_shape(id));
+        }
         let parent = sheet.topic(id).parent?;
         let siblings = &sheet.topic(parent).children;
         let neighbour = sheet.index_in_parent(id).and_then(|index| {

@@ -112,7 +112,7 @@ impl Editor {
                 .filter(|entry| entry.command.fits(self.kind()))
                 .filter_map(|entry| {
                     let hit = Hit::Command(entry.command);
-                    let name = entry.command.name(self.in_diagram());
+                    let name = entry.command.name(self.kind());
                     Some((score(name, query)?, hit, name.to_owned()))
                 })
                 .collect(),
@@ -199,6 +199,7 @@ impl Editor {
             Dialog::Search { kind, index } => {
                 let title = match kind {
                     SearchKind::Commands => "Commands",
+                    SearchKind::Topics if self.current().is_sequence() => "Find step",
                     SearchKind::Topics if self.in_diagram() => "Find shape",
                     SearchKind::Topics => "Find topic",
                     SearchKind::Sheets => "Link to sheet",

@@ -161,7 +161,7 @@ impl Editor {
     fn render_toolbar(&self, palette: Palette, cx: &Context<Self>) -> impl IntoElement + use<> {
         let in_diagram = self.in_diagram();
         let button = |icon: &str, command: Command, on: bool| {
-            let name = command.name(in_diagram);
+            let name = command.name(self.kind());
             icon_button(
                 name,
                 icon,
@@ -213,6 +213,7 @@ impl Editor {
             .child(button("square-dashed", Command::Boundary, false))
             .children(fitting("braces", Command::Summary, false))
             .children(fitting("columns-3", Command::AddLane, false))
+            .children(fitting("message-square-plus", Command::AddRemark, false))
             .children(fitting("wand-sparkles", Command::TidyUp, false))
             .child(button("square-check", Command::ToggleTask, false))
             .child(button("notebook-pen", Command::EditNote, false))
@@ -293,7 +294,10 @@ impl Editor {
                 OutlineRow {
                     id: *id,
                     depth: self.layout.nodes[id].depth,
-                    title: topic.content.caption().replace('\n', " "),
+                    title: match topic.content.part {
+                        Some(part) if topic.content.title.is_empty() => part.name().to_owned(),
+                        _ => topic.content.caption().replace('\n', " "),
+                    },
                     open: (!sheet.is_diagram() && !topic.children.is_empty())
                         .then_some(!topic.content.collapsed),
                     selected: self.is_selected(*id),
@@ -393,7 +397,9 @@ impl Editor {
             )
         };
         let sheet = self.current();
-        let (count, what) = if sheet.is_diagram() {
+        let (count, what) = if sheet.is_sequence() {
+            (sheet.steps().len(), "steps")
+        } else if sheet.is_diagram() {
             (sheet.topics.len() - 1, "shapes")
         } else {
             (sheet.topics.len(), "topics")
@@ -657,6 +663,9 @@ impl Editor {
                 Command::Summary,
                 Command::AddLane,
                 Command::AddRow,
+                Command::AddRemark,
+                Command::AddActivation,
+                Command::AddBranch,
                 Command::DeleteSingle,
             ],
             &[
@@ -686,6 +695,7 @@ impl Editor {
             Command::AddDiagram(Kind::State),
             Command::AddDiagram(Kind::Entity),
             Command::AddDiagram(Kind::Class),
+            Command::AddDiagram(Kind::Sequence),
         ]];
         const ON_MAP: &[&[Command]] = &[
             &[
@@ -709,7 +719,7 @@ impl Editor {
             (_, Selection::Row(..)) => ON_ROW,
             _ => ON_MAP,
         };
-        let (kind, in_diagram) = (self.kind(), self.in_diagram());
+        let kind = self.kind();
         let fitting = groups.iter().map(|group| {
             let commands = group.iter().copied();
             let commands = commands.filter(|command| command.fits(kind));
@@ -735,7 +745,7 @@ impl Editor {
                 menu = menu.child(div().h(px(1.)).my(px(4.)).bg(palette.border));
             }
             menu = menu.children(group.into_iter().map(|command| {
-                let name = command.name(in_diagram);
+                let name = command.name(kind);
                 let keys = shortcut(command, cx);
                 div()
                     .id(name)

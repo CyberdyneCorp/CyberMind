@@ -20,6 +20,8 @@ pub struct Copied {
     trees: Vec<TopicTree>,
     /// Connectors between copied shapes.
     lines: Vec<Relationship>,
+    /// Participants that copied steps need and that were not copied.
+    others: Vec<TopicTree>,
     from_diagram: bool,
 }
 
@@ -41,14 +43,23 @@ impl Copied {
             text,
             trees,
             lines: lines.filter(inside).cloned().collect(),
+            others: sheet.others_needed(ids),
             from_diagram,
         }
     }
 
-    /// Adds copies to a diagram.
-    fn add_shapes(self, sheet: &mut Sheet, parent: TopicId) -> Vec<TopicId> {
+    /// Adds copies to a diagram. In sequences they go after `beside`.
+    fn add_shapes(
+        self,
+        sheet: &mut Sheet,
+        parent: TopicId,
+        beside: Option<TopicId>,
+    ) -> Vec<TopicId> {
         if !self.from_diagram {
             return sheet.add_outlines(parent, &self.trees);
+        }
+        if sheet.is_sequence() {
+            return sheet.paste_steps(self.trees, self.others, beside);
         }
         let mut trees = self.trees;
         trees.iter_mut().for_each(shift);
@@ -150,6 +161,7 @@ impl Editor {
                         vec![tree]
                     },
                     lines: Vec::new(),
+                    others: Vec::new(),
                     from_diagram: false,
                 }
             }
@@ -161,9 +173,10 @@ impl Editor {
             other => other,
         };
         let parent = parent.unwrap_or(sheet.root);
+        let beside = self.primary();
         let added = self.edit(cx, |sheet| {
             if sheet.is_diagram() {
-                copied.add_shapes(sheet, parent)
+                copied.add_shapes(sheet, parent, beside)
             } else {
                 sheet.paste(parent, copied.trees, &copied.lines)
             }
@@ -212,5 +225,5 @@ fn duplicate_shapes(sheet: &mut Sheet, ids: &[TopicId]) -> Vec<TopicId> {
         return Vec::new();
     };
     let parent = sheet.topic(*first).parent.unwrap_or(sheet.root);
-    Copied::new(sheet, ids).add_shapes(sheet, parent)
+    Copied::new(sheet, ids).add_shapes(sheet, parent, ids.last().copied())
 }
