@@ -172,6 +172,33 @@ fn mermaid_escapes_what_would_break_the_diagram() {
     assert!(flowchart.contains("-.->|\"blocks\"|"));
 }
 
+/// Mermaid would take `%%{…}%%` out of the text and use it as settings.
+#[test]
+fn titles_cannot_change_the_settings_of_mermaid() {
+    let title = "a %%{init: {'theme': 'dark'}}%% b";
+    let map = Document::from_sheet(Sheet::from_tree("x", TopicTree::new(title)));
+    let mut sheet = Sheet::new_diagram("x", diagram::Kind::Flowchart);
+    sheet.append(sheet.root, TopicTree::new(title));
+    let chart = Document::from_sheet(sheet);
+    for (document, format) in [
+        (&map, Format::MermaidMindmap),
+        (&map, Format::MermaidFlowchart),
+        (&chart, Format::MermaidFlowchart),
+    ] {
+        let text = export(document, 0, None, format).unwrap();
+        assert!(
+            !String::from_utf8_lossy(&text).contains("%%{"),
+            "{format:?}"
+        );
+        let back = import::open("a.mmd", &text).unwrap();
+        let mut topics = back.sheets[0].topics.values();
+        assert!(
+            topics.any(|topic| topic.content.title == title),
+            "{format:?}"
+        );
+    }
+}
+
 #[test]
 fn html_never_contains_active_content_from_the_map() {
     let mut topic = TopicTree::new("<script>alert(1)</script>");

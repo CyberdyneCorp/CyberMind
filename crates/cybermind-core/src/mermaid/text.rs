@@ -164,6 +164,8 @@ fn escape(text: &str) -> String {
             '<' => out.push_str("#lt;"),
             '>' => out.push_str("#gt;"),
             '`' => out.push_str("#96;"),
+            // Two of them would begin a setting such as `%%{init: …}%%`.
+            '%' if text[index + 1..].starts_with('%') => out.push_str("#37;"),
             // Two of them would begin a formula.
             '$' if text[index..].starts_with("$$") || text[..index].ends_with('$') => {
                 out.push_str("#36;");
