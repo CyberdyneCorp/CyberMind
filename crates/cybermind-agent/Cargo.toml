@@ -3,6 +3,7 @@ name = "cybermind-agent"
 description = "The assistant in CyberMind: Claude, working with the tools for mind maps"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 
 [dependencies]

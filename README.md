@@ -184,6 +184,10 @@ cargo clippy --workspace --all-targets
 - Browsers do not allow dropping files onto the map (use Open), and keep some shortcuts, such as
   Cmd/Ctrl+N, for themselves. F1 lists the ones that work.
 
+## License
+
+CyberMind is free to use, change and share under the [MIT License](LICENSE).
+
 ## Bundled assets
 
 Fonts: IBM Plex Sans (OFL), and the KaTeX fonts (OFL) through the RaTeX crates (MIT). Icons: Lucide (ISC). Their licences are next to the files.
