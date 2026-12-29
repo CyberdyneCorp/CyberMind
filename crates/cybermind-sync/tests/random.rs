@@ -12,7 +12,9 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use common::*;
-use cybermind_core::diagram::{Align, Kind, Row};
+use cybermind_core::diagram::{
+    Align, Fragment, Kind, Message, Part, Row, Side, Slot, step as sequence_step,
+};
 use cybermind_core::ids::Random;
 use cybermind_core::*;
 use cybermind_sync::{Files, Shared};
@@ -77,7 +79,7 @@ fn change_document(document: &mut Document, dice: &mut Dice) {
             let copy = document.sheets[index].clone();
             document.sheets.push(copy);
         }
-        5 if document.sheets.len() < 6 => {
+        5 if document.sheets.len() < 6 && !document.sheets[index].is_sequence() => {
             let topics = document.sheets[index].all();
             document.turn_into_flowchart(index, dice.pick(&topics).unwrap());
         }
@@ -102,6 +104,12 @@ fn change_document(document: &mut Document, dice: &mut Dice) {
 }
 
 fn change_sheet(sheet: &mut Sheet, dice: &mut Dice) {
+    if sheet.is_diagram() && dice.chance(5) {
+        return write_diagram(sheet, dice);
+    }
+    if sheet.is_sequence() && dice.chance(80) {
+        return change_sequence(sheet, dice);
+    }
     let all = sheet.all();
     let (one, two) = (dice.pick(&all).unwrap(), dice.pick(&all).unwrap());
     let some: Vec<TopicId> = (0..=dice.below(4))
@@ -109,7 +117,12 @@ fn change_sheet(sheet: &mut Sheet, dice: &mut Dice) {
         .collect();
     let index = dice.below(sheet.topic(two).children.len() + 1);
     let not_root: Vec<TopicId> = all.iter().copied().filter(|id| *id != sheet.root).collect();
-    match dice.below(24) {
+    let action = match sheet.is_sequence() {
+        // Its topics are changed elsewhere.
+        true => 20 + dice.below(4),
+        false => dice.below(24),
+    };
+    match action {
         0..3 => {
             sheet.insert(two, index, dice.tree(2));
         }
@@ -147,8 +160,129 @@ fn change_sheet(sheet: &mut Sheet, dice: &mut Dice) {
         20 => change_look(sheet, dice),
         _ => {
             let linked = two;
-            sheet.edit(one, |content| change_content(content, linked, dice));
+            sheet.edit(one, |content| {
+                let part = content.part;
+                change_content(content, linked, dice);
+                content.part = part;
+            });
         }
+    }
+}
+
+/// As the assistant does: some shapes stay, and the kind may be another one.
+fn write_diagram(sheet: &mut Sheet, dice: &mut Dice) {
+    let mut shapes = sheet.all();
+    shapes.retain(|id| *id != sheet.root && sheet.part(*id).is_none());
+    let mut name = || dice.pick(&shapes).map_or(1, |id| id.0);
+    let [a, b, c] = [name(), name(), name()];
+    let text = match dice.below(3) {
+        0 => mermaid::text(sheet),
+        1 => format!("flowchart TD\nsubgraph n{a}\nn{b}\nend\nn{b} --> n{c}"),
+        _ => format!(
+            "sequenceDiagram\nparticipant n{a}\nactor n{b}\nn{a}->>+n{b}: hi\nloop again\n\
+             n{b}-->>-n{a}: ho\nend\nNote over n{a},n{c}: all"
+        ),
+    };
+    // Not every title can be written and read again.
+    if let Ok(chart) = mermaid::Chart::read(&text) {
+        chart.apply(sheet);
+    }
+}
+
+fn change_sequence(sheet: &mut Sheet, dice: &mut Dice) {
+    let (steps, people) = (sheet.steps(), sheet.participants());
+    let slot = dice.pick(&sheet.slots(&[])).unwrap();
+    let (Some(from), Some(to)) = (dice.pick(&people), dice.pick(&people)) else {
+        sheet.append(sheet.root, TopicTree::new("someone"));
+        return;
+    };
+    let some: Vec<TopicId> = (0..=dice.below(3))
+        .filter_map(|_| dice.pick(&steps))
+        .collect();
+    let one = some.first().copied().unwrap_or(from);
+    let forward = dice.chance(50);
+    match dice.below(20) {
+        0 => {
+            let slot = Slot {
+                parent: sheet.root,
+                before: forward.then_some(to),
+            };
+            match dice.chance(50) {
+                true => _ = sheet.insert_at(slot, TopicTree::new(dice.text())),
+                false => _ = sheet.move_into(&[from], slot),
+            }
+        }
+        1 => _ = sheet.remove(from),
+        2 => _ = sheet.remove_all(&some),
+        3 => _ = sheet.remove_single(one),
+        4..8 => {
+            if let Some(slot) = dice.pick(&sheet.slots(&some)) {
+                sheet.move_into(&some, slot);
+            }
+        }
+        8 => _ = sheet.nudge_steps(&some, forward),
+        9 => _ = sheet.nudge_aside(one, forward),
+        10 => _ = sheet.enclose(&some, dice.pick(&Fragment::ALL).unwrap()),
+        11 => _ = sheet.add_branch(one),
+        12 | 13 => {
+            if let Some(part) = sheet.part(one) {
+                sheet.set_part(one, other_part(part, from, to, dice));
+            }
+        }
+        14 | 15 => {
+            let kind = Message::Call;
+            let part = Part::Message { kind, from, to };
+            sheet.insert_at(slot, sequence_step(&dice.text(), part));
+        }
+        16 => {
+            let side = Side::Over;
+            let part = Part::Note { side, from, to };
+            sheet.insert_at(slot, sequence_step(&dice.text(), part));
+        }
+        17 => {
+            let who = from;
+            let start = sheet.insert_at(slot, sequence_step("", Part::Activate { who }));
+            if forward {
+                let end = sequence_step("", Part::Deactivate { who });
+                sheet.insert_at(sheet.slot_after(start), end);
+            }
+        }
+        18 => {
+            let whole = sheet.without_halves(&some);
+            let mut copied = whole.topmost(&some);
+            copied.retain(|id| whole.part(*id) != Some(Part::Branch));
+            let trees = copied.iter().map(|id| whole.tree(*id)).collect();
+            _ = sheet.paste_steps(trees, whole.others_needed(&copied), Some(one));
+        }
+        _ => {
+            // Two of these are too deep.
+            let kind = Fragment::Loop;
+            let nest =
+                |inner: TopicTree, _| sequence_step("nest", Part::Fragment { kind }).with([inner]);
+            let inner = sequence_step("nest", Part::Fragment { kind });
+            _ = sheet.paste_steps(vec![(0..60).fold(inner, nest)], vec![], Some(one));
+        }
+    }
+}
+
+/// Another step of the same sort.
+fn other_part(part: Part, from: TopicId, to: TopicId, dice: &mut Dice) -> Part {
+    match part {
+        Part::Message { from, .. } if dice.chance(30) => Part::Message {
+            kind: dice.pick(&Message::ALL).unwrap(),
+            from,
+            to,
+        },
+        Part::Message { kind, .. } => Part::Message { kind, from, to },
+        Part::Note { .. } => Part::Note {
+            side: dice.pick(&Side::ALL).unwrap(),
+            from,
+            to,
+        },
+        Part::Fragment { .. } => Part::Fragment {
+            kind: dice.pick(&Fragment::ALL).unwrap(),
+        },
+        part => part.with(|_| Some(from)).unwrap(),
     }
 }
 
@@ -221,7 +355,12 @@ fn change_look(sheet: &mut Sheet, dice: &mut Dice) {
         4 => sheet.structure = dice.pick(&Structure::ALL).unwrap(),
         _ => {
             if let Some(diagram) = &mut sheet.diagram {
-                diagram.kind = dice.pick(&Kind::ALL).unwrap();
+                // Sequences are made of other things.
+                let kind = dice.pick(&Kind::ALL).unwrap();
+                if diagram.kind != Kind::Sequence && kind != Kind::Sequence {
+                    diagram.kind = kind;
+                }
+                diagram.numbered = dice.chance(50);
                 diagram.direction = dice.pick(&Direction::ALL).unwrap();
             }
         }
@@ -395,10 +534,11 @@ fn check_meant(meant: &Document, shown: &Document, has_files: bool) {
 fn round(seed: u64) {
     println!("CYBERMIND_SYNC_SEED={seed}");
     let mut dice = Dice(Random::new(seed));
-    let document = match dice.below(4) {
+    let document = match dice.below(6) {
         0 => full_document(),
         1 => Document::from_sheet(full_diagram(dice.pick(&Kind::ALL).unwrap())),
         2 => Document::from_sheet(full_map()),
+        3 | 4 => Document::from_sheet(full_diagram(Kind::Sequence)),
         _ => map(),
     };
     let files = Store::default();

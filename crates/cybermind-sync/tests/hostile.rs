@@ -5,6 +5,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::*;
+use cybermind_core::diagram::{Kind, Part, step};
 use cybermind_core::ids::Random;
 use cybermind_core::*;
 use cybermind_sync::{Digest, Received, Shared};
@@ -79,6 +80,14 @@ fn damaged_fields_are_refused() {
         (topic("image"), r#"{"data":"AAAA","width":40,"height":40}"#),
         (topic("image"), r#"{"data":"","width":-1,"height":40}"#),
         (topic("covers"), "[1]"),
+        (topic("part"), "null"),
+        (topic("part"), r#"{"is":"branch"}"#),
+        (topic("part.is"), "\"nothing\""),
+        (topic("part.kind"), "\"none\""),
+        (topic("part.side"), "\"below\""),
+        (topic("part.from"), "-1"),
+        (topic("part.who"), "\"1\""),
+        (topic("part.when"), "1"),
         (topic("place"), "null0"),
         (topic("place"), &empty),
         (topic("place"), &zero),
@@ -91,7 +100,9 @@ fn damaged_fields_are_refused() {
         ("document:version".into(), "9999"),
         ("document:version".into(), "\"4\""),
         (format!("sheet/{id}:root"), "-1"),
+        (format!("sheet/{id}:diagram"), "null"),
         (format!("sheet/{id}:diagram.kind"), "\"none\""),
+        (format!("sheet/{id}:diagram.numbered"), "1"),
         (format!("sheet/{id}:own_theme.line_width"), "1"),
         (format!("sheet/{id}:own_theme"), r##"{"id":"own"}"##),
         ("sheet/0:made".into(), "true"),
@@ -232,6 +243,98 @@ fn strange_shapes_become_valid_documents() {
     let update = forge(&ann, &[(format!("sheet/{id}:root"), Some("123456789"))]);
     ann.receive(&update).unwrap();
     assert_works(&mut ann);
+}
+
+#[test]
+fn strange_steps_become_sound_sequences() {
+    let [mut ann, mut bob] = people(&Document::from_sheet(full_diagram(Kind::Sequence)));
+    let id = sheet(&ann).id;
+    let ids: Vec<u64> = sheet(&ann).topics.keys().map(|id| id.0).collect();
+    let mut random = Random::new(6);
+    let sorts = [
+        "message",
+        "note",
+        "activate",
+        "deactivate",
+        "fragment",
+        "branch",
+    ];
+    for _ in 0..500 {
+        let mut below = |count: usize| random.number() as usize % count;
+        let mut fields = Vec::new();
+        for _ in 0..6 {
+            let mut one = || ids[below(ids.len())];
+            let (to, parent, end) = (one(), one(), one());
+            let step = format!("topic/{id}/{to}");
+            let place = format!("{{\"spot\":{{\"child\":{parent}}},\"order\":\"V\"}}");
+            // Some then lack a field, or have one of another sort.
+            let field = ["from", "to", "who"][below(3)];
+            let kind = ["\"call\"", "\"loop\"", "\"alternative\""][below(3)];
+            let sort = format!("\"{}\"", sorts[below(sorts.len())]);
+            fields.extend([
+                (format!("{step}:place"), Some(place)),
+                (format!("{step}:part.is"), (below(4) > 0).then_some(sort)),
+                (format!("{step}:part.{field}"), Some(end.to_string())),
+                (format!("{step}:part.kind"), Some(kind.to_owned())),
+            ]);
+        }
+        let fields: Vec<_> = fields
+            .iter()
+            .map(|(name, value)| (name.clone(), value.as_deref()))
+            .collect();
+        let update = forge(&ann, &fields);
+        ann.receive(&update).unwrap();
+        bob.receive(&update).unwrap();
+        assert_eq!(ann.document(), bob.document());
+        sheet(&ann).validate().unwrap();
+        // The next change writes down what everyone sees, and it can be undone.
+        let before = ann.document().clone();
+        let who = sheet(&ann).participants().first().copied();
+        let (meant, update) = edit(&mut ann, |sheet| {
+            let who = who.unwrap_or_else(|| sheet.append(sheet.root, TopicTree::new("one")));
+            sheet.insert_at(sheet.last_slot(), step("", Part::Activate { who }));
+            sheet.clone()
+        });
+        assert_eq!(sheet(&ann).topics, meant.topics);
+        bob.receive(&update).unwrap();
+        bob.receive(&ann.undo().unwrap().unwrap()).unwrap();
+        assert_eq!(ann.document(), &before);
+        assert_eq!(bob.document(), &before);
+    }
+}
+
+/// Steps that make no sense are repaired in every copy for every update.
+#[test]
+fn many_senseless_steps_are_repaired_quickly() {
+    let [mut ann] = people(&Document::from_sheet(full_diagram(Kind::Sequence)));
+    let id = sheet(&ann).id;
+    let a = find(sheet(&ann), "A").0;
+    let steps = (0..20_000).flat_map(|number| {
+        let step = format!("topic/{id}/{}", 1_000 + number);
+        let part = ["\"deactivate\"", "\"message\"", "\"branch\""][number % 3];
+        let place = r#"{"spot":{"child":PARENT},"order":"V"}"#;
+        [
+            (format!("{step}:made"), "true".to_owned()),
+            (
+                format!("{step}:place"),
+                place.replace("PARENT", &a.to_string()),
+            ),
+            (format!("{step}:part.is"), part.to_owned()),
+            (format!("{step}:part.who"), a.to_string()),
+        ]
+    });
+    let steps: Vec<_> = steps.collect();
+    let fields: Vec<_> = steps
+        .iter()
+        .map(|(name, value)| (name.clone(), Some(&value[..])))
+        .collect();
+    let topics = sheet(&ann).topics.len();
+    let update = forge(&ann, &fields);
+    let start = std::time::Instant::now();
+    ann.receive(&update).unwrap();
+    let time = start.elapsed();
+    assert_eq!(sheet(&ann).topics.len(), topics);
+    assert!(time.as_secs() < 20, "{time:?}");
 }
 
 #[test]

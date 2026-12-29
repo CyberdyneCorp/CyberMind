@@ -21,7 +21,7 @@ It builds for WebAssembly, and CyberArche runs it in production.
 
 ### D3. How a map is laid out in the CRDT
 All of this is in the crate `cybermind-sync`, which knows nothing of servers and networks.
-- Each topic, shape and connector is a set of fields. If two people change one field at once, everyone sees the same one of the two. Changing the title and the colour of one topic at the same time keeps both. The parts of `markers`, `style` and `diagram` are fields of their own, such as `style.fill`.
+- Each topic, shape and connector is a set of fields. If two people change one field at once, everyone sees the same one of the two. Changing the title and the colour of one topic at the same time keeps both. The parts of `markers`, `style`, `diagram` and `part` are fields of their own, such as `style.fill`.
 - All fields are entries of one flat `yrs` map, with names such as `topic/SHEET/ID:title`. The values are JSON texts, the same as in our files.
   *Rejected:* a `yrs` map inside the map for each topic. If two people bring back the same topic, one of the two maps would replace the other with everything in it.
 - Notes are shared text and merge by character. Even an empty note is there from the beginning, so two people who begin one write into the same text. Undoing a new topic leaves the empty text there, so after redo it is still the one that others wrote into.
@@ -40,6 +40,22 @@ All of this is in the crate `cybermind-sync`, which knows nothing of servers and
 *Consequence:* a change costs time in proportion to the document: for 5000 topics, less than 20 ms here and about 30 ms for a received one.
 
 **Reading always works.** Whatever the app writes at the same time in several places gives a valid document: ranges shrink to the topics that are left and grow again when others come back, a summary over nothing becomes a subtopic, connectors to deleted shapes are not shown, and of the last two sheets, deleted at once, one stays. This matters because a refused update would part people for good. What differs from the fields in this way is written down only when a change would otherwise lead to something else than its author saw.
+
+**Sequence diagrams.** Participants and steps are topics, so they are placed, deleted and brought back like all others. What a step is (`part`) refers to participants and must fit to where the step is, which changes of others can break. After the tree is made, `Sheet::mend` of the core repairs it, the same code as when topics are pasted or deleted. It looks only at the merged tree, so everyone gets the same:
+- Steps of a participant that is gone are not shown. A note across two participants stays at the other one.
+- Participants return to the top, and steps below something that is no fragment to the nearest fragment around it.
+- A fragment that is nested more than 100 deep continues at the top, right after the outermost one it was in. Nothing is lost, and the order stays.
+- A branch is shown only in an alternative or a parallel fragment.
+- An end of an activation that comes to be before its start changes places with it. An end without a start is not shown. A start without an end goes on to the end of the sequence, as in the editor.
+
+Deleting one end of an activation, or a fragment with one of them, deletes both ends, wherever others move them meanwhile. An end moved into a fragment that someone deletes goes with it, and only the start is left.
+
+What is not shown stays in the fields, so undoing a deletion brings back also the messages that others added meanwhile. But a hidden branch or end must not appear because of a change that has nothing to do with it, such as a new start before it. If that would happen, the change also deletes it, as part of its undo step. The same goes for all hidden steps when the sheet becomes another kind of diagram. Steps that others add at that moment are plain shapes there. Messages are never connectors, and a sequence shows no connectors.
+
+If people turn one step into different ones at once, it can lack a field. The app never changes the sort of a step like that, except for the two ends of an activation, which have the same fields. Such a step is hidden rather than refused. Numbering is a field of the diagram, and without a kind the sheet is a map, whatever else is there.
+
+*Rejected:* the whole step as one field. Changing the kind of a message and its recipient at once would lose one of the two.
+*Rejected:* writing down repairs at once. Everyone would write them at the same time, and undoing a deletion would not bring everything back.
 
 **Broken updates.** `receive` refuses what no CyberMind app writes and then leaves the document as it was:
 - A small reader checks the bytes before `yrs` gets them, and allows only the few kinds of content we use.

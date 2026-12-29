@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
+use cybermind_core::diagram::{Fragment, Message, Part, Side};
 use cybermind_core::{
     Boundary, Connector, Content, Diagram, Document, FORMAT_VERSION, Original, Relationship, Sheet,
     Summary, Topic, TopicId,
@@ -39,11 +40,15 @@ pub(crate) const COVERS: &str = "covers";
 pub(crate) const PARENT: &str = "parent";
 const BRACKET: &str = "bracket";
 const ORIGINAL: &str = "original";
+/// Without this, a sheet is a map.
+const KIND: &str = "diagram.kind";
 const POSITION: &str = "position";
 const VALUE: &str = "value";
+/// What a topic is in a sequence.
+const STEP: &str = "part";
 
 /// Parts whose fields merge on their own.
-const NESTED: [&str; 3] = ["markers", "style", "diagram"];
+const NESTED: [&str; 4] = ["markers", "style", "diagram", STEP];
 
 /// Where a topic hangs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -160,6 +165,7 @@ fn unflatten(fields: &Fields) -> Result<Map<String, Value>> {
 /// Puts a value back into the part that its name says.
 fn insert(map: &mut Map<String, Value>, name: &str, value: Value) -> Result<()> {
     let Some((outer, inner)) = name.split_once('.') else {
+        ensure!(!NESTED.contains(&name), "a part has no fields");
         map.insert(name.to_owned(), value);
         return Ok(());
     };
@@ -217,6 +223,25 @@ pub(crate) fn split_topic(
         // Kept in the topic they lead to.
         summaries: _,
     } = topic;
+    if let Some(part) = &content.part {
+        // Each of these is a field, see [`StepFields`].
+        match part {
+            Part::Message {
+                kind: _,
+                from: _,
+                to: _,
+            }
+            | Part::Note {
+                side: _,
+                from: _,
+                to: _,
+            }
+            | Part::Activate { who: _ }
+            | Part::Deactivate { who: _ }
+            | Part::Fragment { kind: _ }
+            | Part::Branch => {}
+        }
+    }
     let mut content = content.clone();
     visit_content(&mut content, &mut |contents| shelf.put(contents));
     let mut map = flatten(object(&content)?);
@@ -256,6 +281,72 @@ pub(crate) struct ReadTopic {
     /// First and last topic, if it was made as the end of a summary.
     pub covers: Option<(TopicId, TopicId)>,
     pub bracket: Option<Arc<Original>>,
+    /// A step that lacks a field, because people made different ones of it.
+    pub is_half: bool,
+}
+
+/// The fields of steps of all sorts. They merge one by one, so a step can have
+/// fields of another sort, or lack some.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct StepFields {
+    is: Option<Sort>,
+    kind: Option<StepKind>,
+    side: Option<Side>,
+    from: Option<TopicId>,
+    to: Option<TopicId>,
+    who: Option<TopicId>,
+}
+
+/// The names of [`Part`]s.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Sort {
+    Message,
+    Note,
+    Activate,
+    Deactivate,
+    Fragment,
+    Branch,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum StepKind {
+    Message(Message),
+    Fragment(Fragment),
+}
+
+impl StepFields {
+    /// Nothing for a step that lacks a field.
+    fn part(&self, sort: Sort) -> Option<Part> {
+        Some(match (sort, self.kind) {
+            (Sort::Message, Some(StepKind::Message(kind))) => Part::Message {
+                kind,
+                from: self.from?,
+                to: self.to?,
+            },
+            (Sort::Fragment, Some(StepKind::Fragment(kind))) => Part::Fragment { kind },
+            (Sort::Message | Sort::Fragment, _) => return None,
+            (Sort::Note, _) => Part::Note {
+                side: self.side?,
+                from: self.from?,
+                to: self.to?,
+            },
+            (Sort::Activate, _) => Part::Activate { who: self.who? },
+            (Sort::Deactivate, _) => Part::Deactivate { who: self.who? },
+            (Sort::Branch, _) => Part::Branch,
+        })
+    }
+}
+
+/// The fields that say what a topic is in a sequence.
+pub(crate) fn split_step(part: Option<Part>) -> Result<Fields> {
+    Ok(Writer::new().field(STEP, &part)?.fields())
+}
+
+pub(crate) fn is_of_step(field: &str) -> bool {
+    field.split_once('.').is_some_and(|(part, _)| part == STEP)
 }
 
 /// Contents of files are still digests.
@@ -272,9 +363,14 @@ pub(crate) fn join_topic(
         let entries = entries.collect::<Result<_, _>>()?;
         insert(&mut map, list.field(), Value::Array(entries))?;
     }
+    let step = map.remove(STEP).map(serde_json::from_value::<StepFields>);
+    let step = step.transpose().context("a step is damaged")?;
+    let step = step.unwrap_or_default();
+    let part = step.is.and_then(|sort| step.part(sort));
     let mut content: Content =
         serde_json::from_value(Value::Object(map)).context("a topic is damaged")?;
     content.validate()?;
+    content.part = part;
     let mut are_digests = true;
     visit_content(&mut content, &mut |c| are_digests &= is_digest(c));
     ensure!(are_digests, "a picture or file has no digest");
@@ -288,6 +384,7 @@ pub(crate) fn join_topic(
         position,
         covers: parse(fields, COVERS)?,
         bracket: read_original(fields, BRACKET)?,
+        is_half: step.is.is_some() && part.is_none(),
     })
 }
 
@@ -470,6 +567,10 @@ pub(crate) fn join_sheet(id: u64, fields: &Fields) -> Result<Sheet> {
     }
     let mut sheet: Sheet =
         serde_json::from_value(Value::Object(map)).context("a sheet is damaged")?;
+    if !fields.contains_key(KIND) {
+        // Someone changed a detail of a diagram that is none any more.
+        sheet.diagram = None;
+    }
     sheet.look().validate()?;
     sheet.original = read_original(fields, ORIGINAL)?;
     Ok(sheet)

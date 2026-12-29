@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
-use cybermind_core::diagram::is_near;
+use cybermind_core::diagram::{Part, is_near};
 use cybermind_core::ids::Random;
 use cybermind_core::{
     Boundary, Document, Ids, Original, Relationship, Sheet, Summary, Topic, TopicId,
@@ -123,6 +123,8 @@ pub(crate) struct Index {
     pub lines: Vec<u64>,
     /// Keys of the boundaries of a topic.
     pub frames: HashMap<TopicId, Vec<u64>>,
+    /// Steps of a sequence that make no sense now and are not shown.
+    pub hidden: Vec<(TopicId, Part)>,
 }
 
 impl Reading {
@@ -181,19 +183,26 @@ impl Reading {
         let shown = Shown {
             tree: &tree,
             is_diagram,
+            is_sequence: sheet.is_sequence(),
             brackets,
         };
         for (id, read, hung) in topics {
             let topic = shown.topic(id, read, hung);
             sheet.topics.insert(id, Arc::new(topic));
         }
-        let mut index = Index::default();
+        let mut index = Index {
+            returned: tree.returned,
+            spots: tree.spots,
+            ..Index::default()
+        };
         if !is_diagram {
             add_frames(&mut sheet, &mut index, unread.frames);
         }
-        add_lines(&mut sheet, &mut index, unread.lines);
-        index.returned = tree.returned;
-        index.spots = tree.spots;
+        if sheet.is_sequence() {
+            mend(&mut sheet, &mut index);
+        } else {
+            add_lines(&mut sheet, &mut index, unread.lines);
+        }
         let next = sheet.topics.last_key_value().map_or(0, |(id, _)| id.0);
         sheet.ids = Ids::random(next.saturating_add(1), Random::new(random.number()));
         self.document.sheets.push(sheet);
@@ -241,7 +250,7 @@ impl Unread {
                         let unread = sheets.entry(sheet).or_default();
                         let loose = Loose {
                             place,
-                            is_gone: parts::is_gone(fields),
+                            is_gone: parts::is_gone(fields) || read.is_half,
                             covers: read.covers,
                         };
                         unread.topics.insert(topic, loose);
@@ -287,6 +296,7 @@ fn read_topic(records: &Records, sheet: u64, topic: TopicId, fields: &Fields) ->
 struct Shown<'a> {
     tree: &'a Tree,
     is_diagram: bool,
+    is_sequence: bool,
     /// What files said about the summaries, by their topics.
     brackets: HashMap<TopicId, Arc<Original>>,
 }
@@ -302,6 +312,8 @@ impl Shown<'_> {
             position = position.filter(|position| is_near(*position));
             content.style.size = content.style.size.filter(|size| is_near(*size));
         }
+        // In other sheets steps are nothing.
+        content.part = content.part.filter(|_| self.is_sequence);
         if self.tree.spots.get(&id) == Some(&Spot::Floating) {
             // Someone else may have put it back into the tree meanwhile.
             position = position.or(Some((0., 0.)));
@@ -343,6 +355,22 @@ fn add_frames(sheet: &mut Sheet, index: &mut Index, frames: Vec<(Sorted, TopicId
             index.frames.entry(parent).or_default().push(sorted.key);
         }
     }
+}
+
+/// Lets the core repair what several people made of a sequence together.
+fn mend(sheet: &mut Sheet, index: &mut Index) {
+    let before = sheet.topics.clone();
+    sheet.mend();
+    for (id, topic) in &sheet.topics {
+        if let Some(parent) = topic.parent {
+            index.spots.insert(*id, Spot::Child(parent));
+        }
+    }
+    let hidden = before
+        .values()
+        .filter(|topic| sheet.get(topic.id).is_none());
+    let hidden = hidden.filter_map(|topic| Some((topic.id, topic.content.part?)));
+    index.hidden = hidden.collect();
 }
 
 fn add_lines(sheet: &mut Sheet, index: &mut Index, lines: Vec<(Sorted, Relationship)>) {

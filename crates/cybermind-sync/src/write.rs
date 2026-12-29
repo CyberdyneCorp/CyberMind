@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
+use cybermind_core::diagram::Part;
 use cybermind_core::ids::Random;
 use cybermind_core::{Boundary, Document, Sheet, Summary, Topic, TopicId};
 
@@ -34,8 +35,8 @@ struct Writer<'a> {
 
 /// What must be written so that everyone sees `after`. Gives ids to new sheets.
 ///
-/// Where topics hang and what ranges cover may differ from what the CRDT says,
-/// because of what others did. That is written only for the sheets in `pinned`:
+/// Where topics hang, what ranges cover and what steps are may differ from what
+/// the CRDT says, because of what others did. That is written only for the sheets in `pinned`:
 /// it is no change of this person, and may be different again when others undo
 /// what they did.
 pub(crate) fn compare(
@@ -88,7 +89,8 @@ pub(crate) fn settle(records: &Records, reading: &Reading) -> Result<Changes> {
     Ok(changes)
 }
 
-/// The sheets where topics or ranges are not where they were meant to be.
+/// The sheets where topics or ranges are not where they were meant to be, or
+/// steps of a sequence are not what they were meant to be.
 pub(crate) fn misplaced(meant: &Document, shown: &Document) -> HashSet<u64> {
     let sheets = meant.sheets.iter().zip(&shown.sheets);
     let wrong = sheets.filter(|(meant, shown)| !has_shape(shown, meant));
@@ -111,7 +113,11 @@ fn has_shape(shown: &Sheet, meant: &Sheet) -> bool {
     shown.floating == meant.floating
         && topics.all(|(id, meant)| {
             let shown = shown.get(*id);
-            shown.is_some_and(|shown| shown.children == meant.children && same_ranges(shown, meant))
+            shown.is_some_and(|shown| {
+                shown.children == meant.children
+                    && shown.content.part == meant.content.part
+                    && same_ranges(shown, meant)
+            })
         })
 }
 
@@ -218,6 +224,13 @@ impl Writer<'_> {
         if let Some(before) = before {
             self.delete_topics(before, after);
         }
+        if self.is_pinned(after) {
+            for (step, part) in &index.hidden {
+                if would_appear(*part, after) {
+                    self.delete(Item::Topic(id, *step));
+                }
+            }
+        }
         self.topics(before, after)?;
         self.places(before, after, index)?;
         self.frames(before, after, index)?;
@@ -261,9 +274,24 @@ impl Writer<'_> {
                 self.lists(after.id, *id, known.as_ref(), &new)?;
                 self.put(item, known.as_ref().map(|known| &known.fields), new.fields);
             }
-            if let Some(summary) = summary.filter(|_| self.is_pinned(after)) {
-                self.set(item, COVERS, Some(json(&(summary.first, summary.last))?));
+            if self.is_pinned(after) {
+                if let Some(summary) = summary {
+                    self.set(item, COVERS, Some(json(&(summary.first, summary.last))?));
+                }
+                self.pin_step(item, topic)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Writes all that a topic is in a sequence.
+    fn pin_step(&mut self, item: Item, topic: &Topic) -> Result<()> {
+        let known = self.records.get(item).into_iter().flat_map(BTreeMap::keys);
+        for name in known.filter(|name| parts::is_of_step(name)) {
+            self.set(item, name, None);
+        }
+        for (name, value) in parts::split_step(topic.content.part)? {
+            self.set(item, &name, Some(value));
         }
         Ok(())
     }
@@ -422,6 +450,19 @@ impl Writer<'_> {
             moved: self.clock,
             before: if is_here { known.before } else { shown },
         }
+    }
+}
+
+/// Whether a hidden step may be shown after a change, which its author would not
+/// expect. The rest needs participants that are gone, and is shown again only
+/// together with them.
+fn would_appear(part: Part, after: &Sheet) -> bool {
+    match part {
+        // In other sheets steps are shapes.
+        _ if !after.is_sequence() => true,
+        Part::Branch => true,
+        Part::Deactivate { who } => after.get(who).is_some(),
+        _ => false,
     }
 }
 
