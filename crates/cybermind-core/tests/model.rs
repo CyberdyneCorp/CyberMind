@@ -96,6 +96,26 @@ fn insert_parent_wraps_a_topic() {
 }
 
 #[test]
+fn insert_parent_keeps_what_covers_the_topic() {
+    let mut sheet = sheet();
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(&sheet, title));
+    let end = sheet.add_summary(&[b], "sum").unwrap();
+    sheet.append(end, TopicTree::new("work"));
+    sheet.add_boundary(&[b]);
+    sheet.add_boundary(&[a, b]);
+    sheet.add_boundary(&[b, c]);
+    let group = sheet.insert_parent(b, Content::titled("group")).unwrap();
+    sheet.validate().unwrap();
+    find(&sheet, "work");
+    let root = sheet.topic(sheet.root);
+    let summary = &root.summaries[0];
+    assert_eq!((summary.first, summary.last), (group, group));
+    let frames = root.boundaries.iter().map(|b| (b.first, b.last));
+    let expected = [(group, group), (a, group), (group, c)];
+    assert_eq!(frames.collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn floating_topics_can_be_detached_and_reattached() {
     let mut sheet = sheet();
     let (a, b) = (find(&sheet, "a"), find(&sheet, "b"));

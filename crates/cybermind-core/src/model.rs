@@ -428,6 +428,23 @@ pub struct Relationship {
     pub original: Option<Arc<Original>>,
 }
 
+impl Topic {
+    /// Whether boundaries and summaries cover children, from first to last.
+    fn has_sound_ranges(&self) -> bool {
+        if self.boundaries.is_empty() && self.summaries.is_empty() {
+            return true;
+        }
+        let children = self.children.iter().enumerate();
+        let places: HashMap<TopicId, usize> = children.map(|(at, id)| (*id, at)).collect();
+        let covers = |first, last| {
+            let ends = (places.get(first), places.get(last));
+            matches!(ends, (Some(first), Some(last)) if first <= last)
+        };
+        self.boundaries.iter().all(|b| covers(&b.first, &b.last))
+            && self.summaries.iter().all(|s| covers(&s.first, &s.last))
+    }
+}
+
 /// Something over the children `first..=last` of a [`TopicTree`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span<T> {
@@ -1053,6 +1070,18 @@ impl Sheet {
             ..Default::default()
         };
         let inserted = self.insert(parent, index, tree);
+        // Boundaries and summaries go on with the new topic, or those that
+        // cover only `id` would go away.
+        let above = self.topic_mut(parent)?;
+        let frames = above.boundaries.iter_mut();
+        let frames = frames.map(|frame| (&mut frame.first, &mut frame.last));
+        let summaries = above.summaries.iter_mut();
+        let summaries = summaries.map(|summary| (&mut summary.first, &mut summary.last));
+        for end in frames.chain(summaries).flat_map(<[_; 2]>::from) {
+            if *end == id {
+                *end = inserted;
+            }
+        }
         self.move_to(id, inserted, 0);
         Some(inserted)
     }
@@ -1180,13 +1209,8 @@ impl Sheet {
             ensure!(seen.insert(id), "topic {} appears twice", id.0);
             ensure!(topic.parent == parent, "topic {} has a wrong parent", id.0);
             ensure!(self.ids.covers(id.0), "topic {} has an invalid id", id.0);
-            let covers = |first, last| {
-                let at = |id| topic.children.iter().position(|c| *c == id);
-                matches!((at(first), at(last)), (Some(f), Some(l)) if f <= l)
-            };
             ensure!(
-                topic.boundaries.iter().all(|b| covers(b.first, b.last))
-                    && topic.summaries.iter().all(|s| covers(s.first, s.last)),
+                topic.has_sound_ranges(),
                 "topic {} has a boundary or summary over missing topics",
                 id.0
             );
