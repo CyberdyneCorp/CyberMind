@@ -1,0 +1,19 @@
+flowchart TD
+  subgraph one["Visitor"]
+    a(["Brings a broken radio"])
+    g(["Takes it home"])
+  end
+  subgraph two["Front desk"]
+    b["Writes a ticket"]
+    f["Calls the visitor"]
+  end
+  subgraph three["Workshop"]
+    c["Finds the fault"]
+    d{"Part in stock?"}
+    e["Repairs and tests"]
+    h["Orders the part"]
+  end
+  a --> b --> c --> d
+  d -->|Yes| e --> f --> g
+  d -->|No| h --> e
+  class one,two,three lane

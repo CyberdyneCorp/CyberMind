@@ -1,0 +1,128 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "The 8:15 ferry leaves late",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      5,
+      8,
+      11
+     ],
+     "title": "The 8:15 ferry leaves late",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4
+     ],
+     "title": "Boarding",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "One gangway",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Paper tickets",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 1,
+     "children": [
+      6,
+      7
+     ],
+     "title": "Vehicles",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 5,
+     "title": "Late check-in",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 5,
+     "title": "No lane signs",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 1,
+     "children": [
+      9,
+      10
+     ],
+     "title": "Crew",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 8,
+     "title": "Shift change at 8:00",
+     "markers": {
+      "flag": "red"
+     },
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 8,
+     "title": "Two jobs at once",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 11,
+     "parent": 1,
+     "children": [
+      12,
+      13
+     ],
+     "title": "Harbour",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 11,
+     "title": "Shared berth",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 13,
+     "parent": 11,
+     "title": "Low tide",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "fishbone",
+   "theme": "aurora",
+   "next_id": 14
+  }
+ ]
+}

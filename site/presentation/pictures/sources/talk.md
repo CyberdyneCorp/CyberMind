@@ -1,0 +1,20 @@
+- CyberMind
+  - Why
+    - One plan, drawn four times
+    - One document, many forms
+  - What it does
+    - Eleven structures
+    - More than a title
+    - Diagrams beside the maps
+    - From map to schedule
+    - An assistant you can overrule
+    - Live demo
+  - How it is built
+    - One Rust code base
+    - One scene for everything
+    - Other assistants, over MCP
+  - Open
+    - Your files stay yours
+  - Next
+    - Planned, not there yet
+    - Try it, change it

@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CyberMind | One map, many forms</title>
+    <meta name="description" content="A free, open source mind map and diagram editor. It runs in your browser and on Mac, Windows and Linux, without an account or a server.">
+    <meta name="theme-color" content="#2338a0">
+    <link rel="icon" href="./shared/logo/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="./shared/logo/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="apple-touch-icon" href="./shared/logo/apple-touch-icon.png">
+    <link rel="preload" href="./shared/fonts/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./shared/fonts/IBMPlexSans-SemiBold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./shared/fonts/IBMPlexSansCondensed-Bold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./shared/tokens.css">
+    <link rel="stylesheet" href="./shared/base.css">
+    <link rel="stylesheet" href="./landing/story.css">
+    <link rel="stylesheet" href="./landing/page.css">
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+    </script>
+    <script src="./landing/live.js"></script>
+    <script type="module" src="./landing/main.js"></script>
+    <meta property="og:title" content="CyberMind: one map, many forms">
+    <meta property="og:description" content="A free, open source mind map and diagram editor. It runs in your browser and on Mac, Windows and Linux, without an account or a server.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://cyberdynecorp.github.io/CyberMind/shared/social/social.png">
+    <meta property="og:image:alt" content="CyberMind: one map, many forms. A map about restoring a lighthouse.">
+    <meta name="twitter:card" content="summary_large_image">
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <a class="skip" href="#editor">Skip the 3D map</a>
+    <header class="site-header stage">
+      <div class="wrap">
+        <a class="site-name" href="./" aria-current="page"><img src="./shared/logo/mark-white.svg" alt="" width="32" height="32">CyberMind</a>
+        <nav class="site-links" aria-label="Site">
+          <a href="./docs/">Docs</a>
+          <a class="more" href="./presentation/">Presentation</a>
+          <a class="more" href="https://github.com/CyberdyneCorp/CyberMind">GitHub</a>
+        </nav>
+        <a class="button" href="./app/">Open the app</a>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <div class="story stage">
+        <div class="track">
+          <div class="view">
+            <canvas aria-hidden="true"></canvas>
+            <div class="steps">
+              <section class="step hero" id="mind-map" aria-labelledby="title">
+                <div class="text">
+                  <h1 id="title">One map, many forms</h1>
+                  <div class="opening">
+                    <p class="lead">CyberMind is a free, open source editor for mind maps and diagrams. It runs in your browser and on Mac, Windows and Linux, without an account or a server.</p>
+                    <p class="actions">
+                      <a class="button" href="./app/">Open the app</a>
+                      <a class="button outline" href="#build">Build it yourself</a>
+                    </p>
+                  </div>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/forms/mind-map-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/forms/mind-map-light.svg" width="1028" height="420" alt="A mind map with the title Restore the lighthouse and the branches Survey, Lens, Tower, Power and Open day" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="org-chart" aria-labelledby="org-chart-title">
+                <div class="text">
+                  <h2 id="org-chart-title">As an org chart</h2>
+                  <p class="lead">Choose another structure and the same topics move into place. Nothing is typed again.</p>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/forms/org-down-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/forms/org-down-light.svg" width="1620" height="318" alt="The lighthouse map as an org chart: five branches side by side under the title" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="fishbone" aria-labelledby="fishbone-title">
+                <div class="text">
+                  <h2 id="fishbone-title">As a fishbone</h2>
+                  <p class="lead">Causes along a backbone, for finding out why something goes wrong. Any branch can have its own structure.</p>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/forms/fishbone-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/forms/fishbone-light.svg" width="1258" height="433" alt="The lighthouse map as a fishbone: branches lean on both sides of a backbone" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="timeline" aria-labelledby="timeline-title">
+                <div class="text">
+                  <h2 id="timeline-title">As a timeline</h2>
+                  <p class="lead">One branch after the other, read from left to right. Topics with dates also get a planning view, where you drag bars.</p>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/forms/timeline-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/forms/timeline-light.svg" width="1293" height="341" alt="The lighthouse map as a timeline: five branches in a row, their topics above and below" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="flowchart" aria-labelledby="flowchart-title">
+                <div class="text">
+                  <h2 id="flowchart-title">As a flowchart</h2>
+                  <p class="lead">“Turn Into Flowchart” makes a flowchart from a branch. It gets its own sheet, in the same file as the map.</p>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/forms/flowchart-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/forms/flowchart-light.svg" width="610" height="1046" alt="The lighthouse map as a flowchart: the same topics joined by arrows" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="class-diagram" aria-labelledby="class-diagram-title">
+                <div class="text">
+                  <h2 id="class-diagram-title">Class diagrams too</h2>
+                  <p class="lead">A map does not turn into one by itself. You draw class, database and state diagrams, or paste them as Mermaid text. They are sheets beside your maps.</p>
+                </div>
+                <picture class="still">
+                  <source srcset="./shared/pictures/diagrams/weather-class-dark.svg" media="(prefers-color-scheme: dark)">
+                  <img src="./shared/pictures/diagrams/weather-class-light.svg" width="513" height="370" alt="Class diagram of a weather station: Station keeps readings and polls sensors" loading="lazy" decoding="async">
+                </picture>
+              </section>
+
+              <section class="step" id="your-turn" aria-labelledby="your-turn-title">
+                <div class="text">
+                  <h2 id="your-turn-title">Your turn</h2>
+                  <div class="turn live-only">
+                    <p class="lead">Type a thought and watch it grow. Drag any topic, or drop a small one on another branch. With a finger, hold it for a moment first. For a whole map of your own, <a href="./app/">open the app</a>.</p>
+                    <form class="thought">
+                      <label for="thought-text">Your thought</label>
+                      <input id="thought-text" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Fog horn">
+                      <label class="under" for="thought-parent">goes under</label>
+                      <select id="thought-parent"></select>
+                      <button class="button" type="submit">Add</button>
+                      <button class="button outline undo" type="button">Undo</button>
+                      <button class="button outline redo" type="button">Redo</button>
+                    </form>
+                    <p class="status" role="status"></p>
+                  </div>
+                  <div class="turn still-only">
+                    <p class="lead">In the app you type, press <kbd>Tab</kbd> for a subtopic and <kbd>Enter</kbd> for the next one. The map arranges itself.</p>
+                    <p class="actions"><a class="button" href="./app/">Open the app</a></p>
+                  </div>
+                </div>
+                <div class="map-text visually-hidden live-only" role="group" aria-label="The map as text"></div>
+              </section>
+            </div>
+            <nav class="forms" aria-label="Forms of the map">
+              <ol>
+                <li><a href="#mind-map">Mind map</a></li>
+                <li><a href="#org-chart">Org chart</a></li>
+                <li><a href="#fishbone">Fishbone</a></li>
+                <li><a href="#timeline">Timeline</a></li>
+                <li><a href="#flowchart">Flowchart</a></li>
+                <li><a href="#class-diagram">Class diagram</a></li>
+                <li><a href="#your-turn">Your turn</a></li>
+              </ol>
+            </nav>
+          </div>
+        </div>
+      </div>
+
+      <section class="section wrap editor" id="editor" tabindex="-1" aria-labelledby="editor-title">
+        <div class="intro">
+          <h2 id="editor-title">The same map in the app</h2>
+          <p><span class="when-live">The scene above is drawn by this page. </span>All pictures from here on come from CyberMind itself. You choose from eleven structures and ten themes, and can change both at any time.</p>
+        </div>
+        <picture>
+          <source srcset="./shared/pictures/app/structures-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="./shared/pictures/app/structures-light.webp" width="2880" height="1688" alt="The editor with the lighthouse map. A panel on the right lists eleven structures, from mind map to matrix, and ten themes." loading="lazy" decoding="async">
+        </picture>
+        <dl class="features">
+          <div>
+            <dt>Write without the mouse</dt>
+            <dd><kbd>Tab</kbd> adds a subtopic, <kbd>Enter</kbd> the next topic. <kbd>Cmd/Ctrl</kbd> <kbd>K</kbd> finds every command, <kbd>F1</kbd> lists all shortcuts.</dd>
+          </div>
+          <div>
+            <dt>Change your mind</dt>
+            <dd>Drag topics to other branches and undo up to 500 steps. The open map comes back after you close the window or tab.</dd>
+          </div>
+          <div>
+            <dt>Find your way</dt>
+            <dd>Search, an outline, an overview map, a focus on one branch, and a mode that hides everything but the map.</dd>
+          </div>
+          <div>
+            <dt>Show it to others</dt>
+            <dd>Present a map branch by branch, or export it as a picture, PDF, web page, Word or PowerPoint file.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="section wrap content" aria-labelledby="content-title">
+        <div class="intro">
+          <h2 id="content-title">A topic holds more than a title</h2>
+          <p>Images, notes, links, files, to-dos, priorities, labels and stickers. Lines between branches, frames, summaries and callouts. Write LaTeX between dollar signs and it becomes a formula.</p>
+        </div>
+        <picture class="reef">
+          <source srcset="./shared/pictures/maps/reef-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="./shared/pictures/maps/reef-light.svg" width="1569" height="367" alt="Mind map of a coral reef survey with stickers, finished and open tasks, a frame, a summary, a chemical formula and a dashed line from parrotfish to algae" loading="lazy" decoding="async">
+        </picture>
+        <picture class="waves">
+          <source srcset="./shared/pictures/maps/waves-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="./shared/pictures/maps/waves-light.svg" width="554" height="304" alt="Logic chart of wave formulas written in LaTeX" loading="lazy" decoding="async">
+        </picture>
+      </section>
+
+      <section class="section wrap plan" aria-labelledby="plan-title">
+        <div class="intro">
+          <h2 id="plan-title">Dates turn a map into a plan</h2>
+          <p>Give topics a start and a due date, a person and their progress. <kbd>F10</kbd> shows them as bars, and you plan by dragging.</p>
+        </div>
+        <picture>
+          <source srcset="./shared/pictures/app/timeline-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="./shared/pictures/app/timeline-light.webp" width="2880" height="1688" alt="The planning view: tasks of a community radio as bars over the days of February and March" loading="lazy" decoding="async">
+        </picture>
+      </section>
+
+      <section class="section wrap themes" aria-labelledby="themes-title">
+        <div class="intro">
+          <h2 id="themes-title">Ten themes, or your own</h2>
+          <p>A theme changes colours, shapes and lines of the whole map. Each picture is the same map, exported as SVG.</p>
+        </div>
+        <fieldset class="theme-choices" hidden>
+          <legend class="visually-hidden">Theme of the picture</legend>
+        </fieldset>
+        <div class="theme-panel">
+          <img src="./shared/pictures/themes/blueprint.svg" width="1093" height="420" alt="The lighthouse map in the theme Blueprint" loading="lazy">
+        </div>
+      </section>
+
+      <section class="section wrap diagrams" aria-labelledby="diagrams-title">
+        <div class="intro">
+          <h2 id="diagrams-title">Mermaid in, Mermaid out</h2>
+          <p>Paste Mermaid text and it becomes a diagram you can edit by hand. Copy a diagram and you have the text again. Here are four texts and what the app draws from them.</p>
+        </div>
+        <div class="tabs" aria-label="Kind of diagram" hidden></div>
+        <div class="examples">
+
+          <div class="example" id="example-flowchart">
+            <h3>Flowchart</h3>
+            <div class="source">
+              <pre tabindex="0" aria-label="Mermaid text"><code>flowchart TD
+  a(["Book comes back"]) --&gt; b["Scan the barcode"]
+  b --&gt; c{"Reserved?"}
+  c --&gt;|Yes| d["Put on the hold shelf"]
+  d --&gt; e@{ shape: doc, label: "Message the reader" }
+  c --&gt;|No| f{"Damaged?"}
+  f --&gt;|Yes| g["Send to repair"]
+  f --&gt;|No| h["Back on its shelf"]
+  e --&gt; z(["Done"])
+  g --&gt; z
+  h --&gt; z</code></pre>
+            </div>
+            <picture class="drawing">
+              <source srcset="./shared/pictures/diagrams/library-flowchart-dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="./shared/pictures/diagrams/library-flowchart-light.svg" width="572" height="660" alt="Flowchart of a returned library book: reserved books go to the hold shelf, damaged ones to repair, the others back to their shelf" loading="lazy" decoding="async">
+            </picture>
+          </div>
+
+          <div class="example" id="example-state">
+            <h3>State</h3>
+            <div class="source">
+              <pre tabindex="0" aria-label="Mermaid text"><code>stateDiagram-v2
+  [*] --&gt; Idle
+  Idle --&gt; Heating : switch on
+  state Heating {
+    [*] --&gt; Warming
+    Warming --&gt; Boiling : 100 degrees
+  }
+  state check &lt;&lt;choice&gt;&gt;
+  Heating --&gt; check : steam sensor
+  check --&gt; KeepWarm : keep warm is set
+  check --&gt; Idle : otherwise
+  KeepWarm --&gt; Idle : 20 minutes
+  Idle --&gt; [*] : unplug</code></pre>
+            </div>
+            <picture class="drawing">
+              <source srcset="./shared/pictures/diagrams/kettle-state-dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="./shared/pictures/diagrams/kettle-state-light.svg" width="350" height="778" alt="State diagram of an electric kettle: idle, heating with warming and boiling inside, and keep warm" loading="lazy" decoding="async">
+            </picture>
+          </div>
+
+          <div class="example" id="example-database">
+            <h3>Database</h3>
+            <div class="source">
+              <pre tabindex="0" aria-label="Mermaid text"><code>erDiagram
+  Member {
+    int id PK
+    string name
+    date joined
+  }
+  Loan {
+    int id PK
+    int member_id FK
+    int packet_id FK
+    date taken_on
+  }
+  Packet {
+    int id PK
+    int variety_id FK
+    int seeds
+    date harvested
+  }
+  Variety {
+    int id PK
+    string name UK
+    string species
+    int days_to_harvest "from sowing"
+  }
+  Member ||--o{ Loan : takes
+  Packet ||--o{ Loan : "goes out in"
+  Variety ||--o{ Packet : "is kept as"</code></pre>
+            </div>
+            <picture class="drawing">
+              <source srcset="./shared/pictures/diagrams/seeds-database-dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="./shared/pictures/diagrams/seeds-database-light.svg" width="470" height="628" alt="Database diagram of a seed library: member, loan, packet and variety with their keys" loading="lazy" decoding="async">
+            </picture>
+          </div>
+
+          <div class="example" id="example-class">
+            <h3>Class</h3>
+            <div class="source">
+              <pre tabindex="0" aria-label="Mermaid text"><code>classDiagram
+  class Sensor {
+    &lt;&lt;interface&gt;&gt;
+    +read() Reading
+  }
+  class Thermometer {
+    -float offset
+    +read() Reading
+  }
+  class RainGauge {
+    -int tips
+    +read() Reading
+    +empty()
+  }
+  class Station {
+    +String name
+    +poll()
+  }
+  class Reading {
+    +float value
+    +Time taken_at
+  }
+  Thermometer ..|&gt; Sensor
+  RainGauge ..|&gt; Sensor
+  Station "1" o-- "*" Sensor : polls
+  Station "1" *-- "*" Reading : keeps</code></pre>
+            </div>
+            <picture class="drawing">
+              <source srcset="./shared/pictures/diagrams/weather-class-dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="./shared/pictures/diagrams/weather-class-light.svg" width="513" height="370" alt="Class diagram of a weather station: thermometer and rain gauge are sensors that the station polls" loading="lazy" decoding="async">
+            </picture>
+          </div>
+        </div>
+        <p class="copied" role="status"></p>
+        <p class="quiet">Swimlanes and concept maps are there too. Lines that CyberMind does not support, such as <code>click</code>, are listed when you paste. <a href="./docs/">The documentation</a> has the details.</p>
+      </section>
+
+      <section class="section wrap files" aria-labelledby="files-title">
+        <div class="intro">
+          <h2 id="files-title">Your files stay yours</h2>
+          <p>CyberMind works in full without signing in. Maps are files on your computer, or stay in your browser. Nothing in them is sent anywhere, except what you ask the assistant to read.</p>
+          <p>What CyberMind cannot show from an XMind file is listed when you open it, kept in the map, and written back when you export to XMind. Some content of old XMind 8 files, such as audio notes, is lost. <a href="./docs/xmind.html">What happens to each part</a> is in the documentation.</p>
+        </div>
+        <dl class="formats">
+          <dt>Opens</dt>
+          <dd>CyberMind, XMind, Markdown, Mermaid, OPML, FreeMind and Freeplane, plain text</dd>
+          <dt>Exports documents</dt>
+          <dd>PDF, Word, PowerPoint, HTML, timeline as PDF</dd>
+          <dt>Exports pictures</dt>
+          <dd>SVG, PNG</dd>
+          <dt>Exports text and data</dt>
+          <dd>CyberMind, XMind, Markdown, Mermaid, PlantUML, Graphviz, OPML, FreeMind, CSV, plain text</dd>
+        </dl>
+      </section>
+
+      <section class="section wrap assistant" aria-labelledby="assistant-title">
+        <div>
+          <h2 id="assistant-title">An assistant, if you want one</h2>
+          <p>Claude can expand, summarise and reorganise a map, or make one from a PDF or a web page. Its changes are marked until you choose Keep or Discard, and one undo takes them all back.</p>
+          <p>It needs your own Anthropic API key, and Anthropic bills your account. Your questions, the PDFs you add and the parts of the map it reads go to Anthropic. Without a key, CyberMind is complete except for this panel.</p>
+        </div>
+        <div>
+          <h3>Or bring your own, with MCP</h3>
+          <p><code>cybermind-mcp</code> lets assistants that speak the Model Context Protocol read, create, edit and export maps in the folders you name.</p>
+          <pre tabindex="0" aria-label="Configuration of the MCP server"><code>{
+  "mcpServers": {
+    "cybermind": {
+      "command": "/path/to/CyberMind/target/release/cybermind-mcp",
+      "args": ["/path/to/your/maps"]
+    }
+  }
+}</code></pre>
+          <p class="quiet">Build it with <code>cargo build --release -p cybermind-mcp</code>. Exports never replace existing files.</p>
+        </div>
+      </section>
+
+      <section class="section wrap build" id="build" tabindex="-1" aria-labelledby="build-title">
+        <div class="intro">
+          <h2 id="build-title">Try it, or build it</h2>
+          <p>The quickest way is the app in your browser. There are no installers to download yet. For the desktop app you need Rust and <a href="./docs/building.html">a few system packages</a>; the repository selects the right version of Rust.</p>
+          <p class="quiet">The editor needs a tablet or a computer. On a phone its panels cover most of the map.</p>
+          <p class="actions">
+            <a class="button" href="./app/">Open the app</a>
+            <a class="button outline" href="https://github.com/CyberdyneCorp/CyberMind">Source code on GitHub</a>
+          </p>
+        </div>
+        <div class="commands">
+          <h3>Desktop, on Mac, Windows and Linux</h3>
+          <pre tabindex="0" aria-label="Commands for the desktop app"><code>git clone https://github.com/CyberdyneCorp/CyberMind
+cd CyberMind
+cargo run --release -p cybermind-app</code></pre>
+          <h3>Web, with <a href="https://trunkrs.dev">Trunk</a></h3>
+          <pre tabindex="0" aria-label="Commands for the web app"><code>cd crates/cybermind-app
+trunk serve</code></pre>
+        </div>
+      </section>
+
+      <section class="section wrap open" aria-labelledby="open-title">
+        <div class="intro">
+          <h2 id="open-title">Made in the open</h2>
+          <p>CyberMind is written in Rust with GPUI, and one code base makes the desktop and the web app. The MIT License lets you use, change and share it.</p>
+          <p>Read <a href="./docs/">the documentation</a>, go through <a href="./presentation/">the presentation</a>, or look at <a href="https://github.com/CyberdyneCorp/CyberMind/tree/main/openspec">the specifications</a> of what exists and what is planned.</p>
+        </div>
+        <div>
+          <h3>Not there yet</h3>
+          <ul>
+            <li>Working on a map together, sharing and comments</li>
+            <li>Optional storage in the cloud</li>
+            <li>Sequence diagrams</li>
+            <li>Tasks as a kanban board</li>
+          </ul>
+          <p class="quiet">All four are planned. The app will stay complete without an account.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>CyberMind is open source under the MIT License.</p>
+        <ul>
+          <li><a href="./app/">App</a></li>
+          <li><a href="./docs/">Docs</a></li>
+          <li><a href="./presentation/">Presentation</a></li>
+          <li><a href="https://github.com/CyberdyneCorp/CyberMind">Source code</a></li>
+          <li><a href="./shared/licences.html">Licences of fonts, icons and scripts</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

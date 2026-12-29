@@ -1,0 +1,13 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Closed
+  Closed --> Open : push
+  Open --> Closed : let go
+  Closed --> Locked : turn the key
+  Locked --> Closed : turn it back
+  state Locked {
+    [*] --> Quiet
+    Quiet --> Alarm : someone pushes
+  }
+  note right of Open : Lets in a draught
+  Closed --> [*] : taken down

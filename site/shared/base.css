@@ -1,0 +1,315 @@
+/* Elements, header, footer and the few classes all pages share. Needs tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--text) / 1.6 var(--sans);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+figure,
+pre {
+  margin: 0 0 var(--space-3);
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-h1);
+}
+
+h2 {
+  font-size: var(--text-h2);
+}
+
+h3 {
+  font-size: var(--text-h3);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+p,
+li {
+  max-width: var(--measure);
+}
+
+img,
+svg,
+canvas,
+video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+strong,
+b {
+  font-weight: 600;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: var(--space-3);
+  border-radius: var(--corner);
+  background: var(--raised);
+  line-height: 1.5;
+}
+
+kbd {
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--rule);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 3px solid var(--branch-3);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* Layout */
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.section {
+  padding-block: var(--space-7);
+}
+
+.lead {
+  color: var(--quiet);
+  font-size: var(--text-lead);
+  line-height: 1.45;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+/* The cobalt area. Links, focus and quiet text change with it. */
+.stage {
+  --ink: var(--on-stage);
+  --quiet: var(--on-stage-quiet);
+  --link: var(--on-stage);
+  --action: var(--on-stage);
+  --on-action: var(--stage);
+  --rule: #6f82db;
+  --raised: var(--stage-deep);
+  --branch-1: var(--stage-1);
+  --branch-2: var(--stage-2);
+  --branch-3: var(--stage-3);
+  --branch-4: var(--stage-4);
+  --branch-5: var(--stage-5);
+  background: var(--stage);
+  color: var(--ink);
+}
+
+/* Reads like a topic: filled for the main action, outlined for the other one. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: 0.5rem 1.125rem;
+  border: var(--line) solid var(--action);
+  border-radius: var(--corner);
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--quick) var(--ease);
+}
+
+.button.outline {
+  background: transparent;
+  color: var(--action);
+}
+
+.button:hover {
+  transform: translateY(-2px);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.visually-hidden:not(:focus):not(:active) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  z-index: 10;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.skip:not(:focus) {
+  transform: translateY(-200%);
+}
+
+/* Header */
+
+.site-header .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  padding-block: var(--space-3);
+}
+
+.site-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  margin-right: auto;
+  color: var(--ink);
+  font: 700 1.375rem / 1 var(--display);
+  text-decoration: none;
+}
+
+.site-links {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.site-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.site-links a:hover,
+.site-links a[aria-current] {
+  text-decoration: underline;
+  text-decoration-color: var(--branch-3);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.4em;
+}
+
+@media (max-width: 40rem) {
+  .site-links {
+    order: 3;
+    width: 100%;
+  }
+}
+
+/* Footer */
+
+.site-footer {
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-small);
+}
+
+.site-footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding-block: var(--space-5);
+}
+
+.site-footer p {
+  margin: 0;
+  color: var(--quiet);
+}
+
+.site-footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer a {
+  display: inline-block;
+  padding-block: var(--space-1);
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .button:hover {
+    transform: none;
+  }
+}
+
+@media print {
+  .site-header,
+  .site-footer {
+    display: none;
+  }
+}

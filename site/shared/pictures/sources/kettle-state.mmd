@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Heating : switch on
+  state Heating {
+    [*] --> Warming
+    Warming --> Boiling : 100 degrees
+  }
+  state check <<choice>>
+  Heating --> check : steam sensor
+  check --> KeepWarm : keep warm is set
+  check --> Idle : otherwise
+  KeepWarm --> Idle : 20 minutes
+  Idle --> [*] : unplug

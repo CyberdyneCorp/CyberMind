@@ -3,3 +3,9 @@
 /crates/cybermind-app/dist
 .DS_Store
 *.key
+/site/public
+/site/docs/book
+/site/tests/node_modules
+/site/tests/test-results
+/site/tests/playwright-report
+__pycache__

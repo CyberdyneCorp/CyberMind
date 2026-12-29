@@ -1,0 +1,11 @@
+flowchart TD
+  a(["Book comes back"]) --> b["Scan the barcode"]
+  b --> c{"Reserved?"}
+  c -->|Yes| d["Put on the hold shelf"]
+  d --> e@{ shape: doc, label: "Message the reader" }
+  c -->|No| f{"Damaged?"}
+  f -->|Yes| g["Send to repair"]
+  f -->|No| h["Back on its shelf"]
+  e --> z(["Done"])
+  g --> z
+  h --> z

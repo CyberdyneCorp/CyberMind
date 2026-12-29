@@ -110,7 +110,7 @@ See [Desktop](#desktop) for installers and [Web](#web) for the version that runs
   page; see below.
 - **Connections**: relationships, boundaries, summaries and floating topics.
 - **Editing**: keyboard-first outlining, drag and drop with drop markers, rubber-band selection,
-  copy and paste of topics and styles, unlimited undo.
+  copy and paste of topics and styles, undo of up to 500 steps.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: steps through the map branch by branch.
 - **Flowcharts, swimlanes, concept maps, state, database and class diagrams** as sheets beside the maps;
@@ -285,6 +285,21 @@ special `Cross-Origin-*` headers are needed. Serve `.wasm` as `application/wasm`
 HTTPS: browsers allow WebGPU and the clipboard only on secure origins. Without WebGPU the app uses
 WebGL2. Maps stay in the browser; only the assistant sends anything, as described above. The assistant
 needs `https://api.anthropic.com` in the `connect-src` of a `Content-Security-Policy`.
+
+## Project site
+
+<https://cyberdynecorp.github.io/CyberMind/> has the documentation, a presentation and the web app. Its
+sources are in `site/`; the documentation needs [mdBook](https://rust-lang.github.io/mdBook/), the app Trunk.
+
+```sh
+python3 site/build.py --serve               # into site/public, then http://127.0.0.1:8790/CyberMind/
+python3 site/build.py --app reuse --serve   # without compiling the app again
+cd site/tests && npm ci && npx playwright install --no-shell chromium firefox webkit
+npx playwright test                         # tests site/public in three browsers
+```
+
+`.github/workflows/pages.yml` builds and tests the site for pull requests and publishes it from `main`.
+`site/shared/DESIGN.md` describes the design.
 
 ## Command line conversion
 

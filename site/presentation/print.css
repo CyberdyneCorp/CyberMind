@@ -1,0 +1,68 @@
+/* One slide on each page of a PDF, 16:9. Browsers print in light colours; print.js sees to the pictures. */
+
+@page {
+  size: 13.333in 7.5in;
+  margin: 0;
+}
+
+body {
+  background: var(--ground);
+}
+
+.skip,
+.site-header,
+.site-footer,
+.backdrop,
+.bar,
+.choices,
+.notes,
+#notes,
+#contents,
+#announce,
+#demo-start,
+#help {
+  display: none !important;
+}
+
+.slide {
+  display: flex;
+  width: 13.333in;
+  height: 7.5in;
+  overflow: hidden;
+  padding: 0.5in 0.65in;
+  border: 0;
+  break-after: page;
+  break-inside: avoid;
+  background-color: var(--ground);
+  font-size: 14.5pt;
+  line-height: 1.4;
+  opacity: 1 !important;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  transform: none !important;
+}
+
+.slide:last-of-type {
+  break-after: auto;
+}
+
+.content {
+  width: 100%;
+  max-width: none;
+  margin: auto;
+}
+
+.natural img,
+.top img,
+.top .form-map {
+  max-height: 4.3in;
+  object-fit: contain;
+}
+
+.row img {
+  max-height: 3.9in;
+}
+
+.title {
+  background-color: var(--stage);
+}

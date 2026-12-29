@@ -1,0 +1,32 @@
+# Roadmap
+
+This is the planned order. There are no dates, and plans can change.
+
+| | Change | State |
+|---|---|---|
+| 1 | Flowcharts, swimlanes and concept maps, with Mermaid in both directions | Done |
+| 2 | State, database and class diagrams | Done |
+| 3 | Sequence diagrams | Planned |
+| 4 | The tasks of a map as a board | Planned |
+| 5 | An optional sign-in to keep files in the cloud | Planned |
+| 6 | Sharing, comments and co-editing for connected users | Planned |
+| 7 | Maps inside other sites | Planned |
+
+Nothing marked as planned is in the app today.
+
+CyberMind stays usable in full without an account or a server. That is a [requirement](https://github.com/CyberdyneCorp/CyberMind/blob/main/openspec/specs/local-first/spec.md),
+not only an intention.
+
+The proposals are in [`openspec/changes`](https://github.com/CyberdyneCorp/CyberMind/tree/main/openspec/changes).
+[Contributing](contributing.md) says how to take part.
+
+## Known limits
+
+- There is no real-time collaboration.
+- A web page that needs a login or JavaScript cannot be read by the assistant.
+- Emoji stickers are lost in `.xmind` files, and audio notes and task details of XMind 8 when opening one.
+- Formulas do not work in labels or in the titles of lines and frames.
+- Images are always above the title, and animated ones stand still.
+- In the browser, PNG and PDF exports lack emoji and scripts outside the built-in font.
+- Browsers do not allow dropping files on the map, and keep some shortcuts for themselves.
+- Concurrent regions in state diagrams are not supported.

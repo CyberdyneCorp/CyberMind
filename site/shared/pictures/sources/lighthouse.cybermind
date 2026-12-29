@@ -1,0 +1,176 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Restore the lighthouse",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      6,
+      9,
+      13,
+      16
+     ],
+     "title": "Restore the lighthouse",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4,
+      5
+     ],
+     "title": "Survey",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "Masonry",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Lantern room",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 2,
+     "title": "Stairs",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 1,
+     "children": [
+      7,
+      8
+     ],
+     "title": "Lens",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 6,
+     "title": "Clean the prisms",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 6,
+     "title": "Fix the clockwork",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 1,
+     "children": [
+      10,
+      11,
+      12
+     ],
+     "title": "Tower",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 9,
+     "title": "Repoint the stone",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 11,
+     "parent": 9,
+     "title": "Paint the bands",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 9,
+     "title": "New door",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 13,
+     "parent": 1,
+     "children": [
+      14,
+      15
+     ],
+     "title": "Power",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 14,
+     "parent": 13,
+     "title": "Solar panels",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 15,
+     "parent": 13,
+     "title": "Batteries",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 16,
+     "parent": 1,
+     "children": [
+      17,
+      18,
+      19
+     ],
+     "title": "Open day",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 17,
+     "parent": 16,
+     "title": "Tours",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 18,
+     "parent": 16,
+     "title": "Guide book",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 19,
+     "parent": 16,
+     "title": "Boat times",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "mind-map",
+   "theme": "aurora",
+   "next_id": 20
+  }
+ ]
+}

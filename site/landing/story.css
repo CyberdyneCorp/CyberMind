@@ -1,0 +1,391 @@
+/* The stage at the top: a 3D map that changes while the page scrolls (.live), or a still picture for every form. */
+
+/* The header stays at the top of the whole page. The stage begins behind it. */
+:root {
+  --header: 4rem;
+  scroll-padding-top: calc(var(--header) + var(--space-3));
+}
+
+.site-header.stage {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+}
+
+.site-header .wrap {
+  flex-wrap: nowrap;
+  min-height: var(--header);
+  padding-block: 0;
+}
+
+.site-header.stage .button {
+  background: transparent;
+  color: var(--action);
+}
+
+.step .text {
+  max-width: 46rem;
+}
+
+.step h1 {
+  margin-bottom: var(--space-3);
+  text-wrap: wrap;
+}
+
+.step .lead {
+  margin: 0;
+}
+
+.story .lead {
+  color: var(--on-stage-quiet);
+}
+
+.opening {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3) var(--space-5);
+}
+
+/* The map passes behind this button while it unfolds. */
+.opening .button.outline {
+  background: var(--stage);
+}
+
+.opening .actions {
+  margin: 0;
+}
+
+.live-only,
+html:not(.live) .when-live {
+  display: none;
+}
+
+.still-only .actions {
+  margin: var(--space-3) 0 0;
+}
+
+/* Still pictures: the forms one below the other */
+
+.steps {
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--space-5) var(--gutter) var(--space-6);
+}
+
+html:not(.live) .step + .step {
+  margin-top: var(--space-6);
+}
+
+.still {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+.still img {
+  border-radius: var(--corner);
+}
+
+#flowchart .still {
+  max-width: 22rem;
+}
+
+html:not(.live) :is(.story canvas, .forms) {
+  display: none;
+}
+
+/* The 3D map: everything stays in one view, the scroll bar moves the map from form to form */
+
+.live .story {
+  margin-top: calc(-1 * var(--header));
+}
+
+.live .track {
+  height: calc(100vh + 6 * 95vh);
+  height: calc(100lvh + 6 * 95lvh);
+}
+
+.live .view {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100svh;
+  min-height: 34rem;
+  overflow: hidden;
+}
+
+.live .story canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.live .steps {
+  position: relative;
+  display: grid;
+  flex: 1;
+  align-content: start;
+  width: 100%;
+  padding-block: calc(var(--header) + var(--space-4)) 0;
+  pointer-events: none;
+}
+
+.live .step {
+  grid-area: 1 / 1;
+  transition: opacity 180ms 200ms;
+}
+
+/* The old text goes first, so two texts are never read at once. */
+.live .step.away {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+/* Until the scene starts, only the first text shows. */
+.live .story:not([data-form]) .step:not(.hero) {
+  opacity: 0;
+}
+
+.live .step.hero .text {
+  max-width: none;
+}
+
+.live .step:not(.away) :is(a, form, input, select, button, .lead) {
+  pointer-events: auto;
+}
+
+.live .still,
+.live .still-only {
+  display: none;
+}
+
+.live .live-only {
+  display: block;
+}
+
+@media (min-width: 56.25rem) {
+  .live .hero h1 {
+    white-space: nowrap;
+  }
+
+  .live :is(#flowchart, #class-diagram) .text {
+    max-width: 21rem;
+  }
+}
+
+/* The forms, to jump to one */
+
+.forms {
+  position: relative;
+  padding-bottom: var(--space-3);
+}
+
+.forms ol {
+  display: flex;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: var(--space-2) var(--gutter);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.forms a {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.875rem;
+  border: var(--line) solid transparent;
+  border-radius: var(--corner);
+  color: var(--on-stage);
+  font-size: var(--text-small);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.forms a:hover {
+  border-color: var(--rule);
+}
+
+.forms a[aria-current] {
+  background: var(--on-stage);
+  color: var(--stage);
+  font-weight: 600;
+}
+
+/* A thought */
+
+#your-turn .text {
+  max-width: 62rem;
+}
+
+.story button {
+  font-family: inherit;
+}
+
+.thought {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.thought :is(input, select) {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: var(--line) solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--stage-deep);
+  color: var(--on-stage);
+  font: inherit;
+}
+
+.thought input {
+  width: 13rem;
+}
+
+.thought select {
+  max-width: 13rem;
+}
+
+.thought input::placeholder {
+  color: var(--on-stage-quiet);
+}
+
+.thought .button:disabled {
+  border-color: var(--rule);
+  color: var(--on-stage-quiet);
+  cursor: default;
+  transform: none;
+}
+
+.status {
+  min-height: 1.6em;
+  margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --header: 3.5rem;
+  }
+
+  /* Both are in the footer too. */
+  .site-links .more {
+    display: none;
+  }
+
+  .site-links {
+    order: 0;
+    width: auto;
+  }
+
+  .site-header .wrap {
+    gap: var(--space-3);
+  }
+
+  .site-header .button {
+    min-height: 2.5rem;
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .live .steps {
+    padding-top: calc(var(--header) + var(--space-3));
+  }
+
+  .live .track {
+    height: calc(100vh + 6 * 130vh);
+    height: calc(100lvh + 6 * 130lvh);
+  }
+
+  .step .lead {
+    font-size: 1.0625rem;
+  }
+
+  .forms ol {
+    margin: 0;
+  }
+
+  .thought {
+    gap: var(--space-2);
+  }
+
+  .thought input,
+  .thought select {
+    flex: 1 1 14rem;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .thought select {
+    order: 1;
+    flex-basis: 8.5rem;
+  }
+
+  .thought :is(.undo, .redo) {
+    order: 2;
+    padding-inline: 0.75rem;
+  }
+
+  .thought label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* On low screens, such as phones held sideways, the map stands beside the text. */
+@media (max-height: 34rem) and (min-width: 40rem) {
+  :root {
+    --header: 3.25rem;
+  }
+
+  .live .view {
+    min-height: 0;
+  }
+
+  .live .steps {
+    padding-top: calc(var(--header) + var(--space-2));
+  }
+
+  .live .step .text,
+  .live .step.hero .text,
+  .live #your-turn .text {
+    max-width: 44%;
+  }
+
+  .live .hero h1 {
+    font-size: 2.25rem;
+    white-space: normal;
+  }
+
+  .live .step :is(.lead, .status) {
+    font-size: 0.9375rem;
+  }
+
+  .thought {
+    gap: var(--space-2);
+  }
+
+  .thought input {
+    width: 9rem;
+  }
+
+  .thought label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .forms {
+    padding-bottom: 0;
+  }
+}

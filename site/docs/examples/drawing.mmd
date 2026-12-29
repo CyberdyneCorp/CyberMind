@@ -1,0 +1,18 @@
+classDiagram
+  direction LR
+  class Shape {
+    <<abstract>>
+    #Point origin
+    +area()* float
+  }
+  class Circle {
+    -float radius
+    +area() float
+  }
+  class Drawing {
+    +int count$
+    +add(shape) bool
+  }
+  Circle --|> Shape
+  Drawing "1" o-- "*" Shape : shows
+  note for Drawing "One for each page"
