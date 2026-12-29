@@ -16,11 +16,14 @@ import re
 import shutil
 import subprocess
 import sys
-import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from html import escape
 from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.exit("The scripts in packaging/ need Python 3.11 or newer.")
+import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 RECORDED = ROOT / "packaging" / "licences"
@@ -37,10 +40,15 @@ TARGETS = [
 # They ask for a notice. MPL-2.0 also asks where the source is, which the page says for every crate.
 FITTING = {
     "0BSD", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0",
-    "CC0-1.0", "ISC", "MIT", "MIT-0", "MPL-2.0", "OFL-1.1", "Unicode-3.0", "Unlicense", "Zlib",
+    "CC0-1.0", "FTL", "ISC", "MIT", "MIT-0", "MPL-2.0", "OFL-1.1", "Unicode-3.0", "Unlicense", "Zlib",
 }
 # FTL is the licence of FreeType, OFL that of many fonts.
 TEXT_NAME = re.compile(r"^(licen[cs]e|unlicen[cs]e|copying|copyright|notice|ftl\.|ofl\.)", re.IGNORECASE)
+# A file that source code refers to, such as LICENSE.chromium.
+NAMED_FILE = re.compile(r"\bLICEN[CS]E[.-][A-Za-z]\w*")
+# Of licences that a crate offers as a choice, or whose texts most crates contain.
+USUAL_NAMES = {"LICENSE-MIT", "LICENSE-APACHE", "LICENSE-BOOST"}
+SOURCES = {".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".S", ".wgsl", ".xml"}
 # Not in the program.
 SKIPPED_FOLDERS = {"tests", "autotests", "scripts", "examples", "benches"}
 
@@ -56,6 +64,8 @@ class Part:
     licence: str
     source: str
     texts: list[str]
+    accepted: frozenset[str] = frozenset()
+    missing: list[str] = field(default_factory=list)
 
 
 def output(*command: str) -> str:
@@ -66,7 +76,7 @@ def output(*command: str) -> str:
 # ---- licences --------------------------------------------------------------
 
 
-def fits(expression: str) -> bool:
+def fits(expression: str, accepted: frozenset[str] = frozenset()) -> bool:
     """Whether a licence such as `MIT OR (Apache-2.0 AND ISC)` allows to give the program to others."""
     tokens = re.findall(r"[()]|[\w.+-]+(?: WITH [\w.-]+)?", expression.replace("/", " OR "))
 
@@ -87,18 +97,22 @@ def fits(expression: str) -> bool:
     def single() -> bool:
         token = tokens.pop(0) if tokens else ""
         if token != "(":
-            return token in FITTING
+            return token in FITTING or token in accepted
         result = one_of()
         return bool(tokens) and tokens.pop(0) == ")" and result
 
     return one_of() and not tokens
 
 
-def is_text(path: Path, folder: Path) -> bool:
-    inside = path.relative_to(folder)
+def files_of(folder: Path) -> list[Path]:
+    """The files of a crate that may be in the program."""
+    paths = sorted(folder.rglob("*"))
+    return [p for p in paths if p.is_file() and not SKIPPED_FOLDERS.intersection(p.relative_to(folder).parts)]
+
+
+def is_text(path: Path) -> bool:
     named = TEXT_NAME.search(path.name) or path.parent.name == "LICENSES"
-    skipped = SKIPPED_FOLDERS.intersection(inside.parts)
-    return bool(named) and path.suffix != ".rs" and not skipped and path.is_file()
+    return bool(named) and path.suffix != ".rs"
 
 
 def read_text(path: Path) -> str:
@@ -108,7 +122,18 @@ def read_text(path: Path) -> str:
 
 def own_texts(folder: Path) -> list[str]:
     """The texts in a crate, also those of libraries that it contains."""
-    return [read_text(path) for path in sorted(folder.rglob("*")) if is_text(path, folder)]
+    return [read_text(path) for path in files_of(folder) if is_text(path)]
+
+
+def missing_files(folder: Path) -> set[str]:
+    """Licence files that the first lines of the source code refer to and that the crate does not contain."""
+    files = files_of(folder)
+    named = set()
+    for path in files:
+        if path.suffix in SOURCES:
+            with path.open("rb") as source:
+                named.update(NAMED_FILE.findall(source.read(3000).decode("utf-8", errors="replace")))
+    return {name for name in named if name.upper() not in USUAL_NAMES} - {path.name for path in files}
 
 
 # ---- parts -----------------------------------------------------------------
@@ -132,24 +157,31 @@ class Library:
     def __init__(self) -> None:
         metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1"))
         self.packages = {(p["name"], p["version"]): p for p in metadata["packages"]}
-        self.recorded = tomllib.loads((RECORDED / "texts.toml").read_text(encoding="utf-8"))["text"]
-        self.needed: set[str] = set()
+        self.recorded = tomllib.loads((RECORDED / "texts.toml").read_text(encoding="utf-8"))
+        self.unneeded = [entry for entries in self.recorded.values() for entry in entries]
 
     def crate(self, name: str, version: str) -> Part | None:
         package = self.packages[name, version]
         if package["source"] is None:
             return None  # CyberMind itself
-        texts = own_texts(Path(package["manifest_path"]).parent) + self.recorded_texts(name)
-        source = f"https://crates.io/crates/{name}/{version}"
-        return Part(name, version, package["license"] or "", source, texts)
+        folder = Path(package["manifest_path"]).parent
+        recorded = self.entries("text", name)
+        corrected = next(iter(self.entries("licence", name)), {})
+        return Part(
+            name,
+            version,
+            corrected.get("licence") or package["license"] or "",
+            f"https://crates.io/crates/{name}/{version}",
+            own_texts(folder) + [read_text(RECORDED / entry["file"]) for entry in recorded],
+            frozenset(corrected.get("accepted", [])),
+            sorted(missing_files(folder) - {entry.get("named") for entry in recorded}),
+        )
 
-    def recorded_texts(self, name: str) -> list[str]:
-        files = [entry["file"] for entry in self.recorded if any(fnmatch(name, c) for c in entry["crates"])]
-        self.needed.update(files)
-        return [read_text(RECORDED / file) for file in files]
-
-    def unneeded(self) -> set[str]:
-        return {entry["file"] for entry in self.recorded} - self.needed
+    def entries(self, kind: str, name: str) -> list[dict]:
+        """What texts.toml says about a crate."""
+        found = [entry for entry in self.recorded[kind] if any(fnmatch(name, c) for c in entry["crates"])]
+        self.unneeded = [entry for entry in self.unneeded if entry not in found]
+        return found
 
 
 def bundled() -> list[Part]:
@@ -175,7 +207,9 @@ def problems_of(part: Part) -> list[str]:
     problems = []
     if not part.texts or not all(part.texts):
         problems.append("no licence text; see packaging/licences/texts.toml")
-    if not fits(part.licence):
+    for name in part.missing:
+        problems.append(f"the source code names {name}, which is not there; see packaging/licences/texts.toml")
+    if not fits(part.licence, part.accepted):
         problems.append(f"the licence {part.licence or '(none)'} does not fit; see FITTING in licences.py")
     return problems
 
@@ -261,8 +295,9 @@ def check() -> None:
     library = Library()
     for target in TARGETS:
         print(f"{target}: {len(parts(target, library))} parts")
-    if unneeded := library.unneeded():
-        raise Problem(f"Nothing needs {', '.join(sorted(unneeded))} in packaging/licences any more.")
+    if library.unneeded:
+        entries = "\n  ".join(str(entry) for entry in library.unneeded)
+        raise Problem(f"No crate needs these entries of packaging/licences/texts.toml any more:\n  {entries}")
 
 
 def main() -> None:

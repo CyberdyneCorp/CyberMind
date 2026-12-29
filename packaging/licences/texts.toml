@@ -1,11 +1,27 @@
 # Licence texts of crates that name a licence but do not contain its text. The
 # files come from the source repositories. They are added to what the crate
-# contains. "licences.py check" names files that no crate needs any more.
+# contains. "named" is the file that the source code of the crate refers to.
+#
+# Below them are the licences of crates that contain more than their Cargo.toml
+# says. "accepted" allows a licence for these crates only.
+#
+# "licences.py check" names entries that no crate needs any more.
 
 [[text]]
 file = "accesskit.txt"
 source = "https://github.com/AccessKit/accesskit"
 crates = ["accesskit*"]
+
+[[text]]
+file = "accesskit-chromium.txt"
+source = "https://github.com/AccessKit/accesskit"
+named = "LICENSE.chromium"
+crates = ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_macos", "accesskit_windows"]
+
+[[text]]
+file = "freetype.txt"
+source = "https://gitlab.freedesktop.org/freetype/freetype"
+crates = ["freetype-sys"]
 
 [[text]]
 file = "gloo.txt"
@@ -16,6 +32,11 @@ crates = ["gloo-timers"]
 file = "harfrust.txt"
 source = "https://github.com/harfbuzz/harfrust"
 crates = ["harfrust"]
+
+[[text]]
+file = "jitterentropy.txt"
+source = "https://github.com/aws/aws-lc/tree/main/third_party/jitterentropy/jitterentropy-library"
+crates = ["aws-lc-sys"]
 
 [[text]]
 file = "lyon.txt"
@@ -81,3 +102,20 @@ crates = ["zed-xim-*"]
 file = "zune.txt"
 source = "https://github.com/etemesi254/zune-image"
 crates = ["zune-*"]
+
+# Contains code from Chromium.
+[[licence]]
+crates = ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_macos", "accesskit_windows"]
+licence = "(MIT OR Apache-2.0) AND BSD-3-Clause"
+
+# Contains FreeType, which contains zlib.
+[[licence]]
+crates = ["freetype-sys"]
+licence = "MIT AND FTL AND Zlib"
+
+# Made from descriptions of KDE's protocols. Why the LGPL is accepted: D4 in the
+# design of the OpenSpec change prepare-first-release.
+[[licence]]
+crates = ["wayland-protocols-plasma"]
+licence = "MIT AND LGPL-2.1-or-later"
+accepted = ["LGPL-2.1-or-later"]

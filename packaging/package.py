@@ -22,11 +22,11 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import tomllib
 import zipfile
 from pathlib import Path
 
-import licences
+import licences  # before tomllib, because it says which Python is needed
+import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGING = ROOT / "packaging"
@@ -36,6 +36,8 @@ PROGRAMS = ["cybermind", "cybermind-mcp"]
 HOMEPAGE = "https://cyberdynecorp.github.io/CyberMind/"
 # Linux packages of libraries that the app looks for when it starts, so that nothing else names them.
 LOADED_LIBRARIES = ["libwayland-client0", "libvulkan1 | libegl1"]
+# Accounts of containers and of GitHub, where Microsoft's C compiler writes the home folder into programs.
+NOBODY = {"root", "runner", "runneradmin"}
 MACHINES = {"arm64": "aarch64", "AMD64": "x86_64"}
 MACHINE = MACHINES.get(platform.machine(), platform.machine())
 
@@ -45,14 +47,49 @@ def run(*command: str | Path) -> None:
 
 
 def build_programs() -> list[Path]:
-    run("cargo", "build", "--release", "-p", "cybermind-app", "-p", "cybermind-mcp")
+    target = target_folder()
+    run("cargo", "build", "--release", "-p", "cybermind-app", "-p", "cybermind-mcp",
+        "--target-dir", target, "--config", without_folder_names(target))
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    programs = [target / "release" / (name + suffix) for name in PROGRAMS]
+    for program in programs:
+        refuse_home_folder(program, Path.home())
+    return programs
+
+
+def target_folder() -> Path:
     metadata = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         check=True, cwd=ROOT, capture_output=True, text=True,
     )
-    folder = Path(json.loads(metadata.stdout)["target_directory"]) / "release"
-    suffix = ".exe" if platform.system() == "Windows" else ""
-    return [folder / (name + suffix) for name in PROGRAMS]
+    folder = Path(json.loads(metadata.stdout)["target_directory"])
+    if platform.system() == "Darwin" and folder.is_relative_to(Path.home()):
+        # The compiler for Metal writes the names of its files into the program.
+        return Path(tempfile.gettempdir()) / "cybermind-target"
+    return folder
+
+
+def without_folder_names(target: Path) -> str:
+    """A setting for cargo, which would otherwise write the folders of this computer into the programs.
+
+    Unlike the variable RUSTFLAGS it is added to the flags in .cargo/config.toml.
+    """
+    cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    # The last one that fits counts.
+    names = {cargo: "/cargo", ROOT: "/cybermind", target: "/target"}
+    flags = [f"--remap-path-prefix={folder}={name}" for folder, name in names.items()]
+    return f"target.{licences.host()}.rustflags={json.dumps(flags, ensure_ascii=False)}"
+
+
+def refuse_home_folder(program: Path, home: Path) -> None:
+    """Its name is usually that of a person."""
+    if home.name in NOBODY:
+        return
+    content = program.read_bytes()
+    if any(f"{folder}/".encode() in content or f"{folder}\\".encode() in content
+           for folder in (home, home.as_posix())):
+        raise SystemExit(f"{program.name} contains the name of your home folder, {home}. Set CARGO_HOME and "
+                         "CARGO_TARGET_DIR to folders outside of it, unset RUSTFLAGS, and build again.")
 
 
 def write_licences(folder: Path) -> None:
