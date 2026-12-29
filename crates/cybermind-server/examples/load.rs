@@ -347,6 +347,9 @@ async fn check(plan: &Plan, maps: &[String], reports: &[(usize, Report)]) -> Res
     println!("All {confirmed} confirmed changes are there.");
     let people = plan.maps * plan.people + plan.crowd;
     let stopped = people - reports.len();
-    ensure!(stopped == 0, "{stopped} of {people} people did not get to the end");
+    ensure!(
+        stopped == 0,
+        "{stopped} of {people} people did not get to the end"
+    );
     Ok(())
 }
