@@ -508,9 +508,9 @@ impl Editor {
         let measured = cx.entity();
         let editor = cx.entity();
         let cards = canvas(
-            move |bounds, _, cx| {
+            move |bounds, window, _| {
                 if viewport.replace(bounds) != bounds {
-                    measured.update(cx, |_, cx| cx.notify());
+                    window.on_next_frame(move |_, cx| measured.update(cx, |_, cx| cx.notify()));
                 }
             },
             move |bounds, _, window, cx| {
