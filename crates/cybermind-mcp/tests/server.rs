@@ -138,6 +138,30 @@ fn maps_are_created_changed_and_exported() {
     );
 }
 
+/// XMind has no diagrams that can be edited, so one would come back as a picture.
+#[test]
+fn diagrams_are_not_written_to_xmind_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let create = |file: &str| {
+        let args = json!({ "file": file, "outline": "flowchart TD\n  A[One] --> B[Two]\n" });
+        answer(folder.path(), "create_map", args)
+    };
+    let (text, failed) = create("flow.xmind");
+    assert!(failed && text.contains(".cybermind"), "{text}");
+    assert!(!folder.path().join("flow.xmind").exists());
+    let (text, failed) = create("flow.cybermind");
+    assert!(!failed, "{text}");
+    let (text, _) = answer(
+        folder.path(),
+        "read_diagram",
+        json!({ "file": "flow.cybermind" }),
+    );
+    assert!(
+        text.contains("flowchart TD") && text.contains("-->"),
+        "{text}"
+    );
+}
+
 #[test]
 fn files_outside_the_folder_are_refused() {
     let outside = tempfile::tempdir().unwrap();

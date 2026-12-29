@@ -31,8 +31,9 @@ pub(crate) fn compute(sheet: &Sheet, theme: &Theme) -> Layout {
         lines: Lines::new(sheet),
     };
     let mut block = arranger.level(sheet.root);
-    // The first shape does not move when others are added.
-    if let Some((_, first)) = block.shapes.first() {
+    // The oldest shape does not move when others are added or go into groups.
+    let shapes = block.shapes.iter().filter(|(id, _)| !sheet.is_group(*id));
+    if let Some((_, first)) = shapes.min_by_key(|(id, _)| *id) {
         let center = first.center();
         block.translate(-center.x, -center.y);
     }

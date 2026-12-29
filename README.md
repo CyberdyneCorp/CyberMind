@@ -1,6 +1,6 @@
 # CyberMind
 
-A mind map editor written in Rust with [GPUI](https://github.com/zed-industries/gpui).
+A mind map and diagram editor written in Rust with [GPUI](https://github.com/zed-industries/gpui).
 The same code runs as a native desktop app and in the browser through WebAssembly.
 
 ## Features
@@ -20,14 +20,15 @@ The same code runs as a native desktop app and in the browser through WebAssembl
   copy and paste of topics and styles, unlimited undo.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: steps through the map branch by branch.
-- **Sheets**: several maps in one file, and eight templates.
+- **Flowcharts, swimlanes and concept maps** as sheets beside the maps; see below.
+- **Sheets**: several maps and diagrams in one file, links between them, and eleven templates.
 - **XMind files**: whatever CyberMind cannot show (audio notes, numbering, colours in notes…) is
   listed when a file opens, kept in the map, and written back when it is exported to XMind.
 - **Autosave**: the open map is restored after closing the window or tab.
 
 | | Formats |
 |---|---|
-| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid mindmap, OPML, FreeMind/Freeplane, plain text |
+| Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart), OPML, FreeMind/Freeplane, plain text |
 | Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
 
 Indented text and Markdown lists can also be pasted straight into a map.
@@ -42,6 +43,23 @@ Write `\$` where a dollar sign must stay one. SVG, PNG, PDF and HTML exports dra
 Mermaid flowcharts contain the LaTeX; the other text formats show it as typed.
 
 Press <kbd>F1</kbd> in the app for all shortcuts, <kbd>Cmd/Ctrl</kbd>+<kbd>K</kbd> for the command palette.
+
+## Diagrams
+
+The + next to the sheet tabs adds a mind map, a flowchart or a concept map. "Turn Into Flowchart" makes
+a flowchart from a branch, and "Turn Map Into Concept Map" uses the whole map.
+
+- <kbd>Tab</kbd> adds the next shape with its connector, <kbd>Enter</kbd> another one after the same
+  shape. Double-click empty space for a separate shape, or a connector to label it.
+- Drag from a dot around a shape to connect it. Dropping on empty space adds a shape there.
+- Shapes arrange themselves until you drag them. "Tidy Up" (<kbd>Alt</kbd>+<kbd>U</kbd>) arranges all
+  of them again.
+- Drag shapes into groups and lanes to move them there. The Style tab has the shapes, and the lines and
+  ends of connectors.
+- Paste or open Mermaid flowcharts, and copy a diagram or a selection as Mermaid. Lines that are not
+  supported, such as `click`, are listed. Mermaid text has no notes, pictures or places set by hand.
+- Diagrams export as pictures, PDF, web page, Word, PowerPoint, Mermaid and Markdown. In XMind files
+  they are pictures, because XMind has no such diagrams.
 
 ## Assistant
 
@@ -197,12 +215,12 @@ Fonts: IBM Plex Sans (OFL), and the KaTeX fonts (OFL) through the RaTeX crates (
 Specifications live in `openspec/`: what holds today in `specs/`, what is planned in `changes/`. The
 planned order is:
 
-1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions
+1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions (done)
 2. `add-structured-diagrams`: state, database and class diagrams
 3. `add-sequence-diagrams`
 4. `add-kanban-view`: the tasks of a map as a board
-5. `add-cloud-storage`: optional sign-in and maps in Rustdrive, without a CyberMind server
-6. `add-collaboration-server`: sharing and co-editing, with an optional server
+5. `add-cloud-storage`: "Connect to Cyberdyne", an optional sign-in to keep files in the cloud
+6. `add-collaboration-server`: sharing, comments and co-editing for connected users
 7. `add-embeds`: maps inside CyberArche and other sites
 
 CyberMind stays usable in full without an account or a server (`specs/local-first`).

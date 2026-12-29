@@ -18,6 +18,8 @@ pub(super) struct Pending {
     after: Document,
     /// Topics that are new or different, by sheet.
     marked: Vec<Vec<TopicId>>,
+    /// Connectors of diagrams that are new or different, by sheet.
+    lines: Vec<Vec<usize>>,
     added: usize,
     changed: usize,
     removed: usize,
@@ -32,10 +34,28 @@ fn differs(before: &Topic, after: &Topic) -> bool {
         || before.summaries != after.summaries
 }
 
+/// Two connectors that are the same count as two.
+fn new_lines(before: Option<&Sheet>, after: &Sheet) -> Vec<usize> {
+    if !after.is_diagram() {
+        return Vec::new();
+    }
+    let mut old: Vec<_> = before.map_or(Vec::new(), |sheet| sheet.relationships.clone());
+    let lines = after.relationships.iter().enumerate();
+    let lines = lines.filter(|(_, line)| match old.iter().position(|o| o == *line) {
+        Some(index) => {
+            old.swap_remove(index);
+            false
+        }
+        None => true,
+    });
+    lines.map(|(index, _)| index).collect()
+}
+
 impl Pending {
     fn new(before: Document, after: Document, key: String) -> Self {
         let mut pending = Pending {
             marked: Vec::new(),
+            lines: Vec::new(),
             added: 0,
             changed: 0,
             removed: 0,
@@ -56,9 +76,11 @@ impl Pending {
                 }
                 marked.push(topic.id);
             }
+            let old_sheet = old;
             let old = old.iter().flat_map(|old| old.topics.keys());
             pending.removed += old.filter(|id| sheet.get(**id).is_none()).count();
             pending.marked.push(marked);
+            pending.lines.push(new_lines(old_sheet, sheet));
         }
         pending
     }
@@ -171,6 +193,13 @@ impl Editor {
         let pending = self.pending.as_ref();
         let marked = pending.and_then(|pending| pending.marked.get(self.sheet));
         marked.map_or(&[], Vec::as_slice)
+    }
+
+    /// Connectors to mark on the sheet that is shown.
+    pub(super) fn marked_lines(&self) -> &[usize] {
+        let pending = self.pending.as_ref();
+        let lines = pending.and_then(|pending| pending.lines.get(self.sheet));
+        lines.map_or(&[], Vec::as_slice)
     }
 
     /// Brings changes into view that would otherwise go unnoticed.

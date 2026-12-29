@@ -84,7 +84,13 @@ impl Editor {
         let viewport = self.viewport.get();
         let zoom = self.camera.zoom;
         let palette = self.palette();
-        let width = (rect.w + 28.).max(measured.font_size * 7.);
+        let width = measured.room(rect).w;
+        let width = if measured.is_header() {
+            measured.width
+        } else {
+            width
+        };
+        let width = (width + 28.).max(measured.font_size * 7.);
         let title = measured.title_area(rect);
         let area = Rect::centered(title.center(), width, title.h);
         let mut bounds = self.camera.rect_to_screen(area, viewport);
@@ -173,8 +179,18 @@ impl Editor {
         for rect in self.topics().iter().filter_map(|id| shown(*id)) {
             items.push(frame(rect, 4., 2.));
         }
+        self.overlay_new_lines(unit, &mut items);
         self.overlay_handles(&mut items);
+        self.overlay_dots(accent, unit, &mut items);
         match self.selection {
+            Selection::Relationship(index) if self.in_diagram() => {
+                let line = self.shown_layout().connector(self.current(), index);
+                items.extend(line.map(|line| Primitive::Path {
+                    segments: line.segments,
+                    fill: None,
+                    stroke: Stroke::solid(accent.alpha(0.45), 7. * unit),
+                }));
+            }
             Selection::Relationship(index) => {
                 let r = &self.current().relationships[index];
                 if let (Some(from), Some(to)) = (shown(r.from), shown(r.to)) {
@@ -208,6 +224,96 @@ impl Editor {
         }
         self.overlay_drag(accent, unit, &mut items);
         items
+    }
+
+    /// Connectors that an assistant has added.
+    fn overlay_new_lines(&self, unit: f32, items: &mut Vec<Primitive>) {
+        if self.marked_lines().is_empty() {
+            return;
+        }
+        let layout = self.shown_layout();
+        for index in self.marked_lines() {
+            let line = layout.connector(self.current(), *index);
+            items.extend(line.map(|line| Primitive::Path {
+                segments: line.segments,
+                fill: None,
+                stroke: Stroke::solid(Color::hex(0x30a46c).alpha(0.4), 7. * unit),
+            }));
+        }
+    }
+
+    /// Dots around shapes from which connectors are drawn, and the corner that
+    /// changes the size.
+    fn overlay_dots(&self, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
+        let background = self.theme().background;
+        let dots = self.dotted().into_iter().flat_map(|id| self.dots(id));
+        for dot in dots {
+            items.push(Primitive::Rect {
+                rect: Rect::centered(dot, 9. * unit, 9. * unit),
+                radius: 4.5 * unit,
+                fill: Some(background),
+                stroke: Stroke::solid(accent, 1.6 * unit),
+            });
+        }
+        let corner = self.corner().filter(|_| self.animated_at.is_none());
+        items.extend(corner.map(|(_, corner)| Primitive::Rect {
+            rect: Rect::centered(corner, 9. * unit, 9. * unit),
+            radius: 2. * unit,
+            fill: Some(accent),
+            stroke: Stroke::solid(background, 1.4 * unit),
+        }));
+    }
+
+    /// A connector while it is drawn, and guides and groups while shapes move.
+    fn overlay_shapes(&self, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
+        let highlight = |id: &cybermind_core::TopicId| {
+            let rect = self.shown.get(id)?;
+            Some(Primitive::Rect {
+                rect: rect.inflate(5. * unit, 5. * unit),
+                radius: 10.,
+                fill: Some(accent.alpha(0.12)),
+                stroke: Stroke::solid(accent, 2. * unit),
+            })
+        };
+        match &self.drag {
+            Drag::Shapes(shapes) => {
+                let Some(moved) = &shapes.moved else { return };
+                items.extend(highlight(&moved.into));
+                for guide in &moved.guides {
+                    let (start, end) = (pt(guide.x, guide.y), pt(guide.right(), guide.bottom()));
+                    items.push(Primitive::Path {
+                        segments: vec![Segment::Move(start), Segment::Line(end)],
+                        fill: None,
+                        stroke: Stroke::dashed(accent, unit),
+                    });
+                }
+            }
+            Drag::Connector { from, at, to } => {
+                let target = to.filter(|to| to != from);
+                items.extend(target.as_ref().and_then(highlight));
+                let Some(start) = self.shown.get(from) else {
+                    return;
+                };
+                // Leaves the shape in the direction of the pointer.
+                let (rect, center) = (start.inflate(4. * unit, 4. * unit), start.center());
+                let (dx, dy) = (at.x - center.x, at.y - center.y);
+                let across =
+                    (rect.w / 2. / dx.abs().max(0.01)).min(rect.h / 2. / dy.abs().max(0.01));
+                let start = center.offset(dx * across.min(1.), dy * across.min(1.));
+                items.push(Primitive::Path {
+                    segments: vec![Segment::Move(start), Segment::Line(*at)],
+                    fill: None,
+                    stroke: Stroke::dashed(accent, 2. * unit),
+                });
+                items.push(Primitive::Rect {
+                    rect: Rect::centered(*at, 9. * unit, 9. * unit),
+                    radius: 4.5 * unit,
+                    fill: Some(accent),
+                    stroke: None,
+                });
+            }
+            _ => {}
+        }
     }
 
     /// Minus signs next to open topics; closed ones show a count in the scene.
@@ -270,7 +376,7 @@ impl Editor {
                 }
                 self.drag_ghost(ids, *at, accent, unit, items);
             }
-            _ => {}
+            _ => self.overlay_shapes(accent, unit, items),
         }
     }
 
@@ -338,14 +444,14 @@ fn formula_hint(title: &str) -> Option<String> {
 /// Drags continue over panels and outside the map, so listen on the window.
 fn follow_pointer(editor: gpui::Entity<Editor>, window: &mut Window) {
     let on_move = editor.clone();
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
         if phase.bubble() && on_move.read(cx).drag.is_active() {
-            on_move.update(cx, |editor, cx| editor.drag_moved(event, cx));
+            on_move.update(cx, |editor, cx| editor.drag_moved(event, window, cx));
         }
     });
-    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+    window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
         if phase.bubble() && editor.read(cx).drag.is_active() {
-            editor.update(cx, |editor, cx| editor.drag_finished(cx));
+            editor.update(cx, |editor, cx| editor.drag_finished(window, cx));
         }
     });
 }

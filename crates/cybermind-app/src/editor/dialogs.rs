@@ -33,12 +33,21 @@ pub enum Dialog {
 pub enum SearchKind {
     Commands,
     Topics,
+    /// To link the selected topics to.
+    Sheets,
 }
 
 impl Dialog {
     pub fn commands() -> Self {
         Dialog::Search {
             kind: SearchKind::Commands,
+            index: 0,
+        }
+    }
+
+    pub fn sheets() -> Self {
+        Dialog::Search {
+            kind: SearchKind::Sheets,
             index: 0,
         }
     }
@@ -55,6 +64,7 @@ impl Dialog {
 enum Hit {
     Command(Command),
     Topic(TopicId),
+    Sheet(usize),
 }
 
 /// Every word of the query must appear; matches at the start come first.
@@ -99,9 +109,11 @@ impl Editor {
                 .iter()
                 .filter(|entry| entry.group != Group::Navigate)
                 .filter(|entry| entry.command != Command::Palette)
+                .filter(|entry| entry.command.fits(self.in_diagram()))
                 .filter_map(|entry| {
                     let hit = Hit::Command(entry.command);
-                    Some((score(entry.name, query)?, hit, entry.name.to_owned()))
+                    let name = entry.command.name(self.in_diagram());
+                    Some((score(name, query)?, hit, name.to_owned()))
                 })
                 .collect(),
             SearchKind::Topics => {
@@ -116,7 +128,21 @@ impl Editor {
                         .or_else(|| Some(score(&content.note, query)? + 100_000))?;
                     Some((rank, Hit::Topic(id), title))
                 };
-                sheet.all().into_iter().filter_map(search).collect()
+                let all = if sheet.is_diagram() {
+                    sheet.shapes()
+                } else {
+                    sheet.all()
+                };
+                all.into_iter().filter_map(search).collect()
+            }
+            SearchKind::Sheets => {
+                let sheets = self.history.document().sheets.iter().enumerate();
+                let others = sheets.filter(|(index, _)| *index != self.sheet);
+                let hit = |(index, sheet): (usize, &cybermind_core::Sheet)| {
+                    let rank = score(&sheet.title, query)?;
+                    Some((rank, Hit::Sheet(index), sheet.title.clone()))
+                };
+                others.filter_map(hit).collect()
             }
         };
         hits.sort_by_key(|(rank, ..)| *rank);
@@ -158,6 +184,7 @@ impl Editor {
         match hit {
             Hit::Command(command) => self.run(command, window, cx),
             Hit::Topic(id) => self.go_to(id, cx),
+            Hit::Sheet(index) => self.link_to_sheet(index, cx),
         }
     }
 
@@ -172,7 +199,9 @@ impl Editor {
             Dialog::Search { kind, index } => {
                 let title = match kind {
                     SearchKind::Commands => "Commands",
+                    SearchKind::Topics if self.in_diagram() => "Find shape",
                     SearchKind::Topics => "Find topic",
+                    SearchKind::Sheets => "Link to sheet",
                 };
                 (title, 520., self.search_body(*kind, *index, palette, cx))
             }
@@ -249,6 +278,7 @@ impl Editor {
             let keys = match hit {
                 Hit::Command(command) => shortcut(command, cx),
                 Hit::Topic(id) => self.breadcrumb(id),
+                Hit::Sheet(_) => String::new(),
             };
             div()
                 .id(("hit", row))
@@ -288,6 +318,7 @@ impl Editor {
     fn breadcrumb(&self, id: TopicId) -> String {
         let sheet = self.current();
         let mut path = sheet.ancestors(id);
+        path.retain(|id| !(sheet.is_diagram() && *id == sheet.root));
         path.truncate(2);
         path.reverse();
         let titles = path
@@ -333,6 +364,7 @@ impl Editor {
     /// Starts a new map as an undoable change, so nothing unsaved is lost.
     fn new_document(&mut self, document: cybermind_core::Document, cx: &mut Context<Self>) {
         self.stop_answer(cx);
+        self.clipboard_leaves_document();
         self.history.change(|current| *current = document);
         self.file_name.clear();
         self.path = None;
@@ -341,7 +373,9 @@ impl Editor {
     }
 
     fn export_body(&self, palette: Palette, cx: &Context<Self>) -> AnyElement {
-        let cards = Format::ALL.map(|format| {
+        let formats = Format::ALL.into_iter();
+        let formats = formats.filter(|format| format.fits(self.current()));
+        let cards = formats.map(|format| {
             let copy = icon_button(
                 "copy",
                 "copy",
@@ -419,6 +453,25 @@ fn report_body(report: &Report, palette: Palette) -> AnyElement {
         let list = div().flex().flex_col().gap(px(6.));
         (!kinds.is_empty()).then(|| list.child(text).children(rows.collect::<Vec<_>>()))
     };
+    let from_xmind = !report.hidden.is_empty() || !report.lost.is_empty();
+    let skipped = (!report.skipped.is_empty()).then(|| {
+        let lines = report.skipped.iter();
+        let lines = lines.map(|line| {
+            div()
+                .px(px(10.))
+                .text_color(palette.muted)
+                .child(line.clone())
+        });
+        div()
+            .id("skipped")
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .child("These parts of the diagram text are not supported and were left out:")
+            .children(lines)
+    });
     div()
         .flex()
         .flex_col()
@@ -432,11 +485,12 @@ fn report_body(report: &Report, palette: Palette) -> AnyElement {
             "These parts could not be read and are missing. The file you opened is unchanged:",
             &report.lost,
         ))
-        .child(
+        .children(skipped)
+        .children(from_xmind.then(|| {
             div()
                 .text_color(palette.muted)
-                .child("Colours and layout can also differ from XMind."),
-        )
+                .child("Colours and layout can also differ from XMind.")
+        }))
         .into_any_element()
 }
 

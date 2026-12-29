@@ -1,9 +1,10 @@
 //! The format panel on the right.
 
+use cybermind_core::diagram::{Connector, Direction, Kind, LineKind, Mark, Route};
 use cybermind_core::xmind::hidden_in;
 use cybermind_core::{Color, Content, Date, Flag, Shape, Structure, TopicStyle};
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, Focusable, Window, div, px};
+use gpui::{AnyElement, Context, Div, Entity, Focusable, SharedString, Window, div, px};
 
 use super::{Editor, Selection};
 use crate::commands::Command;
@@ -266,22 +267,26 @@ impl Editor {
 
     pub(super) fn render_inspector(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let palette = self.palette();
+        let in_diagram = self.in_diagram();
         let tabs = [
             (Tab::Style, "Style"),
             (Tab::Markers, "Markers"),
             (Tab::Notes, "Notes"),
-            (Tab::Map, "Map"),
+            (Tab::Map, if in_diagram { "Diagram" } else { "Map" }),
         ];
         let captioned = matches!(
             self.selection,
             Selection::Relationship(_) | Selection::Boundary(..) | Selection::Callout(..)
         );
         let body = match self.tab {
+            Tab::Map if in_diagram => self.diagram_tab(palette, cx),
             Tab::Map => self.map_tab(palette, cx),
             _ if captioned => self.caption_tab(palette, cx),
-            _ if self.primary().is_none() => div()
-                .text_color(palette.muted)
-                .child("Select a topic to format it."),
+            _ if self.primary().is_none() => div().text_color(palette.muted).child(if in_diagram {
+                "Select a shape or connector to format it."
+            } else {
+                "Select a topic to format it."
+            }),
             Tab::Style => self.style_tab(palette, cx),
             Tab::Markers => self.markers_tab(palette, cx),
             Tab::Notes => self.notes_tab(palette, cx),
@@ -340,9 +345,22 @@ impl Editor {
         let size = self.layout.boxes.get(&id).map_or(14., |m| m.font_size);
         let bold = self.layout.boxes.get(&id).is_some_and(|m| m.bold);
         let (italic, strike) = (style.italic, style.strike);
-        let shapes = Shape::ALL.map(|option| {
+        let in_diagram = self.in_diagram();
+        let is_group = in_diagram && self.current().is_group(id);
+        let options: &[Shape] = match (in_diagram, is_group) {
+            (false, _) => &Shape::ALL,
+            (true, false) => &Shape::STEPS,
+            (true, true) => &[Shape::Frame, Shape::Lane],
+        };
+        let shapes = options.iter().map(|option| {
+            let option = *option;
+            let name = if in_diagram {
+                option.step_name()
+            } else {
+                option.name()
+            };
             chip(option.name(), shape == Some(option), palette)
-                .child(option.name())
+                .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_style(cx, |style| style.shape = Some(option));
                 }))
@@ -418,15 +436,31 @@ impl Editor {
                     this.edit_selected(cx, |content| content.structure = option);
                 }))
             });
-        let is_root = id == self.current().root;
+        let has_branch = !in_diagram && id != self.current().root;
+        let line = if in_diagram {
+            "Outline colour"
+        } else {
+            "Branch colour"
+        };
+        let own_size = style.size.map(|_| {
+            chip("own-size", false, palette)
+                .child("Fit to Contents")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_style(cx, |style| style.size = None);
+                }))
+        });
         div()
-            .child(section("Shape", palette).child(row().children(shapes)))
+            .child(
+                section("Shape", palette)
+                    .child(row().children(shapes))
+                    .children(own_size),
+            )
             .child(self.swatches("Fill", ColorOf::Fill, style.fill, palette, cx))
             .child(self.swatches("Text colour", ColorOf::Text, style.text, palette, cx))
-            .child(self.swatches("Branch colour", ColorOf::Branch, style.branch, palette, cx))
+            .child(self.swatches(line, ColorOf::Branch, style.branch, palette, cx))
             .child(section("Text", palette).child(text))
             .child(self.image_section(content.image.is_some(), palette, cx))
-            .when(!is_root, |tab| {
+            .when(has_branch, |tab| {
                 tab.child(section("Branch structure", palette).child(row().children(structures)))
             })
             .child(self.command_button(Command::ResetStyle, palette, cx))
@@ -640,13 +674,99 @@ impl Editor {
 
     fn caption_tab(&self, palette: Palette, cx: &Context<Self>) -> Div {
         let title = match self.selection {
+            Selection::Relationship(_) if self.in_diagram() => "Label",
             Selection::Relationship(_) => "Relationship title",
             Selection::Callout(..) => "Callout text",
             _ => "Boundary title",
         };
         div()
             .child(section(title, palette).child(self.field_box(&self.fields.caption, palette)))
+            .children(self.connector_sections(palette, cx))
             .child(self.command_button(Command::Delete, palette, cx))
+    }
+
+    /// Line, ends and route of the selected connector of a diagram.
+    fn connector_sections(&self, palette: Palette, cx: &Context<Self>) -> Vec<Div> {
+        let Selection::Relationship(index) = self.selection else {
+            return Vec::new();
+        };
+        if !self.in_diagram() {
+            return Vec::new();
+        }
+        let style = self.current().relationships[index].style;
+        let option = |group: &'static str, name: &'static str, new: Connector| {
+            chip(
+                SharedString::from(format!("{group} {name}")),
+                style == new,
+                palette,
+            )
+            .child(name)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.edit(cx, |sheet| sheet.relationships[index].style = new);
+            }))
+        };
+        let lines = LineKind::ALL.map(|line| {
+            let new = Connector { line, ..style };
+            option("line", line.name(), new)
+        });
+        let starts = Mark::ALL.map(|start| {
+            let new = Connector { start, ..style };
+            option("start", start.name(), new)
+        });
+        let ends = Mark::ALL.map(|end| option("end", end.name(), Connector { end, ..style }));
+        let routes = Route::ALL.map(|route| {
+            let new = Connector { route, ..style };
+            option("route", route.name(), new)
+        });
+        let reverse = chip("reverse", false, palette)
+            .child("Reverse Direction")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.edit(cx, |sheet| {
+                    let line = &mut sheet.relationships[index];
+                    std::mem::swap(&mut line.from, &mut line.to);
+                });
+            }));
+        vec![
+            section("Line", palette).child(row().children(lines)),
+            section("Route", palette).child(row().children(routes)),
+            section("Start", palette).child(row().children(starts)),
+            section("End", palette).child(row().children(ends)),
+            div().flex().child(reverse),
+        ]
+    }
+
+    fn diagram_tab(&self, palette: Palette, cx: &Context<Self>) -> Div {
+        let current = self.current().diagram.unwrap_or_default();
+        let kinds = Kind::ALL.map(|kind| {
+            chip(kind.name(), current.kind == kind, palette)
+                .child(kind.name())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |sheet| {
+                        if let Some(diagram) = &mut sheet.diagram {
+                            diagram.kind = kind;
+                        }
+                    });
+                }))
+        });
+        let directions = Direction::ALL.map(|direction| {
+            chip(direction.name(), current.direction == direction, palette)
+                .child(direction.name())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |sheet| {
+                        if let Some(diagram) = &mut sheet.diagram {
+                            diagram.direction = direction;
+                        }
+                    });
+                    this.fit(cx);
+                }))
+        });
+        let tools = [Command::TidyUp, Command::AddLane, Command::CopyMermaid];
+        let tools = tools.map(|command| self.command_button(command, palette, cx));
+        div()
+            .child(section("Kind", palette).child(row().children(kinds)))
+            .child(section("Direction", palette).child(row().children(directions)))
+            .child(section("Arrange", palette).child(row().children(tools)))
+            .child(self.theme_sections(palette, cx))
     }
 
     fn map_tab(&self, palette: Palette, cx: &Context<Self>) -> Div {
@@ -686,8 +806,9 @@ impl Editor {
         palette: Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
-        chip(command.entry().name, false, palette)
-            .child(command.entry().name)
+        let name = command.name(self.in_diagram());
+        chip(name, false, palette)
+            .child(name)
             .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)))
             .into_any_element()
     }

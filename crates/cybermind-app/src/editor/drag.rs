@@ -6,8 +6,9 @@ use cybermind_core::topic_box::Icon;
 use cybermind_core::{Point, Rect, TopicId, TopicTree};
 use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window};
 
+use super::diagram::Shapes;
 use super::inspector::Tab;
-use super::{Editor, Selection};
+use super::{Editor, Menu, Selection};
 
 /// Pointer travel in pixels before a press becomes a drag.
 const THRESHOLD: f32 = 5.;
@@ -32,6 +33,21 @@ pub enum Drag {
         at: Option<Point>,
         target: DropTarget,
     },
+    /// Shapes of a diagram.
+    Shapes(Box<Shapes>),
+    /// A new connector from a shape to the pointer.
+    Connector {
+        from: TopicId,
+        at: Point,
+        /// Where it ends when it is dropped here.
+        to: Option<TopicId>,
+    },
+    /// The size of a shape around its middle.
+    Resize {
+        id: TopicId,
+        center: Point,
+        size: Option<(f32, f32)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,6 +65,12 @@ pub enum DropTarget {
     },
     /// Dropping here would change nothing or is not possible.
     Nowhere,
+}
+
+/// Whether the pointer has moved enough for a drag.
+fn is_far(start: gpui::Point<Pixels>, now: gpui::Point<Pixels>) -> bool {
+    let travel = now - start;
+    f32::from(travel.x).hypot(f32::from(travel.y)) > THRESHOLD
 }
 
 impl Drag {
@@ -83,12 +105,14 @@ impl Editor {
                 }
             }
             MouseButton::Right if self.slide.is_none() => {
-                if let Some(id) = self.layout.topic_at(at)
-                    && !self.is_selected(id)
-                {
-                    self.select(Selection::Topics(vec![id]), cx);
+                if let Some(id) = self.layout.topic_at(at) {
+                    if !self.is_selected(id) {
+                        self.select(Selection::Topics(vec![id]), cx);
+                    }
+                } else if let Some(line) = self.relationship_at(at) {
+                    self.select(Selection::Relationship(line), cx);
                 }
-                self.menu = Some(event.position);
+                self.menu = Some((event.position, Menu::Selection));
             }
             _ => {}
         }
@@ -108,6 +132,9 @@ impl Editor {
         if let Some(id) = self.handle_at(at) {
             return self.toggle_collapsed(id, cx);
         }
+        if self.connecting.is_none() && self.press_handle(at, event.click_count, cx) {
+            return cx.notify();
+        }
         if let Some((id, index)) = self.layout.callout_at(at) {
             self.select(Selection::Callout(id, index), cx);
             if event.click_count == 2 {
@@ -120,12 +147,19 @@ impl Editor {
             return self.press_topic(id, at, extend, event, window, cx);
         }
         if let Some(index) = self.relationship_at(at) {
-            return self.select(Selection::Relationship(index), cx);
+            self.select(Selection::Relationship(index), cx);
+            if event.click_count == 2 {
+                self.edit_caption(window, cx);
+            }
+            return;
         }
         if let Some((id, index)) = self.boundary_at(at) {
             return self.select(Selection::Boundary(id, index), cx);
         }
         self.connecting = None;
+        if event.click_count == 2 && self.in_diagram() {
+            return self.add_shape_at(at, None, window, cx);
+        }
         if event.click_count == 2 {
             let insert = |sheet: &mut cybermind_core::Sheet| {
                 Some(sheet.insert_floating((at.x, at.y), TopicTree::new("")))
@@ -156,7 +190,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         if let Some((kind, from)) = self.connecting {
-            return self.connect_to(kind, from, id, cx);
+            return self.connect_to(kind, from, id, window, cx);
         }
         if extend {
             return self.toggle_selected(id, cx);
@@ -186,6 +220,14 @@ impl Editor {
             Drag::Pan {
                 last: event.position,
             }
+        } else if self.in_diagram() {
+            Drag::Shapes(Box::new(Shapes {
+                ids: self.current().topmost(self.topics()),
+                start: event.position,
+                from: at,
+                base: self.layout.clone(),
+                moved: None,
+            }))
         } else {
             Drag::Topics {
                 ids: self.current().topmost(self.topics()),
@@ -202,6 +244,8 @@ impl Editor {
         }
         let at = self.camera.to_map(event.position, self.viewport.get());
         let hovered = self.layout.topic_at(at).or_else(|| self.handle_at(at));
+        // On the way to the dots around it.
+        let hovered = hovered.or_else(|| self.hovered.filter(|id| self.is_around(*id, at)));
         if hovered != self.hovered {
             self.hovered = hovered;
             cx.notify();
@@ -209,10 +253,15 @@ impl Editor {
     }
 
     /// Follows the pointer anywhere in the window while a drag is active.
-    pub(super) fn drag_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    pub(super) fn drag_moved(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.drag.is_active() && event.pressed_button.is_none() {
             // The button was released outside the window.
-            return self.drag_finished(cx);
+            return self.drag_finished(window, cx);
         }
         let position = event.position;
         let at = self.camera.to_map(position, self.viewport.get());
@@ -227,9 +276,30 @@ impl Editor {
                 *end = at;
                 let area = Rect::from_corners(*start, at);
                 let mut ids = keep.clone();
-                let inside = self.layout.iter().filter(|n| n.rect.intersects(&area));
+                let sheet = &self.history.document().sheets[self.sheet];
+                let inside = self.layout.iter().filter(|n| {
+                    // Groups are often larger than what is meant.
+                    let is_group = sheet.is_diagram() && sheet.is_group(n.id);
+                    n.rect.intersects(&area) && !(is_group && n.rect.union(&area) != area)
+                });
                 ids.extend(inside.map(|n| n.id).filter(|id| !keep.contains(id)));
                 self.select(Selection::Topics(ids), cx);
+            }
+            Drag::Shapes(shapes) => {
+                if shapes.moved.is_some() || is_far(shapes.start, position) {
+                    let shapes = (**shapes).clone();
+                    self.shapes_dragged(shapes, at, cx);
+                }
+                return;
+            }
+            Drag::Connector { from, .. } => {
+                let from = *from;
+                let to = self.shape_near(at);
+                self.drag = Drag::Connector { from, at, to };
+            }
+            Drag::Resize { id, center, .. } => {
+                let (id, center) = (*id, *center);
+                return self.resized(id, center, at, cx);
             }
             Drag::Topics {
                 ids,
@@ -237,9 +307,7 @@ impl Editor {
                 at: moved,
                 ..
             } => {
-                let travel = position - *start;
-                let far = f32::from(travel.x).hypot(f32::from(travel.y)) > THRESHOLD;
-                if moved.is_none() && !far {
+                if moved.is_none() && !is_far(*start, position) {
                     return;
                 }
                 let ids = ids.clone();
@@ -256,9 +324,25 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn drag_finished(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drag_finished(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let drag = std::mem::take(&mut self.drag);
         cx.notify();
+        match &drag {
+            Drag::Shapes(shapes) => return self.shapes_dropped(shapes, cx),
+            Drag::Connector { from, at, to } => {
+                return self.connector_dropped(*from, *to, *at, window, cx);
+            }
+            Drag::Resize {
+                id,
+                size: Some(size),
+                ..
+            } => {
+                return self.edit(cx, |sheet| {
+                    sheet.edit(*id, |content| content.style.size = Some(*size));
+                });
+            }
+            _ => {}
+        }
         let Drag::Topics {
             ids,
             at: Some(at),
@@ -354,13 +438,26 @@ impl Editor {
         node.map(|node| node.id)
     }
 
+    /// Whether a point is near the dots of a shape.
+    fn is_around(&self, id: TopicId, at: Point) -> bool {
+        let node = self.layout.nodes.get(&id).filter(|_| self.in_diagram());
+        let reach = 24. / self.camera.zoom;
+        node.is_some_and(|node| node.rect.inflate(reach, reach).contains(at))
+    }
+
     /// Open topics show their handle only under the pointer or when selected.
     pub(super) fn shows_handle(&self, id: TopicId) -> bool {
+        if self.in_diagram() {
+            return false;
+        }
         self.hovered == Some(id) || self.primary() == Some(id)
     }
 
     fn relationship_at(&self, at: Point) -> Option<usize> {
         let reach = 7. / self.camera.zoom.min(1.);
+        if self.in_diagram() {
+            return self.layout.connector_at(self.current(), at, reach);
+        }
         self.current().relationships.iter().position(|r| {
             let rect = |id| self.layout.nodes.get(&id).map(|node| node.rect);
             let (Some(from), Some(to)) = (rect(r.from), rect(r.to)) else {

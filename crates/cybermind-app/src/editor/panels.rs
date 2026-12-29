@@ -1,5 +1,6 @@
 //! Everything around the map: toolbar, outline, sheet tabs, overview.
 
+use cybermind_core::diagram::Kind;
 use cybermind_core::{Rect, TopicId};
 use gpui::prelude::*;
 use gpui::{
@@ -10,7 +11,7 @@ use gpui::{
 
 #[cfg(not(target_family = "wasm"))]
 use super::pictures::Place;
-use super::{Connect, Editor, Selection};
+use super::{Connect, Editor, Menu, Selection};
 use crate::commands::{Command, EDITOR_CONTEXT, MAP_CONTEXT, Run};
 use crate::text_input::{InputEvent, TextInput};
 use crate::ui::{Palette, hsla, icon, icon_button};
@@ -155,16 +156,21 @@ impl Editor {
     // ---- toolbar -------------------------------------------------------
 
     fn render_toolbar(&self, palette: Palette, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let in_diagram = self.in_diagram();
         let button = |icon: &str, command: Command, on: bool| {
-            let entry = command.entry();
+            let name = command.name(in_diagram);
             icon_button(
-                entry.name,
+                name,
                 icon,
-                entry.name,
+                name,
                 on,
                 palette,
                 cx.listener(move |this, _, window, cx| this.run(command, window, cx)),
             )
+        };
+        // Only what does something on this kind of sheet.
+        let fitting = |icon: &str, command: Command, on: bool| {
+            command.fits(in_diagram).then(|| button(icon, command, on))
         };
         let gap = || div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(palette.border);
         let mark = if self.unsaved { " •" } else { "" };
@@ -195,19 +201,22 @@ impl Editor {
             .child(div().flex_1())
             .child(button("corner-down-right", Command::AddChild, false))
             .child(button("list-plus", Command::AddSibling, false))
+            .children(in_diagram.then(|| button("circle-plus", Command::AddFloating, false)))
             .child(button(
                 "spline",
                 Command::Relationship,
                 matches!(self.connecting, Some((Connect::Line, _))),
             ))
             .child(button("square-dashed", Command::Boundary, false))
-            .child(button("braces", Command::Summary, false))
+            .children(fitting("braces", Command::Summary, false))
+            .children(fitting("columns-3", Command::AddLane, false))
+            .children(fitting("wand-sparkles", Command::TidyUp, false))
             .child(button("square-check", Command::ToggleTask, false))
             .child(button("notebook-pen", Command::EditNote, false))
             .child(button("image", Command::AddImage, false))
             .child(button("sigma", Command::AddEquation, false))
             .child(button("message-square", Command::AddCallout, false))
-            .child(button("focus", Command::FocusBranch, self.focus.is_some()))
+            .children(fitting("focus", Command::FocusBranch, self.focus.is_some()))
             .child(div().flex_1())
             .child(button(
                 "chart-gantt",
@@ -282,7 +291,8 @@ impl Editor {
                     id: *id,
                     depth: self.layout.nodes[id].depth,
                     title: topic.content.caption().replace('\n', " "),
-                    open: (!topic.children.is_empty()).then_some(!topic.content.collapsed),
+                    open: (!sheet.is_diagram() && !topic.children.is_empty())
+                        .then_some(!topic.content.collapsed),
                     selected: self.is_selected(*id),
                 }
             })
@@ -357,11 +367,17 @@ impl Editor {
             if self.renaming_sheet == Some(index) {
                 return tab.w(px(130.)).child(self.fields.sheet_title.clone());
             }
-            tab.child(sheet.title.clone()).on_click(cx.listener(
-                move |this, event: &gpui::ClickEvent, window, cx| {
+            let tab = tab.flex().items_center().gap(px(6.));
+            let picture = sheet.diagram.map(|diagram| {
+                let color = if on { palette.accent } else { palette.muted };
+                icon(kind_icon(diagram.kind), 13., color)
+            });
+            let tab = tab.children(picture).child(sheet.title.clone());
+            tab.on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     this.click_sheet(index, event.click_count(), window, cx);
-                },
-            ))
+                }),
+            )
         });
         let run = |command: Command| {
             cx.listener(
@@ -373,11 +389,16 @@ impl Editor {
                 },
             )
         };
-        let (count, sheet) = (self.current().topics.len(), self.current());
+        let sheet = self.current();
+        let (count, what) = if sheet.is_diagram() {
+            (sheet.topics.len() - 1, "shapes")
+        } else {
+            (sheet.topics.len(), "topics")
+        };
         let tasks = sheet.task_progress(sheet.root);
         let status = match tasks {
-            Some((done, all)) => format!("{done}/{all} done · {count} topics"),
-            None => format!("{count} topics"),
+            Some((done, all)) => format!("{done}/{all} done · {count} {what}"),
+            None => format!("{count} {what}"),
         };
         div()
             .flex()
@@ -395,7 +416,10 @@ impl Editor {
                 "New Sheet",
                 false,
                 palette,
-                run(Command::AddSheet),
+                cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+                    this.menu = Some((event.position(), Menu::Sheets));
+                    cx.notify();
+                }),
             ))
             .child(div().flex_1())
             .child(div().mr(px(8.)).text_color(palette.muted).child(status))
@@ -603,7 +627,7 @@ impl Editor {
     }
 
     fn render_menu(&self, palette: Palette, cx: &Context<Self>) -> Option<AnyElement> {
-        let position = self.menu?;
+        let (position, menu) = self.menu?;
         const ON_TOPIC: &[&[Command]] = &[
             &[
                 Command::AddChild,
@@ -618,12 +642,24 @@ impl Editor {
                 Command::AddEquation,
                 Command::AddCallout,
             ],
-            &[Command::LinkTopic, Command::AttachFile, Command::OpenLink],
-            &[Command::Relationship, Command::Boundary, Command::Summary],
+            &[
+                Command::LinkTopic,
+                Command::LinkSheet,
+                Command::AttachFile,
+                Command::OpenLink,
+            ],
+            &[
+                Command::Relationship,
+                Command::Boundary,
+                Command::Summary,
+                Command::AddLane,
+                Command::DeleteSingle,
+            ],
             &[
                 Command::ToggleCollapse,
                 Command::SortChildren,
                 Command::FocusBranch,
+                Command::TurnIntoFlowchart,
             ],
             &[
                 Command::Copy,
@@ -632,17 +668,42 @@ impl Editor {
                 Command::Duplicate,
             ],
             &[Command::CopyStyle, Command::PasteStyle, Command::ResetStyle],
-            &[Command::Delete, Command::DeleteSingle],
+            &[Command::Delete],
         ];
+        const ON_LINE: &[&[Command]] = &[&[Command::Delete]];
+        const SHEETS: &[&[Command]] = &[&[
+            Command::AddSheet,
+            Command::AddFlowchart,
+            Command::AddConceptMap,
+        ]];
         const ON_MAP: &[&[Command]] = &[
-            &[Command::AddFloating, Command::Paste, Command::SelectAll],
+            &[
+                Command::AddFloating,
+                Command::AddLane,
+                Command::Paste,
+                Command::SelectAll,
+            ],
+            &[
+                Command::TidyUp,
+                Command::CopyMermaid,
+                Command::TurnIntoConceptMap,
+            ],
             &[Command::Fit, Command::ExpandAll, Command::CollapseAll],
             &[Command::Present, Command::Zen, Command::Export],
         ];
-        let groups = match self.selection {
-            Selection::Topics(_) => ON_TOPIC,
+        let groups = match (menu, &self.selection) {
+            (Menu::Sheets, _) => SHEETS,
+            (_, Selection::Topics(_)) => ON_TOPIC,
+            (_, Selection::Relationship(_)) => ON_LINE,
             _ => ON_MAP,
         };
+        let in_diagram = self.in_diagram();
+        let fitting = groups.iter().map(|group| {
+            let commands = group.iter().copied();
+            let commands = commands.filter(|command| command.fits(in_diagram));
+            commands.collect::<Vec<_>>()
+        });
+        let groups: Vec<Vec<Command>> = fitting.filter(|group| !group.is_empty()).collect();
         let mut menu = div()
             .id("menu")
             .w(px(280.))
@@ -657,16 +718,15 @@ impl Editor {
                 this.menu = None;
                 cx.notify();
             }));
-        for (index, group) in groups.iter().enumerate() {
+        for (index, group) in groups.into_iter().enumerate() {
             if index > 0 {
                 menu = menu.child(div().h(px(1.)).my(px(4.)).bg(palette.border));
             }
-            menu = menu.children(group.iter().map(|command| {
-                let command = *command;
-                let entry = command.entry();
+            menu = menu.children(group.into_iter().map(|command| {
+                let name = command.name(in_diagram);
                 let keys = shortcut(command, cx);
                 div()
-                    .id(entry.name)
+                    .id(name)
                     .flex()
                     .justify_between()
                     .px(px(9.))
@@ -674,7 +734,7 @@ impl Editor {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .hover(|style| style.bg(palette.active))
-                    .child(entry.name)
+                    .child(name)
                     .child(div().text_color(palette.muted).child(keys))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.run(command, window, cx);
@@ -683,6 +743,13 @@ impl Editor {
         }
         let menu = anchored().position(position).snap_to_window().child(menu);
         Some(deferred(menu).into_any_element())
+    }
+}
+
+fn kind_icon(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Flowchart => "workflow",
+        Kind::ConceptMap => "share-2",
     }
 }
 

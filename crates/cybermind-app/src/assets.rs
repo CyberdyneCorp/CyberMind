@@ -23,9 +23,11 @@ icons!(
     "brain-circuit",
     "chart-gantt",
     "check",
+    "circle-plus",
     "chevron-down",
     "chevron-left",
     "chevron-right",
+    "columns-3",
     "command",
     "code",
     "copy",
@@ -62,6 +64,7 @@ icons!(
     "save",
     "search",
     "settings-2",
+    "share-2",
     "sparkles",
     "spline",
     "square",
@@ -71,6 +74,8 @@ icons!(
     "strikethrough",
     "trash",
     "undo-2",
+    "wand-sparkles",
+    "workflow",
     "x",
 );
 

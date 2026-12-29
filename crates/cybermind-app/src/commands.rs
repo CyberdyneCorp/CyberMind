@@ -1,6 +1,7 @@
 //! Every user command in one table. Key bindings, the native menu bar, the
 //! command palette and the shortcut list are all generated from it.
 
+use cybermind_core::diagram::Align;
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, PlatformTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +70,16 @@ pub enum Command {
     Present,
     Palette,
     Shortcuts,
+    LinkSheet,
+    AddLane,
+    TidyUp,
+    Align(Align),
+    CopyMermaid,
+    TurnIntoFlowchart,
+    TurnIntoConceptMap,
     AddSheet,
+    AddFlowchart,
+    AddConceptMap,
     DuplicateSheet,
     DeleteSheet,
     NextSheet,
@@ -90,6 +100,7 @@ pub enum Group {
     File,
     Edit,
     Topic,
+    Diagram,
     View,
     Sheet,
     /// Works from the keyboard but would only be noise in menus.
@@ -211,6 +222,7 @@ pub static COMMANDS: &[Entry] = &[
     ),
     on_map(C::AddCallout, "Add Callout", G::Topic, &["alt-c"]),
     on_map(C::LinkTopic, "Link to Topic", G::Topic, &["alt-l"]),
+    on_map(C::LinkSheet, "Link to Sheet…", G::Topic, &[]),
     on_map(C::AttachFile, "Attach File…", G::Topic, &[]),
     on_map(C::OpenLink, "Open Link", G::Topic, &["secondary-shift-o"]),
     on_map(
@@ -240,6 +252,53 @@ pub static COMMANDS: &[Entry] = &[
     on_map(C::MoveUp, "Move Up", G::Topic, &["alt-up"]),
     on_map(C::MoveDown, "Move Down", G::Topic, &["alt-down"]),
     on_map(C::SortChildren, "Sort Subtopics A–Z", G::Topic, &[]),
+    on_map(C::TurnIntoFlowchart, "Turn Into Flowchart", G::Topic, &[]),
+    on_map(C::AddLane, "Add Lane", G::Diagram, &["alt-n"]),
+    on_map(C::TidyUp, "Tidy Up", G::Diagram, &["alt-u"]),
+    on_map(
+        C::Align(Align::Left),
+        "Align Left Edges",
+        G::Diagram,
+        &["alt-shift-left"],
+    ),
+    on_map(
+        C::Align(Align::Center),
+        "Align Centres in a Column",
+        G::Diagram,
+        &[],
+    ),
+    on_map(
+        C::Align(Align::Right),
+        "Align Right Edges",
+        G::Diagram,
+        &["alt-shift-right"],
+    ),
+    on_map(
+        C::Align(Align::Top),
+        "Align Top Edges",
+        G::Diagram,
+        &["alt-shift-up"],
+    ),
+    on_map(
+        C::Align(Align::Middle),
+        "Align Centres in a Row",
+        G::Diagram,
+        &[],
+    ),
+    on_map(
+        C::Align(Align::Bottom),
+        "Align Bottom Edges",
+        G::Diagram,
+        &["alt-shift-down"],
+    ),
+    on_map(
+        C::Align(Align::Across),
+        "Distribute Across",
+        G::Diagram,
+        &[],
+    ),
+    on_map(C::Align(Align::Down), "Distribute Down", G::Diagram, &[]),
+    on_map(C::CopyMermaid, "Copy as Mermaid", G::Diagram, &[]),
     on_map(
         C::ToggleCollapse,
         "Collapse or Expand",
@@ -297,7 +356,25 @@ pub static COMMANDS: &[Entry] = &[
         &["secondary-k", "secondary-shift-p"],
     ),
     global(C::Shortcuts, "Keyboard Shortcuts", G::View, &["f1"]),
-    global(C::AddSheet, "New Sheet", G::Sheet, &["secondary-alt-t"]),
+    global(
+        C::AddSheet,
+        "New Mind Map Sheet",
+        G::Sheet,
+        &["secondary-alt-t"],
+    ),
+    global(
+        C::AddFlowchart,
+        "New Flowchart Sheet",
+        G::Sheet,
+        &["secondary-alt-f"],
+    ),
+    global(C::AddConceptMap, "New Concept Map Sheet", G::Sheet, &[]),
+    global(
+        C::TurnIntoConceptMap,
+        "Turn Map Into Concept Map",
+        G::Sheet,
+        &[],
+    ),
     global(C::DuplicateSheet, "Duplicate Sheet", G::Sheet, &[]),
     global(C::DeleteSheet, "Delete Sheet", G::Sheet, &[]),
     global(
@@ -338,6 +415,43 @@ impl Command {
             .iter()
             .find(|entry| entry.command == self)
             .expect("every command is in the table")
+    }
+
+    /// Whether it does something on a sheet of this kind.
+    pub fn fits(self, in_diagram: bool) -> bool {
+        let only_map = matches!(
+            self,
+            C::AddSiblingBefore
+                | C::AddParent
+                | C::Summary
+                | C::MoveUp
+                | C::MoveDown
+                | C::SortChildren
+                | C::ToggleCollapse
+                | C::CollapseAll
+                | C::ExpandAll
+                | C::FocusBranch
+                | C::TurnIntoFlowchart
+                | C::TurnIntoConceptMap
+        );
+        let only_diagram = self.entry().group == G::Diagram;
+        !(if in_diagram { only_map } else { only_diagram })
+    }
+
+    /// Some commands do the same with shapes as with topics.
+    pub fn name(self, in_diagram: bool) -> &'static str {
+        match self {
+            C::AddChild if in_diagram => "Add Next Shape",
+            C::AddSibling if in_diagram => "Add Shape Beside",
+            C::AddFloating if in_diagram => "Add Separate Shape",
+            C::Relationship if in_diagram => "Connect Shapes",
+            C::Boundary if in_diagram => "Group Shapes",
+            C::DeleteSingle if in_diagram => "Ungroup",
+            C::LinkTopic if in_diagram => "Link to Shape",
+            C::Find if in_diagram => "Find Shape…",
+            C::Fit if in_diagram => "Fit Diagram",
+            _ => self.entry().name,
+        }
     }
 }
 
@@ -383,6 +497,7 @@ pub fn menus() -> Vec<Menu> {
         ("File", G::File),
         ("Edit", G::Edit),
         ("Topic", G::Topic),
+        ("Diagram", G::Diagram),
         ("View", G::View),
         ("Sheet", G::Sheet),
     ];
