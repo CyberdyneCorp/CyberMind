@@ -6,6 +6,7 @@ use super::lines::{Writer, lines, word};
 use super::read::Reader;
 use super::scan::Statement;
 use super::text::{decode_unquoted, encode_strictly};
+use crate::diagram::sequence::MAX_DEPTH;
 use crate::diagram::{Fragment, Message, Part, Side};
 use crate::model::{Shape, TopicId};
 
@@ -166,7 +167,10 @@ impl Reader {
     }
 
     fn open_block(&mut self, group: Option<usize>, line: &Statement) -> Result<()> {
-        ensure!(self.blocks.len() < 100, "fragments are nested too deeply");
+        ensure!(
+            self.blocks.len() < MAX_DEPTH,
+            "fragments are nested too deeply"
+        );
         self.blocks.push((group, line.number));
         self.too_large()
     }
@@ -329,7 +333,8 @@ fn place(side: Side, from: TopicId, to: TopicId) -> String {
 }
 
 /// `active` has every participant as often as it is active, because Mermaid
-/// refuses the end of what has not begun.
+/// refuses the end of what has not begun. That only happens if a part of a
+/// sheet is written.
 fn write_steps(writer: &mut Writer, parent: TopicId, depth: usize, active: &mut Vec<TopicId>) {
     for id in writer.members(parent) {
         let content = writer.sheet.content(id);

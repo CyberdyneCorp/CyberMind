@@ -552,8 +552,11 @@ impl Document {
             document.version
         );
         ensure!(!document.sheets.is_empty(), "the file has no sheets");
-        for sheet in &document.sheets {
+        for sheet in &mut document.sheets {
             sheet.validate()?;
+            if sheet.is_sequence() {
+                sheet.pair_activations();
+            }
         }
         document.version = FORMAT_VERSION;
         Ok(document)
@@ -964,7 +967,12 @@ impl Sheet {
 
     /// Removes a detached subtree from the arena.
     pub(crate) fn forget(&mut self, id: TopicId) {
-        let gone: HashSet<TopicId> = self.subtree(id).into_iter().collect();
+        self.forget_all(&[id]);
+    }
+
+    fn forget_all(&mut self, ids: &[TopicId]) {
+        let known = ids.iter().filter(|id| self.get(**id).is_some());
+        let gone: HashSet<TopicId> = known.flat_map(|id| self.subtree(*id)).collect();
         self.topics.retain(|id, _| !gone.contains(id));
         let relationships = &mut self.relationships;
         relationships.retain(|r| !gone.contains(&r.from) && !gone.contains(&r.to));
@@ -976,17 +984,31 @@ impl Sheet {
         }
     }
 
+    /// Unlinks subtrees and removes them, without a look at what needs them.
+    pub(crate) fn discard(&mut self, ids: &[TopicId]) {
+        for id in ids {
+            self.detach(*id);
+        }
+        self.forget_all(ids);
+    }
+
     /// Deletes a topic and its subtree. The root cannot be deleted.
     pub fn remove(&mut self, id: TopicId) -> bool {
-        if id == self.root || self.get(id).is_none() {
+        self.remove_all(&[id])
+    }
+
+    /// Deletes several topics and their subtrees at once.
+    pub fn remove_all(&mut self, ids: &[TopicId]) -> bool {
+        let can_go = |id: &TopicId| *id != self.root && self.get(*id).is_some();
+        let mut ids: Vec<TopicId> = ids.iter().copied().filter(can_go).collect();
+        if ids.is_empty() {
             return false;
         }
         let is_sequence = self.is_sequence();
         if is_sequence {
-            self.release(id);
+            ids.extend(self.release(&ids));
         }
-        self.detach(id);
-        self.forget(id);
+        self.discard(&ids);
         if is_sequence {
             self.mend();
         }

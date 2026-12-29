@@ -9,7 +9,7 @@ pub(crate) mod layout;
 mod paint;
 mod route;
 pub(crate) mod rows;
-mod sequence;
+pub(crate) mod sequence;
 
 use serde::{Deserialize, Serialize};
 

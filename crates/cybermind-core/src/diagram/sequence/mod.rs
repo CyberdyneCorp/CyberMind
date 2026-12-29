@@ -15,8 +15,8 @@ use crate::model::{Content, Shape, Sheet, TopicId};
 pub use edit::{Slot, step};
 pub use layout::Lifeline;
 
-/// Deeper nesting in a file is refused.
-const MAX_DEPTH: usize = 200;
+/// Fragments are not nested deeper, neither here nor in Mermaid text.
+pub(crate) const MAX_DEPTH: usize = 100;
 
 /// A step of a sequence. `Id` is how it refers to participants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -151,6 +151,14 @@ impl<Id: Copy> Part<Id> {
             Part::Message { from, to, .. } | Part::Note { from, to, .. } => Some((from, to)),
             Part::Activate { who } | Part::Deactivate { who } => Some((who, who)),
             Part::Fragment { .. } | Part::Branch => None,
+        }
+    }
+
+    /// The participant whose activation starts or ends.
+    fn active(&self) -> Option<Id> {
+        match *self {
+            Part::Activate { who } | Part::Deactivate { who } => Some(who),
+            _ => None,
         }
     }
 

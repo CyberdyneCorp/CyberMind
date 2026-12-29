@@ -17,12 +17,38 @@ const NEAR: f32 = 50.;
 /// How far a message to its own sender has to be pulled.
 const PULL: f32 = 14.;
 
-/// The place between steps that is closest to a height.
-fn slot_at(sheet: &Sheet, layout: &Layout, moving: &[TopicId], y: f32) -> Slot {
+/// The place between steps that is closest to a height, if there is one where
+/// all that move can go.
+fn slot_at(sheet: &Sheet, layout: &Layout, moving: &[TopicId], y: f32) -> Option<Slot> {
     let slots = sheet.slots(moving).into_iter();
     let distance = |slot: &Slot| (layout.slot_height(sheet, *slot) - y).abs();
-    let closest = slots.min_by(|a, b| distance(a).total_cmp(&distance(b)));
-    closest.unwrap_or(sheet.last_slot())
+    slots.min_by(|a, b| distance(a).total_cmp(&distance(b)))
+}
+
+/// Where an activation ends that starts at the message `first`: after what is or
+/// holds the last selected step, or after the answer if that is `first` as well.
+/// It never goes on into another branch.
+fn end_of_activation(sheet: &Sheet, first: TopicId, last: TopicId) -> Slot {
+    let start = sheet.slot_after(first);
+    let siblings = sheet.topic(start.parent).children.iter().copied();
+    let later: Vec<TopicId> = siblings.skip_while(|id| *id != first).skip(1).collect();
+    let is_branch = |id: &TopicId| sheet.part(*id) == Some(Part::Branch);
+    let branch = later.iter().position(is_branch);
+    let (inside, after) = later.split_at(branch.unwrap_or(later.len()));
+    let sent = sheet.part(first).and_then(|part| part.ends());
+    let is_end = |id: &TopicId| {
+        if last != first {
+            return *id == last || sheet.is_ancestor(*id, last);
+        }
+        let part = sheet.part(*id);
+        matches!(part, Some(Part::Message { from, to, .. }) if Some((to, from)) == sent)
+    };
+    let open = Slot {
+        parent: start.parent,
+        before: after.first().copied(),
+    };
+    let end = inside.iter().copied().find(is_end);
+    end.map_or(open, |id| sheet.slot_after(id))
 }
 
 /// The place between participants at a point.
@@ -203,36 +229,13 @@ impl Editor {
         let sheet = self.current();
         let steps = sheet.steps().into_iter();
         let selected: Vec<TopicId> = steps.filter(|id| self.is_selected(*id)).collect();
-        let first = selected.first().copied();
-        let Some((
-            first,
-            Part::Message {
-                from: caller,
-                to: who,
-                ..
-            },
-        )) = first.and_then(|id| Some((id, sheet.part(id)?)))
+        let ends = selected.first().zip(selected.last());
+        let Some((first, last, Part::Message { to: who, .. })) =
+            ends.and_then(|(first, last)| Some((*first, *last, sheet.part(*first)?)))
         else {
             return self.show_message("Select a message to activate its receiver", cx);
         };
-        let start = sheet.slot_after(first);
-        let siblings = &sheet.topic(start.parent).children;
-        let later = siblings.iter().copied().skip_while(|id| *id != first);
-        let mut later = later.skip(1);
-        let last = match selected[..] {
-            [_] => later.find(|id| {
-                let part = sheet.part(*id);
-                matches!(part, Some(Part::Message { from, to, .. }) if (from, to) == (who, caller))
-            }),
-            _ => later.filter(|id| selected.contains(id)).last(),
-        };
-        let end = last.map_or(
-            Slot {
-                before: None,
-                ..start
-            },
-            |last| sheet.slot_after(last),
-        );
+        let end = end_of_activation(sheet, first, last);
         let id = self.edit(cx, |sheet| {
             sheet.insert_at(end, step("", Part::Deactivate { who }));
             let start = sheet.slot_after(first);
@@ -248,14 +251,11 @@ impl Editor {
             return self.show_message("Select the steps to put into a fragment", cx);
         }
         match self.edit(cx, |sheet| sheet.enclose(&ids, Fragment::Loop)) {
-            Some(id) => {
+            Ok(id) => {
                 self.select_topic(id, cx);
                 self.start_editing(id, None, window, cx);
             }
-            None => self.show_message(
-                "A fragment cannot begin in one branch and end in another",
-                cx,
-            ),
+            Err(error) => self.show_message(format!("{error:#}"), cx),
         }
     }
 
@@ -338,7 +338,9 @@ impl Editor {
         if to == from && (at.x - x).abs() < PULL {
             return;
         }
-        let slot = slot_at(self.current(), &self.layout, &[], at.y);
+        let Some(slot) = slot_at(self.current(), &self.layout, &[], at.y) else {
+            return;
+        };
         self.send(from, to, slot, window, cx);
     }
 
@@ -353,7 +355,9 @@ impl Editor {
     ) {
         let sheet = self.current();
         let lines = self.layout.lifelines(sheet);
-        let slot = slot_at(sheet, &self.layout, &[], at.y);
+        let Some(slot) = slot_at(sheet, &self.layout, &[], at.y) else {
+            return;
+        };
         let reach = REACH / self.camera.zoom;
         let left = lines.iter().rfind(|line| line.x <= at.x + reach);
         let right = lines.iter().find(|line| line.x > at.x + reach);
@@ -382,8 +386,10 @@ impl Editor {
         let slot = if has_steps {
             slot_at(sheet, &shapes.base, &shapes.ids, at.y)
         } else {
-            column_at(sheet, &shapes.base, &shapes.ids, at.x)
+            Some(column_at(sheet, &shapes.base, &shapes.ids, at.x))
         };
+        // Branches of two fragments cannot go anywhere together.
+        let Some(slot) = slot else { return };
         shapes.moved = Some(Moved {
             by: (0., 0.),
             into: slot.parent,

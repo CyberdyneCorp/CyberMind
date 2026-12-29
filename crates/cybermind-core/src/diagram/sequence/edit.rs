@@ -1,8 +1,11 @@
 //! Changing sequences so that they always stay sound.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::mem::discriminant;
 
-use super::{Fragment, Part};
+use anyhow::{Context, Result, ensure};
+
+use super::{Fragment, MAX_DEPTH, Part};
 use crate::model::{Sheet, TopicId, TopicTree};
 
 /// A place in the order of things.
@@ -12,6 +15,28 @@ pub struct Slot {
     pub parent: TopicId,
     /// What comes next there; nothing at the end.
     pub before: Option<TopicId>,
+}
+
+/// What decides where steps can go.
+struct Moving {
+    ids: HashSet<TopicId>,
+    /// Where the branches among them are, which only make sense there.
+    homes: HashSet<Option<TopicId>>,
+    /// How deeply fragments are nested in them.
+    levels: usize,
+}
+
+impl TopicTree {
+    /// How deeply fragments are nested here, with this one.
+    fn levels(&self) -> usize {
+        let below = self.children.iter().map(TopicTree::levels).max();
+        let is_fragment = matches!(self.content.part, Some(Part::Fragment { .. }));
+        below.unwrap_or(0) + usize::from(is_fragment)
+    }
+}
+
+fn levels(trees: &[TopicTree]) -> usize {
+    trees.iter().map(TopicTree::levels).max().unwrap_or(0)
 }
 
 impl Sheet {
@@ -39,32 +64,45 @@ impl Sheet {
     /// Everywhere steps can be moved to, from top to bottom.
     pub fn slots(&self, moving: &[TopicId]) -> Vec<Slot> {
         let mut slots = Vec::new();
-        self.collect_slots(self.root, moving, &mut slots);
-        for id in moving {
-            // Branches only make sense in their own fragment.
-            if self.part(*id) == Some(Part::Branch) {
-                let own = self.topic(*id).parent;
-                slots.retain(|slot| Some(slot.parent) == own);
-            }
-        }
+        let moving = self.moving(&self.topmost(moving));
+        self.collect_slots(self.root, &moving, &mut slots);
         slots
     }
 
-    fn collect_slots(&self, parent: TopicId, moving: &[TopicId], slots: &mut Vec<Slot>) {
+    fn collect_slots(&self, parent: TopicId, moving: &Moving, slots: &mut Vec<Slot>) {
+        let is_place = self.takes(parent, moving);
+        let add = |slots: &mut Vec<Slot>, before| {
+            slots.extend(is_place.then_some(Slot { parent, before }));
+        };
         for id in self.topic(parent).children.iter().copied() {
             let Some(part) = self.part(id) else { continue };
-            slots.push(Slot {
-                parent,
-                before: Some(id),
-            });
-            if matches!(part, Part::Fragment { .. }) && !moving.contains(&id) {
+            add(slots, Some(id));
+            if matches!(part, Part::Fragment { .. }) && !moving.ids.contains(&id) {
                 self.collect_slots(id, moving, slots);
             }
         }
-        slots.push(Slot {
-            parent,
-            before: None,
-        });
+        add(slots, None);
+    }
+
+    fn moving(&self, ids: &[TopicId]) -> Moving {
+        let branches = ids.iter().copied();
+        let branches = branches.filter(|id| self.part(*id) == Some(Part::Branch));
+        let trees: Vec<TopicTree> = ids.iter().map(|id| self.tree(*id)).collect();
+        Moving {
+            ids: ids.iter().copied().collect(),
+            homes: branches.map(|id| self.topic(id).parent).collect(),
+            levels: levels(&trees),
+        }
+    }
+
+    /// Whether steps can go into a fragment or below the root.
+    fn takes(&self, parent: TopicId, moving: &Moving) -> bool {
+        let is_home = |home: &Option<TopicId>| *home == Some(parent);
+        moving.homes.iter().all(is_home) && self.has_room(parent, moving.levels)
+    }
+
+    fn has_room(&self, parent: TopicId, levels: usize) -> bool {
+        self.depth(parent) + levels <= MAX_DEPTH
     }
 
     pub fn insert_at(&mut self, slot: Slot, tree: TopicTree) -> TopicId {
@@ -77,11 +115,20 @@ impl Sheet {
         index.unwrap_or(self.topic(slot.parent).children.len())
     }
 
-    /// Moves participants or steps to a slot, in their order.
+    /// Moves participants or steps to a slot, in their order, if all of them
+    /// can be there. An end of an activation that comes to be on the other side
+    /// of its start changes places with it.
     pub fn move_into(&mut self, ids: &[TopicId], slot: Slot) -> bool {
         let ids = self.in_order(ids);
         let inside = |id: &TopicId| *id == slot.parent || self.is_ancestor(*id, slot.parent);
-        if ids.is_empty() || ids.iter().any(inside) {
+        let is_place = slot.parent == self.root
+            || self.fragment(slot.parent).is_some()
+                && ids.iter().all(|id| self.part(*id).is_some());
+        if ids.is_empty()
+            || ids.iter().any(inside)
+            || !is_place
+            || !self.takes(slot.parent, &self.moving(&ids))
+        {
             return false;
         }
         let siblings = self.topic(slot.parent).children.iter().copied();
@@ -94,6 +141,7 @@ impl Sheet {
         for id in ids {
             self.move_to(id, slot.parent, self.slot_index(slot));
         }
+        self.pair_activations();
         true
     }
 
@@ -185,48 +233,81 @@ impl Sheet {
         pairs
     }
 
-    /// Changes what a step is. The ends of an activation stay together.
+    /// Every end of an activation needs a start before it. Ends without one
+    /// change places with a start that has no end, or go if there is none.
+    pub(crate) fn pair_activations(&mut self) {
+        let pairs = self.activations().into_iter();
+        let paired: HashSet<TopicId> = pairs.flat_map(|(start, end)| [start, end]).collect();
+        let mut starts: HashMap<TopicId, VecDeque<TopicId>> = HashMap::new();
+        let mut ends = Vec::new();
+        for id in self.steps() {
+            match self.part(id).filter(|_| !paired.contains(&id)) {
+                Some(Part::Activate { who }) => starts.entry(who).or_default().push_back(id),
+                Some(Part::Deactivate { who }) => ends.push((id, who)),
+                _ => {}
+            }
+        }
+        let mut alone = Vec::new();
+        for (end, who) in ends {
+            match starts.get_mut(&who).and_then(VecDeque::pop_front) {
+                Some(start) => {
+                    let (first, last) = (self.content(start).clone(), self.content(end).clone());
+                    self.edit(end, |content| *content = first);
+                    self.edit(start, |content| *content = last);
+                }
+                None => alone.push(end),
+            }
+        }
+        self.discard(&alone);
+    }
+
+    /// Changes a step to another one of its sort. The ends of an activation
+    /// stay together.
     pub fn set_part(&mut self, id: TopicId, part: Part) -> bool {
-        if self.part(id).is_none_or(|old| old == part) {
+        let is_participant = |id: TopicId| self.get(id).is_some() && self.part(id).is_none();
+        let is_sound = part.with(|end| is_participant(end).then_some(())).is_some();
+        let is_change = |old: Part| old != part && discriminant(&old) == discriminant(&part);
+        if !is_sound || !self.part(id).is_some_and(is_change) {
             return false;
         }
-        let other = self.other_end(id);
-        self.edit(id, |content| content.part = Some(part));
-        if let (Some(other), Some((who, _))) = (other, part.ends()) {
-            self.edit(other, |content| {
-                content.part = match content.part {
-                    Some(Part::Activate { .. }) => Some(Part::Activate { who }),
-                    _ => Some(Part::Deactivate { who }),
-                };
-            });
+        if let Some(who) = part.active()
+            && let Some(other) = self.other_end(id)
+        {
+            let part = self.part(other).and_then(|part| part.with(|_| Some(who)));
+            self.edit(other, |content| content.part = part);
         }
-        self.mend();
+        self.edit(id, |content| content.part = Some(part));
+        if self.fragment(id).is_some_and(|kind| !kind.has_branches()) {
+            self.drop_branches(id);
+        }
         true
     }
 
     /// Puts steps that follow each other into a new fragment. What is between
     /// them comes along.
-    pub fn enclose(&mut self, ids: &[TopicId], kind: Fragment) -> Option<TopicId> {
+    pub fn enclose(&mut self, ids: &[TopicId], kind: Fragment) -> Result<TopicId> {
         let mut ids = self.in_order(ids);
         ids.retain(|id| self.part(*id).is_some());
-        let first = *ids.first()?;
+        let first = *ids.first().context("There are no steps to put into it")?;
         let ancestors = self.ancestors(first);
         let holds_all = |parent: &TopicId| ids.iter().all(|id| self.is_ancestor(*parent, *id));
-        let parent = ancestors.into_iter().find(holds_all)?;
+        let parent = ancestors.into_iter().find(holds_all);
+        let parent = parent.unwrap_or(self.root);
         let holds_one = |child: &TopicId| {
             let mut ids = ids.iter();
             ids.any(|id| id == child || self.is_ancestor(*child, *id))
         };
         let children = &self.topic(parent).children;
-        let (from, to) = (
-            children.iter().position(holds_one)?,
-            children.iter().rposition(holds_one)?,
-        );
+        let from = children.iter().position(holds_one).unwrap_or(0);
+        let to = children.iter().rposition(holds_one).unwrap_or(from);
         let mut inside = children[from..=to].to_vec();
         inside.retain(|id| self.part(*id).is_some());
-        if inside.iter().any(|id| self.part(*id) == Some(Part::Branch)) {
-            return None;
-        }
+        let moving = self.moving(&inside);
+        ensure!(
+            moving.homes.is_empty(),
+            "A fragment cannot begin in one branch and end in another"
+        );
+        ensure!(self.has_room(parent, moving.levels + 1), too_deep());
         let slot = Slot {
             parent,
             before: Some(inside[0]),
@@ -235,7 +316,7 @@ impl Sheet {
         for id in inside {
             self.move_to(id, fragment, usize::MAX);
         }
-        Some(fragment)
+        Ok(fragment)
     }
 
     /// Adds a branch to the fragment that is or holds `id`, below it.
@@ -258,45 +339,65 @@ impl Sheet {
         Some(self.insert_at(slot, step("", Part::Branch)))
     }
 
-    /// Before something is removed: what goes with it, and notes across two
-    /// participants stay at the other one.
-    pub(crate) fn release(&mut self, id: TopicId) {
-        if let Some(Part::Activate { .. } | Part::Deactivate { .. }) = self.part(id)
-            && let Some(other) = self.other_end(id)
-        {
-            self.detach(other);
-            self.forget(other);
-        }
+    /// The activations of which only one end is in these topics: that one
+    /// first, then the other.
+    fn halves(&self, inside: &HashSet<TopicId>) -> Vec<(TopicId, TopicId)> {
+        let mut pairs = self.activations();
+        pairs.retain(|(start, end)| inside.contains(start) != inside.contains(end));
+        let turned = |(start, end)| match inside.contains(&start) {
+            true => (start, end),
+            false => (end, start),
+        };
+        pairs.into_iter().map(turned).collect()
+    }
+
+    fn below(&self, ids: &[TopicId]) -> HashSet<TopicId> {
+        ids.iter().flat_map(|id| self.subtree(*id)).collect()
+    }
+
+    /// The sheet to copy topics from, without activations that would lose one
+    /// of their ends.
+    pub fn without_halves(&self, copied: &[TopicId]) -> Sheet {
+        let halves = self.halves(&self.below(copied)).into_iter();
+        let halves: Vec<TopicId> = halves.map(|(half, _)| half).collect();
+        let mut sheet = self.clone();
+        sheet.discard(&halves);
+        sheet
+    }
+
+    /// Before topics are removed: returns what has to go with them. Notes
+    /// across two participants stay at the other one.
+    pub(crate) fn release(&mut self, ids: &[TopicId]) -> Vec<TopicId> {
+        let gone = self.below(ids);
         for step in self.steps() {
             let Some(Part::Note { side, from, to }) = self.part(step) else {
                 continue;
             };
-            if from != to && (from == id || to == id) {
-                let left = if from == id { to } else { from };
-                let part = Part::Note {
-                    side,
-                    from: left,
-                    to: left,
-                };
-                self.edit(step, |content| content.part = Some(part));
-            }
+            let left = match (gone.contains(&from), gone.contains(&to)) {
+                (true, false) => to,
+                (false, true) => from,
+                _ => continue,
+            };
+            let (from, to) = (left, left);
+            let part = Part::Note { side, from, to };
+            self.edit(step, |content| content.part = Some(part));
         }
+        let halves = self.halves(&gone).into_iter();
+        halves.map(|(_, other)| other).collect()
     }
 
     /// Before the steps of a fragment move out of it.
     pub(crate) fn drop_branches(&mut self, fragment: TopicId) {
-        for id in self.topic(fragment).children.clone() {
-            if self.part(id) == Some(Part::Branch) {
-                self.detach(id);
-                self.forget(id);
-            }
-        }
+        let mut branches = self.topic(fragment).children.clone();
+        branches.retain(|id| self.part(*id) == Some(Part::Branch));
+        self.discard(&branches);
     }
 
     /// Takes away what other changes left without sense: steps of participants
-    /// that are gone and branches outside of an alternative. Participants
-    /// return to the top.
+    /// that are gone, branches outside of an alternative and ends of activations
+    /// that never started. Participants return to the top.
     pub(crate) fn mend(&mut self) {
+        let mut senseless = Vec::new();
         for id in self.shapes() {
             let Some(topic) = self.get(id) else { continue };
             let (parent, is_leaf) = (topic.parent, topic.children.is_empty());
@@ -317,17 +418,17 @@ impl Sheet {
                 }
             };
             if !makes_sense {
-                self.detach(id);
-                self.forget(id);
+                senseless.push(id);
             }
         }
+        self.discard(&senseless);
+        self.pair_activations();
     }
 
     /// Copies of the participants that steps need and that are not copied
     /// themselves.
     pub fn others_needed(&self, copied: &[TopicId]) -> Vec<TopicTree> {
-        let all = copied.iter().flat_map(|id| self.subtree(*id));
-        let all: HashSet<TopicId> = all.collect();
+        let all = self.below(copied);
         let ends = all.iter().filter_map(|id| self.part(*id)?.ends());
         let needed: HashSet<TopicId> = ends.flat_map(|(from, to)| [from, to]).collect();
         let mut others = self.participants();
@@ -337,26 +438,19 @@ impl Sheet {
 
     /// Adds copies of participants and steps after `beside`. `others` are
     /// participants that the steps need as well: the ones here with the same
-    /// names stand for them, or else new ones.
+    /// names stand for them, or else new ones. Fails if fragments would be
+    /// nested too deeply.
     pub fn paste_steps(
         &mut self,
         trees: Vec<TopicTree>,
         others: Vec<TopicTree>,
         beside: Option<TopicId>,
-    ) -> Vec<TopicId> {
-        let mut known = HashMap::new();
-        for other in others {
-            let Some(old) = other.copy_of else { continue };
-            let same = |id: &TopicId| self.content(*id).title == other.content.title;
-            let mut here = self.participants();
-            here.retain(same);
-            let found = here.iter().find(|id| **id == old).or(here.first()).copied();
-            let id = found.unwrap_or_else(|| self.append(self.root, other));
-            known.insert(old, id);
-        }
+    ) -> Result<Vec<TopicId>> {
         let is_step = beside.is_some_and(|id| self.part(id).is_some());
         let place = beside.map_or(self.last_slot(), |id| self.slot_after(id));
         let steps = if is_step { place } else { self.last_slot() };
+        ensure!(self.has_room(steps.parent, levels(&trees)), too_deep());
+        let known = self.stand_ins(others);
         let added = self.paste_as(steps.parent, trees, &[], known);
         let (below, across): (Vec<TopicId>, Vec<TopicId>) =
             added.iter().partition(|id| self.part(**id).is_some());
@@ -364,7 +458,25 @@ impl Sheet {
         if beside.is_some() && !is_step {
             self.move_into(&across, place);
         }
-        added
+        Ok(added)
+    }
+
+    /// Finds or adds a participant for each of `others`, a different one for
+    /// each, also if they have the same name.
+    fn stand_ins(&mut self, others: Vec<TopicTree>) -> HashMap<TopicId, TopicId> {
+        let mut known = HashMap::new();
+        let mut free = self.participants();
+        for other in others {
+            let Some(old) = other.copy_of else { continue };
+            let same = |id: &TopicId| self.content(*id).title == other.content.title;
+            let mut here = free.iter().copied().filter(same);
+            let first = here.next();
+            let found = here.find(|id| *id == old).or(first);
+            free.retain(|id| Some(*id) != found);
+            let id = found.unwrap_or_else(|| self.append(self.root, other));
+            known.insert(old, id);
+        }
+        known
     }
 
     /// Gives pasted steps the copies of their participants. In other sheets
@@ -382,6 +494,10 @@ impl Sheet {
             self.mend();
         }
     }
+}
+
+fn too_deep() -> String {
+    format!("Fragments cannot be nested more than {MAX_DEPTH} deep")
 }
 
 /// A new step.

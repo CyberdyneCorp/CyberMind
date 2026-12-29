@@ -1001,11 +1001,7 @@ impl Editor {
             Selection::Topics(ids) => {
                 let ids = self.current().topmost(&ids);
                 let next = ids.first().and_then(|id| self.neighbour_after_delete(*id));
-                self.edit(cx, |sheet| {
-                    for id in &ids {
-                        sheet.remove(*id);
-                    }
-                });
+                self.edit(cx, |sheet| sheet.remove_all(&ids));
                 if let Some(next) = next.filter(|id| self.current().get(*id).is_some()) {
                     self.select_topic(next, cx);
                 }

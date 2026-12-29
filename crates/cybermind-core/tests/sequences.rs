@@ -424,7 +424,7 @@ fn fragments_are_made_changed_and_taken_apart() {
     assert_eq!(sheet.topic(alt).children.len(), 3);
     let branch = sheet.add_branch(one).unwrap();
     assert_eq!(sheet.index_in_parent(branch), Some(1));
-    assert_eq!(sheet.enclose(&[one, three], Fragment::Loop), None);
+    assert!(sheet.enclose(&[one, three], Fragment::Loop).is_err());
     let inner = sheet.enclose(&[three], Fragment::Option).unwrap();
     assert!(sheet.add_branch(inner).is_some());
     sheet.validate().unwrap();
@@ -477,13 +477,15 @@ fn copies_have_their_own_participants() {
     let bank = other.append(other.root, TopicTree::new("Bank"));
     let ids = [find(&sheet, "Charge"), find(&sheet, "Paid")];
     let trees = copied(&sheet, &["Charge", "Paid"]);
-    let added = other.paste_steps(trees, sheet.others_needed(&ids), Some(bank));
+    let others = sheet.others_needed(&ids);
+    let added = other.paste_steps(trees, others, Some(bank)).unwrap();
     other.validate().unwrap();
     assert_eq!(titles(&other), ["Charge", "Paid"]);
     assert_eq!(other.participants(), [bank, find(&other, "Shop")]);
     let trees = copied(&sheet, &["Order"]);
     let others = sheet.others_needed(&[find(&sheet, "Order")]);
-    other.paste_steps(trees, others, Some(added[0]));
+    let beside = Some(added[0]);
+    other.paste_steps(trees, others, beside).unwrap();
     assert_eq!(titles(&other), ["Charge", "Order", "Paid"]);
     // A step alone means nothing.
     let trees = copied(&sheet, &["Hello?"]);
@@ -686,4 +688,281 @@ fn many_sequences_are_laid_out() {
         .map(|node| node.rect)
         .reduce(|a: Rect, b| a.union(&b));
     println!("1,000 messages: {:?}, {area:?}", begin.elapsed());
+}
+
+/// Every step in one line, with a name for those without a title.
+fn in_short(sheet: &Sheet) -> String {
+    sheet.validate().expect("sound");
+    let is_end = |id: &TopicId| matches!(sheet.part(*id), Some(Part::Deactivate { .. }));
+    for end in sheet.steps().iter().filter(|id| is_end(id)) {
+        assert!(sheet.other_end(*end).is_some(), "an end without a start");
+    }
+    let name = |id: TopicId| match sheet.part(id).unwrap() {
+        Part::Activate { .. } => "[".to_owned(),
+        Part::Deactivate { .. } => "]".to_owned(),
+        _ => sheet.content(id).title.clone(),
+    };
+    let names: Vec<String> = sheet.steps().into_iter().map(name).collect();
+    names.join(" ")
+}
+
+#[test]
+fn branches_of_two_fragments_do_not_move_together() {
+    let mut sheet = read(
+        "sequenceDiagram\nalt a\nA->>B: 1\nelse b\nA->>B: 2\nend\nalt c\nA->>B: 3\nelse d\nend",
+    );
+    let before = sheet.clone();
+    let [b, c, d] = ["b", "c", "d"].map(|title| find(&sheet, title));
+    assert_eq!(sheet.slots(&[b, d]), []);
+    let into_c = Slot {
+        parent: c,
+        before: None,
+    };
+    for slot in [sheet.last_slot(), into_c] {
+        assert!(!sheet.move_into(&[b, d], slot));
+    }
+    let into_message = Slot {
+        parent: find(&sheet, "3"),
+        before: None,
+    };
+    assert!(!sheet.move_into(&[find(&sheet, "1")], into_message));
+    assert!(!sheet.move_into(&[sheet.participants()[0]], into_c));
+    assert!(!sheet.nudge_steps(&[b, d], true) && !sheet.nudge_steps(&[b, d], false));
+    assert_eq!(sheet, before);
+    // A branch that goes along with its fragment is no obstacle.
+    assert!(sheet.nudge_steps(&[c, d], false));
+    assert_eq!(in_short(&sheet), "a 1 b 2 c 3 d");
+    assert!(sheet.move_into(&[b, find(&sheet, "3")], sheet.slot_after(b)));
+    assert_eq!(in_short(&sheet), "a 1 b 3 2 c d");
+}
+
+#[test]
+fn ends_of_activations_change_places_when_they_cross() {
+    let mut sheet = read("sequenceDiagram\nA->>B: 1\nactivate B\nB->>C: 2\ndeactivate B\nA->>B: 3");
+    let (start, end) = sheet.activations()[0];
+    sheet.edit(start, |content| content.note = "Kept".into());
+    let first = Slot {
+        parent: sheet.root,
+        before: Some(find(&sheet, "1")),
+    };
+    assert!(sheet.move_into(&[end], first));
+    assert_eq!(in_short(&sheet), "[ 1 ] 2 3");
+    assert_eq!(sheet.activations(), [(end, start)]);
+    assert_eq!(sheet.content(end).note, "Kept");
+    check_round_trip(&sheet);
+    assert!(sheet.move_into(&[end], sheet.last_slot()));
+    assert_eq!(in_short(&sheet), "1 [ 2 3 ]");
+    check_round_trip(&sheet);
+    // Also in a fragment, and past another activation of the same participant.
+    let mut sheet = read(
+        "sequenceDiagram\nloop l\nA->>B: 1\nactivate B\nend\nactivate B\nB->>C: 2\ndeactivate B\ndeactivate B",
+    );
+    let l = find(&sheet, "l");
+    assert!(sheet.move_into(&[l], sheet.last_slot()));
+    assert_eq!(in_short(&sheet), "[ 2 ] [ l 1 ]");
+    assert_eq!(sheet.activations().len(), 2);
+    check_round_trip(&sheet);
+    while sheet.nudge_steps(&[l], false) {
+        assert_eq!(sheet.activations().len(), 2, "{}", in_short(&sheet));
+        check_round_trip(&sheet);
+    }
+}
+
+#[test]
+fn both_ends_of_an_activation_are_deleted() {
+    let text = "sequenceDiagram\nloop l\nA->>B: 1\nactivate B\nend\nB-->>A: 2\ndeactivate B\nA->>B: 3\nactivate A";
+    let mut sheet = read(text);
+    let l = find(&sheet, "l");
+    assert!(sheet.remove(l));
+    // One that never had an end stays.
+    assert_eq!(in_short(&sheet), "2 3 [");
+    check_round_trip(&sheet);
+    let mut sheet = read(text);
+    let gone = [find(&sheet, "l"), find(&sheet, "3")];
+    assert!(sheet.remove_all(&gone));
+    assert_eq!(in_short(&sheet), "2 [");
+    assert!(!sheet.remove_all(&gone) && !sheet.remove_all(&[sheet.root]));
+}
+
+#[test]
+fn copies_have_whole_activations() {
+    let sheet = read(
+        "sequenceDiagram\nloop l\nA->>B: 1\nactivate B\nend\nA->>B: 2\ndeactivate B\nactivate A",
+    );
+    let l = find(&sheet, "l");
+    let (start, end) = sheet.activations()[0];
+    let pasted = |ids: &[TopicId]| {
+        let whole = sheet.without_halves(ids);
+        let trees = ids.iter().map(|id| whole.tree(*id)).collect();
+        let mut other = Sheet::new_diagram("Other", Kind::Sequence);
+        let others = whole.others_needed(ids);
+        other.paste_steps(trees, others, None).unwrap();
+        in_short(&other)
+    };
+    assert_eq!(pasted(&[l]), "l 1");
+    assert_eq!(pasted(&[l, end]), "l 1 [ ]");
+    assert!(sheet.without_halves(&[start]).get(start).is_none());
+}
+
+/// Random edits, always the same ones.
+#[test]
+fn no_edit_breaks_a_sequence() {
+    let mut seed = 7_u64;
+    let mut random = |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % below.max(1)
+    };
+    let mut sheet = read(SHOP);
+    for round in 0..3_000 {
+        if sheet.steps().len() < 6 {
+            sheet = read(SHOP);
+        }
+        let steps = sheet.steps();
+        let ids = [steps[random(steps.len())], steps[random(steps.len())]];
+        let people = sheet.participants();
+        let who = people[random(people.len())];
+        match random(8) {
+            0 => {
+                let slots = sheet.slots(&ids);
+                if !slots.is_empty() {
+                    let slot = slots[random(slots.len())];
+                    assert!(sheet.move_into(&ids, slot), "{slot:?}");
+                }
+            }
+            1 => drop(sheet.nudge_steps(&ids[..1], random(2) == 0)),
+            2 => drop(sheet.remove_all(&ids[..1])),
+            3 => drop(sheet.remove_single(ids[0])),
+            4 => drop(sheet.enclose(&ids, Fragment::ALL[random(5)])),
+            5 => drop(sheet.add_branch(ids[0])),
+            6 => {
+                let part = sheet.part(ids[0]).unwrap();
+                sheet.set_part(ids[0], part.with(|_| Some(who)).unwrap());
+            }
+            _ if steps.len() < 60 => {
+                let whole = sheet.without_halves(&ids);
+                let mut copied = whole.topmost(&ids);
+                copied.retain(|id| whole.part(*id) != Some(Part::Branch));
+                let trees = copied.iter().map(|id| whole.tree(*id)).collect();
+                sheet.paste_steps(trees, vec![], Some(ids[1])).unwrap();
+            }
+            _ => {}
+        }
+        in_short(&sheet);
+        if round % 20 == 0 {
+            check_round_trip(&sheet);
+        }
+    }
+}
+
+#[test]
+fn files_with_a_lone_end_of_an_activation_are_repaired() {
+    let text = "sequenceDiagram\nA->>B: 1\nactivate B\nA->>B: 2\ndeactivate B";
+    let file = Document::from_sheet(read(text)).to_json().unwrap();
+    // An end above its start, and one without any.
+    let turned = file
+        .replace("\"activate\"", "\"x\"")
+        .replace("\"deactivate\"", "\"activate\"")
+        .replace("\"x\"", "\"deactivate\"");
+    let lone = file.replace("\"activate\"", "\"deactivate\"");
+    for (file, expected) in [(turned, "1 [ 2 ]"), (lone, "1 2")] {
+        let document = Document::from_json(&file).unwrap();
+        assert_eq!(in_short(&document.sheets[0]), expected);
+        check_round_trip(&document.sheets[0]);
+    }
+}
+
+/// A message in as many loops as asked for, called 1, 2 and so on.
+fn nested(count: usize) -> Sheet {
+    let begin: String = (1..=count).map(|n| format!("loop {n}\n")).collect();
+    let end = "end\n".repeat(count);
+    read(&format!("sequenceDiagram\n{begin}A->>B: x\n{end}A->>B: y"))
+}
+
+#[test]
+fn fragments_are_not_nested_too_deeply() {
+    let mut sheet = nested(100);
+    check_round_trip(&sheet);
+    let before = sheet.clone();
+    let [x, y, top] = ["x", "y", "1"].map(|title| find(&sheet, title));
+    for id in [x, top] {
+        let error = sheet.enclose(&[id], Fragment::Loop).unwrap_err();
+        assert!(error.to_string().contains("100"), "{error}");
+    }
+    let trees = |sheet: &Sheet, id| vec![sheet.tree(id)];
+    let copies = trees(&sheet, top);
+    sheet.paste_steps(copies, vec![], Some(x)).unwrap_err();
+    assert_eq!(sheet, before);
+    // Steps have no depth of their own.
+    let copies = trees(&sheet, y);
+    sheet.paste_steps(copies, vec![], Some(x)).unwrap();
+    let outer = sheet.enclose(&[y], Fragment::Loop).unwrap();
+    sheet.validate().unwrap();
+    // It goes past what is too deep for it.
+    assert!(!sheet.move_into(&[outer], sheet.slot_after(x)));
+    let mut count = 0;
+    while sheet.nudge_steps(&[outer], false) {
+        sheet.validate().unwrap();
+        count += 1;
+    }
+    assert_eq!(count, 199);
+    assert_eq!(sheet.steps()[0], outer);
+    check_round_trip(&sheet);
+    let mut half = nested(60);
+    let copies = trees(&half, find(&half, "1"));
+    let inner = Some(find(&half, "x"));
+    half.paste_steps(copies, vec![], inner).unwrap_err();
+    let file = Document::from_sheet(sheet).to_json().unwrap();
+    Document::from_json(&file).unwrap();
+}
+
+#[test]
+fn participants_with_the_same_name_stay_apart() {
+    let sheet = read("sequenceDiagram\nparticipant A as X\nparticipant B as X\nA->>B: hi");
+    let hi = find(&sheet, "hi");
+    let copied = || (vec![sheet.tree(hi)], sheet.others_needed(&[hi]));
+    let mut empty = Sheet::new_diagram("Empty", Kind::Sequence);
+    for _ in 0..2 {
+        let (trees, others) = copied();
+        let added = empty.paste_steps(trees, others, None).unwrap();
+        let [a, b] = empty.participants()[..] else {
+            panic!("{}", outline(&empty))
+        };
+        assert_eq!(empty.part(added[0]), Some(call(a, b)));
+    }
+    let mut same = sheet.clone();
+    let (trees, others) = copied();
+    let added = same.paste_steps(trees, others, None).unwrap();
+    assert_eq!(same.part(added[0]), sheet.part(hi));
+}
+
+#[test]
+fn a_step_only_changes_to_one_of_its_sort() {
+    let mut sheet = read("sequenceDiagram\nA->>B: 1");
+    let one = find(&sheet, "1");
+    let a = sheet.participants()[0];
+    for part in [Part::Branch, call(a, one), call(a, TopicId(99))] {
+        assert!(!sheet.set_part(one, part), "{part:?}");
+    }
+    assert!(sheet.set_part(one, call(a, a)));
+    sheet.validate().unwrap();
+}
+
+#[test]
+fn many_steps_change_and_go_at_once() {
+    let messages = "A->>B: x\n".repeat(9_500);
+    let mut sheet = read(&format!("sequenceDiagram\n{messages}"));
+    let [a, b] = sheet.participants()[..] else {
+        panic!()
+    };
+    let steps = sheet.steps();
+    let begin = std::time::Instant::now();
+    for id in &steps[..2_000] {
+        assert!(sheet.set_part(*id, call(b, a)));
+    }
+    println!("2,000 of 9,500 changed: {:?}", begin.elapsed());
+    let begin = std::time::Instant::now();
+    assert!(sheet.remove_all(&steps[..2_000]));
+    println!("and removed: {:?}", begin.elapsed());
+    assert_eq!(sheet.steps().len(), 7_500);
+    sheet.validate().unwrap();
 }

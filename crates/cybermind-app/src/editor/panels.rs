@@ -1,7 +1,7 @@
 //! Everything around the map: toolbar, outline, sheet tabs, overview.
 
-use cybermind_core::diagram::Kind;
-use cybermind_core::{Rect, TopicId};
+use cybermind_core::diagram::{Kind, Part};
+use cybermind_core::{Rect, Sheet, TopicId};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, ExternalPaths, Focusable, FontWeight, MouseButton,
@@ -397,17 +397,10 @@ impl Editor {
             )
         };
         let sheet = self.current();
-        let (count, what) = if sheet.is_sequence() {
-            (sheet.steps().len(), "steps")
-        } else if sheet.is_diagram() {
-            (sheet.topics.len() - 1, "shapes")
-        } else {
-            (sheet.topics.len(), "topics")
-        };
-        let tasks = sheet.task_progress(sheet.root);
-        let status = match tasks {
-            Some((done, all)) => format!("{done}/{all} done · {count} {what}"),
-            None => format!("{count} {what}"),
+        let size = how_many(sheet);
+        let status = match sheet.task_progress(sheet.root) {
+            Some((done, all)) => format!("{done}/{all} done · {size}"),
+            None => size,
         };
         div()
             .flex()
@@ -766,6 +759,21 @@ impl Editor {
         let menu = anchored().position(position).snap_to_window().child(menu);
         Some(deferred(menu).into_any_element())
     }
+}
+
+/// How much there is on a sheet. In sequences that is the number of messages.
+pub(super) fn how_many(sheet: &Sheet) -> String {
+    let is_message = |id: &TopicId| matches!(sheet.part(*id), Some(Part::Message { .. }));
+    let (count, what) = if sheet.is_sequence() {
+        let steps = sheet.steps().into_iter();
+        (steps.filter(is_message).count(), "message")
+    } else if sheet.is_diagram() {
+        (sheet.topics.len() - 1, "shape")
+    } else {
+        (sheet.topics.len(), "topic")
+    };
+    let ending = if count == 1 { "" } else { "s" };
+    format!("{count} {what}{ending}")
 }
 
 fn kind_icon(kind: Kind) -> &'static str {

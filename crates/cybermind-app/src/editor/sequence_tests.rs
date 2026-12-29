@@ -6,6 +6,7 @@ use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, Pixels, TestAppContext
 use gpui::{VisualTestContext, point, px};
 
 use super::diagram_tests::{drag, sheet, undo_steps};
+use super::panels::how_many;
 use super::tests::{click, find, open_sheet, run, run_every_command, screen, settle};
 use super::{Editor, Selection};
 use crate::commands::Command;
@@ -461,4 +462,155 @@ fn shapes_and_topics_are_pasted_into_a_sequence(cx: &mut TestAppContext) {
     now.validate().unwrap();
     assert_eq!(participants(&editor, cx).len(), 4);
     assert!(mermaid::text(&now).contains("as Two"));
+}
+
+fn message(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Option<String> {
+    editor.read_with(cx, |editor, _| editor.message.clone())
+}
+
+fn select(editor: &Entity<Editor>, titles: &[&str], cx: &mut VisualTestContext) {
+    let ids = titles.iter().map(|title| find(editor, title, cx)).collect();
+    editor.update(cx, |editor, cx| editor.select(Selection::Topics(ids), cx));
+}
+
+#[gpui::test]
+fn branches_of_two_fragments_are_not_dragged_away(cx: &mut TestAppContext) {
+    let (editor, cx) = open(
+        "sequenceDiagram\n  alt first\n  A->>B: 1\n  else second\n  A->>B: 2\n  end\n  alt third\n  A->>B: 3\n  else fourth\n  A->>B: 4\n  end\n",
+        cx,
+    );
+    let before = sheet(&editor, cx);
+    click(&editor, "second", cx);
+    let fourth = screen(&editor, "fourth", cx);
+    cx.simulate_click(fourth, Modifiers::shift());
+    editor.read_with(cx, |editor, _| assert_eq!(editor.topics().len(), 2));
+    drag(fourth, fourth + point(px(0.), px(26.)), cx);
+    settle(&editor, cx);
+    assert_eq!(sheet(&editor, cx), before);
+    cx.simulate_keystrokes("alt-down alt-up");
+    assert_eq!(sheet(&editor, cx), before);
+    // One alone goes past the steps of its own fragment.
+    click(&editor, "first", cx);
+    drag(
+        screen(&editor, "second", cx),
+        screen(&editor, "4", cx) + point(px(0.), px(40.)),
+        cx,
+    );
+    let all = steps(&editor, cx);
+    assert_eq!(
+        all[..4],
+        [
+            "Alternative: first",
+            "A > B: 1",
+            "A > B: 2",
+            "Branch: second"
+        ]
+    );
+}
+
+#[gpui::test]
+fn activations_keep_both_ends(cx: &mut TestAppContext) {
+    let (editor, cx) = open(
+        "sequenceDiagram\n  A->>B: 1\n  activate B\n  B->>C: 2\n  deactivate B\n  A->>B: 3\n",
+        cx,
+    );
+    let (_, end) = sheet(&editor, cx).activations()[0];
+    editor.update(cx, |editor, cx| editor.select_topic(end, cx));
+    cx.simulate_keystrokes("alt-up alt-up alt-up");
+    let expected = [
+        "Start of Activation: ",
+        "A > B: 1",
+        "End of Activation: ",
+        "B > C: 2",
+        "A > B: 3",
+    ];
+    assert_eq!(steps(&editor, cx), expected);
+    let (editor, cx) = open(
+        "sequenceDiagram\n  loop l\n  A->>B: 1\n  activate B\n  end\n  B-->>A: 2\n  deactivate B\n  A->>B: 3\n",
+        cx,
+    );
+    let before = sheet(&editor, cx);
+    click_frame(&editor, "l", cx);
+    cx.simulate_keystrokes("secondary-c");
+    cx.simulate_keystrokes("delete");
+    assert_eq!(steps(&editor, cx), ["B > A: 2", "A > B: 3"]);
+    assert_eq!(undo_steps(&editor, cx), 1);
+    // The copy has not got one end alone either.
+    cx.simulate_keystrokes("secondary-v");
+    cx.run_until_parked();
+    assert_eq!(sheet(&editor, cx).activations(), []);
+    let all = steps(&editor, cx);
+    assert!(
+        !all.iter().any(|step| step.contains("Activation")),
+        "{all:?}"
+    );
+    cx.simulate_keystrokes("secondary-z secondary-z");
+    assert_eq!(sheet(&editor, cx), before);
+}
+
+#[gpui::test]
+fn activations_end_in_their_branch(cx: &mut TestAppContext) {
+    let (editor, cx) = open(
+        "sequenceDiagram\n  A->>B: 1\n  loop l\n  A->>B: 2\n  A->>B: 3\n  end\n  A->>B: 4\n  A->>B: 5\n",
+        cx,
+    );
+    // The last selected step is in a loop: until the end of the loop.
+    select(&editor, &["1", "3"], cx);
+    cx.simulate_keystrokes("alt-a");
+    let all = steps(&editor, cx);
+    assert_eq!(all[1], "Start of Activation: ");
+    assert_eq!(all[5..7], ["End of Activation: ", "A > B: 4"]);
+    let (editor, cx) = open(
+        "sequenceDiagram\n  alt a\n  A->>B: one\n  A->>B: more\n  else b\n  B-->>A: two\n  end\n",
+        cx,
+    );
+    let expected = [
+        "Alternative: a",
+        "A > B: one",
+        "Start of Activation: ",
+        "A > B: more",
+        "End of Activation: ",
+        "Branch: b",
+        "B > A: two",
+    ];
+    // Neither the answer nor the selection in the other branch counts.
+    for titles in [&["one"][..], &["one", "two"]] {
+        select(&editor, titles, cx);
+        cx.simulate_keystrokes("alt-a");
+        assert_eq!(steps(&editor, cx), expected);
+        cx.simulate_keystrokes("secondary-z");
+    }
+}
+
+#[gpui::test]
+fn too_many_nested_fragments_are_refused_with_a_message(cx: &mut TestAppContext) {
+    let (begin, end) = ("loop l\n".repeat(100), "end\n".repeat(100));
+    let text = format!("sequenceDiagram\n{begin}A->>B: x\n{end}opt o\nA->>B: y\nend\n");
+    let (editor, cx) = open(&text, cx);
+    let before = sheet(&editor, cx);
+    select(&editor, &["x"], cx);
+    cx.simulate_keystrokes("alt-b");
+    let refused = Some("Fragments cannot be nested more than 100 deep".to_owned());
+    assert_eq!(message(&editor, cx), refused);
+    editor.update(cx, |editor, _| editor.message = None);
+    select(&editor, &["o"], cx);
+    cx.simulate_keystrokes("secondary-c");
+    select(&editor, &["x"], cx);
+    cx.simulate_keystrokes("secondary-v");
+    cx.run_until_parked();
+    assert_eq!(message(&editor, cx), refused);
+    assert_eq!(sheet(&editor, cx), before);
+}
+
+#[test]
+fn the_status_bar_counts_messages() {
+    let sheet = |text: &str| {
+        let text = format!("sequenceDiagram\n{text}");
+        import::diagram(&text, "Test").unwrap().0
+    };
+    let one = sheet("alt a\nA->>B: 1\nactivate B\nelse b\ndeactivate B\nend\nnote over A: n");
+    assert_eq!(how_many(&one), "1 message");
+    assert_eq!(how_many(&sheet("A->>B: 1\nA->>B: 2")), "2 messages");
+    let map = Document::default();
+    assert_eq!(how_many(&map.sheets[0]), "1 topic");
 }

@@ -70,7 +70,8 @@ uses the whole map.
     <kbd>Tab</kbd> adds the answer and <kbd>Enter</kbd> another one the same way. Or drag from one
     lifeline to another, or double-click between them.
   - Drag steps up and down and participants sideways, or press <kbd>Alt</kbd> with an arrow key.
-  - <kbd>Alt</kbd>+<kbd>O</kbd> adds a note and <kbd>Alt</kbd>+<kbd>A</kbd> an activation until the answer.
+  - <kbd>Alt</kbd>+<kbd>O</kbd> adds a note and <kbd>Alt</kbd>+<kbd>A</kbd> an activation until the answer
+    or the last selected step, at most to the end of the branch.
     <kbd>Alt</kbd>+<kbd>B</kbd> puts the selected steps into a fragment: a loop, alternative, option,
     parallel steps or a break. <kbd>Alt</kbd>+<kbd>E</kbd> adds a branch to it.
   - The Style tab has the kinds and ends of messages, notes and fragments, and the Diagram tab numbers
