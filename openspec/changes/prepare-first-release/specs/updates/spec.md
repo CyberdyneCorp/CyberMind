@@ -22,6 +22,14 @@ When an update cannot be completed, the installed version SHALL stay as it was, 
 - **WHEN** the download ends early or is not the file that the manifest describes
 - **THEN** the app SHALL refuse it and change no installed file
 
+#### Scenario: Server stops answering
+- **WHEN** the server sends nothing for 30 seconds during a check or a download
+- **THEN** the app SHALL end the request, say why if the user asked for it, and be ready to try again
+
+#### Scenario: Signed archive of the wrong form
+- **WHEN** a signed archive does not contain the program where the installed app has it, or is larger than 2 GB when unpacked
+- **THEN** the app SHALL refuse it and change no installed file
+
 #### Scenario: Disk is full
 - **WHEN** there is no room for the new version
 - **THEN** the old version SHALL stay in place and start, and nothing half unpacked SHALL be left

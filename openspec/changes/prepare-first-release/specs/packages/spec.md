@@ -30,3 +30,11 @@ Automatic runs SHALL NOT sign, upload to a public place or publish packages. A l
 - **WHEN** a tag for a version is pushed
 - **THEN** packages SHALL be built and kept with the run, and nothing SHALL be published
 - **AND** the run SHALL fail if the tag is not the version in the source
+
+### Requirement: Nothing personal in the packages
+Packages SHALL NOT contain the name of the home folder of the person who built them.
+
+#### Scenario: Building on one's own computer
+- **WHEN** somebody builds packages on their own computer
+- **THEN** the programs SHALL name source files without the folders of that computer
+- **AND** the build SHALL stop if the home folder is still in a program

@@ -18,7 +18,11 @@ It builds for the system it runs on and writes to `dist/`:
 | Windows | Installer | [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc`) |
 
 It also makes a `.zip` for updates. The app and the [MCP server](mcp.md) are both inside. The packages run on systems that are as old
-as the one they were built on, or newer.
+as the one they were built on, or newer. The scripts need Python 3.11 or newer.
+
+The programs name source files as `/cargo/…` and `/cybermind/…`, without the folders of the computer that built them. The build stops if a
+program contains the name of your home folder all the same, as Microsoft's C compiler causes it. Then set `CARGO_HOME` and
+`CARGO_TARGET_DIR` to folders outside of it.
 
 `.github/workflows/packages.yml` does this on all three systems, when it is started by hand or for a tag that begins with `v`. It
 publishes nothing: the results are attached to the run.
@@ -36,7 +40,10 @@ python3 packaging/licences.py check   # all systems, takes seconds; also runs fo
 ```
 
 - A crate without a licence text: take the text from its source repository, put it into `packaging/licences/` and name the crate in `texts.toml`.
-- A licence that is not on the list `FITTING` in the script: find out what it asks for before you add it. Otherwise do without the crate.
+- Source code that names a licence file which the crate does not contain, such as `LICENSE.chromium`: the same, with the file as `named`.
+- A crate that contains more than its `Cargo.toml` says, such as a C library: write the whole licence into `texts.toml`. No script finds this.
+- A licence that is not on the list `FITTING` in the script: find out what it asks for before you add it, or accept it for one crate with `accepted` in
+  `texts.toml`. Otherwise do without the crate.
 
 ## Signing on a Mac
 

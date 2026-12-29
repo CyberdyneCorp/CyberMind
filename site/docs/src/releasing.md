@@ -17,6 +17,12 @@ account or a secret, and nothing does them by itself. No version has been publis
 | 10 | [Upload](#10-upload) | **Owner** |
 | 11 | [Tell people](#11-tell-people) | By hand, in a pull request |
 
+## Before the first version
+
+One licence needs your decision: a library for Linux is made from protocol descriptions of KDE under the LGPL. D4 in the
+design of `prepare-first-release`, in [`openspec/changes`](https://github.com/CyberdyneCorp/CyberMind/tree/main/openspec/changes), says why
+it was accepted. GPUI needs this library, so there are no Linux packages without it.
+
 ## 1. Version and changelog
 
 Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, and write what is new for users in `CHANGELOG.md`.
@@ -69,6 +75,8 @@ xcrun notarytool submit dist/CyberMind-0.1.0-aarch64.dmg --keychain-profile <pro
 xcrun stapler staple dist/CyberMind-0.1.0-aarch64.dmg
 ```
 
+The build leaves the folders of your computer out of the programs, and stops if the name of your home folder is still in one.
+
 ## 6. Sign for Windows
 
 With a certificate for code, sign `CyberMind-0.1.0-setup.exe` with `signtool`. Without one, SmartScreen warns users.
@@ -76,7 +84,8 @@ With a certificate for code, sign `CyberMind-0.1.0-setup.exe` with `signtool`. W
 ## 7. Try the packages
 
 On each system: install, start, open a map with a double click, save, export a PDF, open "Licences…", remove. From the second version on,
-also update from the version before.
+also update from the version before. When a real Windows computer has been tried, change what [Installing](install.md#windows), the
+README and `CHANGELOG.md` say about it.
 
 ## 8. Manifest and checksums
 

@@ -28,7 +28,8 @@ if you used a private window. If you opened another map, press <kbd>Cmd/Ctrl</kb
 **The window stays black on Linux.** This happens with the software driver for Vulkan of older systems such as Ubuntu 22.04, mostly
 in virtual machines. Start it with OpenGL instead: `VK_ICD_FILENAMES=/none cybermind`.
 
-**The update failed.** The old version is still there and works. The message says what was wrong, such as too little space.
+**The update failed.** The old version is still there and works. The message says what was wrong, such as too little space or a server that did not
+answer for 30 seconds.
 
 ## Files
 

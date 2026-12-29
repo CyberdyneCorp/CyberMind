@@ -41,6 +41,9 @@ To remove it, move the app to the Bin.
 
 ## Windows
 
+> [!NOTE]
+> The Windows app has only been tested automatically. Nobody has installed or used it on a real Windows computer yet.
+
 Run the installer. It installs for you only and needs no administrator.
 
 The installer is not signed. SmartScreen may therefore say **Windows protected your PC** and "Unknown publisher". To install it all

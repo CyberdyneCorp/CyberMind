@@ -281,7 +281,7 @@ python3 packaging/package.py build    # into dist/, for the system it runs on
 | Windows | installer if [Inno Setup](https://jrsoftware.org/isinfo.php) (`iscc`) exists |
 
 Every package, and the web app, contains the licence texts of the libraries, fonts and icons in it; "Licences…" in the app opens
-them. `packaging/licences.py` collects them, and the build stops if one is missing.
+them. `packaging/licences.py` collects them, and the build stops if one is missing. The scripts need Python 3.11 or newer.
 
 `.github/workflows/packages.yml` builds all three and publishes nothing.
 [Publishing a version](site/docs/src/releasing.md) lists all steps, and which of them need the owner. Without
