@@ -111,7 +111,7 @@ See [Desktop](#desktop) for installers and [Web](#web) for the version that runs
 - **Assistant**: Claude expands, summarises and reorganises maps, or makes one from a PDF or web
   page; see below.
 - **Connections**: relationships, boundaries, summaries and floating topics.
-- **Editing**: keyboard-first outlining, drag and drop that shows the new map before you let go,
+- **Editing**: keyboard-first outlining, drag and drop that shows the new map when you rest on a place,
   rubber-band selection, copy and paste of topics and styles, undo of up to 500 steps.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: steps through the map branch by branch.

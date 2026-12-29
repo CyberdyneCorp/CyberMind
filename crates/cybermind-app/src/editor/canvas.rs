@@ -14,7 +14,7 @@ use gpui::{
 
 use super::camera::Camera;
 use super::drag::Drag;
-use super::rearrange::{Carried, DropTarget};
+use super::rearrange::Carried;
 use super::{Editor, Selection};
 use crate::ui::hsla;
 
@@ -394,8 +394,15 @@ impl Editor {
         let sheet = self.current();
         let topics = carried.ids.iter().flat_map(|id| sheet.subtree(*id));
         let places: Vec<_> = topics.filter_map(|id| self.shown.get(&id)).collect();
-        if carried.shown == DropTarget::Free && !places.is_empty() {
-            return; // The topics themselves are under the pointer.
+        if carried.is_lifted() && !places.is_empty() {
+            // The topics themselves are under the pointer. This is their gap.
+            items.extend(carried.home().map(|node| Primitive::Rect {
+                rect: node.rect,
+                radius: 8.,
+                fill: None,
+                stroke: Stroke::solid(accent.alpha(0.35), 1.5 * unit),
+            }));
+            return;
         }
         let veil = self.theme().background.alpha(0.4);
         items.extend(places.iter().map(|rect| Primitive::Rect {
