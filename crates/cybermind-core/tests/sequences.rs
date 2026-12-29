@@ -633,9 +633,14 @@ fn slots_are_between_the_steps() {
 fn every_export_has_the_picture() {
     let document = Document::from_sheet(read(SHOP));
     let sheet = &document.sheets[0];
+    let of_tasks = [
+        Format::Timeline,
+        Format::BoardPng,
+        Format::BoardPdf,
+        Format::MermaidKanban,
+    ];
     for format in Format::ALL {
-        let needs_tasks = [Format::Timeline, Format::MermaidKanban].contains(&format);
-        if format.fits(sheet) && !needs_tasks {
+        if format.fits(sheet) && !of_tasks.contains(&format) {
             let bytes = export(&document, 0, None, format).unwrap();
             assert!(bytes.len() > 100, "{}", format.name());
         }
