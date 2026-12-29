@@ -35,7 +35,8 @@ a person, and lines `> text` below a topic are its note. Notes are Markdown with
 In the structure `table`, every level is a column. In `matrix`, the subtopics of the central topic are the rows, \
 and the label of each of their subtopics names its column. \
 A sheet can also be a diagram, such as a flowchart. Diagrams are read with read_diagram and changed with write_diagram, \
-both as Mermaid text: `flowchart` (also for concept maps), `stateDiagram-v2`, `erDiagram` or `classDiagram`. The shape n7 is topic [7] for update_topics, delete_topics and search_topics. \
+both as Mermaid text: `flowchart` (also for concept maps), `stateDiagram-v2`, `erDiagram`, `classDiagram` or `sequenceDiagram`. The shape n7 is topic [7] for update_topics, delete_topics and search_topics. \
+Messages, notes and fragments of a sequence diagram have no names there; search_topics tells their numbers. \
 To make a new diagram, give add_sheet Mermaid text of one of these kinds instead of an outline.";
 
 pub fn all() -> Vec<Tool> {
@@ -182,7 +183,7 @@ pub fn all() -> Vec<Tool> {
                 "type": "object", "required": ["title", "outline"], "additionalProperties": false,
                 "properties": {
                     "title": { "type": "string" },
-                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or Mermaid text (flowchart, stateDiagram-v2, erDiagram or classDiagram) for a diagram." },
+                    "outline": { "type": "string", "description": "Indented Markdown list whose single top item is the central topic, or Mermaid text (flowchart, stateDiagram-v2, erDiagram, classDiagram or sequenceDiagram) for a diagram." },
                 },
             }),
         ),
@@ -195,7 +196,7 @@ pub fn all() -> Vec<Tool> {
         tool(
             "write_diagram",
             true,
-            "Replaces the contents of a diagram sheet with a whole Mermaid text. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes. In state, ER and class diagrams, use names such as n7 with titles: `state \"Title\" as n7`, `n7[\"Title\"]`, `class n7[\"Title\"]`.",
+            "Replaces the contents of a diagram sheet with a whole Mermaid text. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes. In state, ER and class diagrams, use names such as n7 with titles: `state \"Title\" as n7`, `n7[\"Title\"]`, `class n7[\"Title\"]`. In sequence diagrams, use `participant n7 as Title` or `actor n7 as Title` before the messages; steps that stay the same keep their notes.",
             object(
                 json!({ "mermaid": { "type": "string", "description": "The whole diagram, beginning with the kind that read_diagram shows, such as `flowchart TD`." } }),
                 &["mermaid"],

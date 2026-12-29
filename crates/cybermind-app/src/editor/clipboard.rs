@@ -1,5 +1,6 @@
 //! Copying and pasting topics and shapes.
 
+use anyhow::Result;
 use cybermind_core::export::plain_text;
 use cybermind_core::xmind::Report;
 use cybermind_core::{Relationship, Sheet, Target, TopicId, TopicTree, import, mermaid};
@@ -20,14 +21,19 @@ pub struct Copied {
     trees: Vec<TopicTree>,
     /// Connectors between copied shapes.
     lines: Vec<Relationship>,
+    /// Participants that copied steps need and that were not copied.
+    others: Vec<TopicTree>,
     from_diagram: bool,
 }
 
 impl Copied {
     fn new(sheet: &Sheet, ids: &[TopicId]) -> Copied {
         let from_diagram = sheet.is_diagram();
+        let sheet = &sheet.without_halves(ids);
+        let ids = ids.iter().copied();
+        let ids: Vec<TopicId> = ids.filter(|id| sheet.get(*id).is_some()).collect();
         let text = if from_diagram {
-            mermaid::text_of(sheet, ids)
+            mermaid::text_of(sheet, &ids)
         } else {
             // `plain_text` adds floating topics to the root's outline.
             ids.iter().map(|id| plain_text(sheet, *id)).collect()
@@ -41,18 +47,27 @@ impl Copied {
             text,
             trees,
             lines: lines.filter(inside).cloned().collect(),
+            others: sheet.others_needed(&ids),
             from_diagram,
         }
     }
 
-    /// Adds copies to a diagram.
-    fn add_shapes(self, sheet: &mut Sheet, parent: TopicId) -> Vec<TopicId> {
+    /// Adds copies to a diagram. In sequences they go after `beside`.
+    fn add_shapes(
+        self,
+        sheet: &mut Sheet,
+        parent: TopicId,
+        beside: Option<TopicId>,
+    ) -> Result<Vec<TopicId>> {
         if !self.from_diagram {
-            return sheet.add_outlines(parent, &self.trees);
+            return Ok(sheet.add_outlines(parent, &self.trees));
+        }
+        if sheet.is_sequence() {
+            return sheet.paste_steps(self.trees, self.others, beside);
         }
         let mut trees = self.trees;
         trees.iter_mut().for_each(shift);
-        sheet.paste(parent, trees, &self.lines)
+        Ok(sheet.paste(parent, trees, &self.lines))
     }
 }
 
@@ -94,11 +109,9 @@ impl Editor {
                         return duplicate_shapes(sheet, &ids);
                     }
                     let copy = |id: &TopicId| duplicate(sheet, *id);
-                    ids.iter().filter_map(copy).collect::<Vec<_>>()
+                    Ok(ids.iter().filter_map(copy).collect())
                 });
-                if !copies.is_empty() {
-                    self.select(Selection::Topics(copies), cx);
-                }
+                self.added(copies, cx);
             }
             _ => {}
         }
@@ -111,6 +124,9 @@ impl Editor {
             return;
         }
         let copied = Copied::new(self.current(), ids);
+        if copied.trees.is_empty() {
+            return self.show_message("An activation is only copied with both of its ends", cx);
+        }
         cx.write_to_clipboard(ClipboardItem::new_string(copied.text.clone()));
         self.clipboard = Some(copied);
     }
@@ -150,6 +166,7 @@ impl Editor {
                         vec![tree]
                     },
                     lines: Vec::new(),
+                    others: Vec::new(),
                     from_diagram: false,
                 }
             }
@@ -161,14 +178,24 @@ impl Editor {
             other => other,
         };
         let parent = parent.unwrap_or(sheet.root);
+        let beside = self.primary();
         let added = self.edit(cx, |sheet| {
             if sheet.is_diagram() {
-                copied.add_shapes(sheet, parent)
+                copied.add_shapes(sheet, parent, beside)
             } else {
-                sheet.paste(parent, copied.trees, &copied.lines)
+                Ok(sheet.paste(parent, copied.trees, &copied.lines))
             }
         });
-        self.select(Selection::Topics(added), cx);
+        self.added(added, cx);
+    }
+
+    /// Selects copies, or says why there are none.
+    fn added(&mut self, copies: Result<Vec<TopicId>>, cx: &mut Context<Self>) {
+        match copies {
+            Ok(ids) if ids.is_empty() => {}
+            Ok(ids) => self.select(Selection::Topics(ids), cx),
+            Err(error) => self.show_message(format!("{error:#}"), cx),
+        }
     }
 
     /// Mermaid text becomes a sheet of its own.
@@ -207,10 +234,10 @@ fn duplicate(sheet: &mut Sheet, id: TopicId) -> Option<TopicId> {
     }
 }
 
-fn duplicate_shapes(sheet: &mut Sheet, ids: &[TopicId]) -> Vec<TopicId> {
+fn duplicate_shapes(sheet: &mut Sheet, ids: &[TopicId]) -> Result<Vec<TopicId>> {
     let Some(first) = ids.first() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let parent = sheet.topic(*first).parent.unwrap_or(sheet.root);
-    Copied::new(sheet, ids).add_shapes(sheet, parent)
+    Copied::new(sheet, ids).add_shapes(sheet, parent, ids.last().copied())
 }

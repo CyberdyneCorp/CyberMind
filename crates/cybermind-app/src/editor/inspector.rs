@@ -352,7 +352,11 @@ impl Editor {
             Tab::Map => self.map_tab(palette, cx),
             _ if captioned => self.caption_tab(palette, cx),
             _ if self.primary().is_none() => div().text_color(palette.muted).child(if in_diagram {
-                "Select a shape or connector to format it."
+                if self.current().is_sequence() {
+                    "Select a participant or step to format it."
+                } else {
+                    "Select a shape or connector to format it."
+                }
             } else {
                 "Select a topic to format it."
             }),
@@ -418,7 +422,8 @@ impl Editor {
         let is_group = in_diagram && self.current().is_group(id);
         let kind = self.kind();
         let options = match (kind, is_group) {
-            (None, _) => &Shape::ALL,
+            (None, _) => &Shape::ALL[..],
+            (Some(Kind::Sequence), false) if content.part.is_some() => &[],
             (Some(kind), false) => kind.shapes(),
             (Some(kind), true) => kind.groups(),
         };
@@ -533,6 +538,7 @@ impl Editor {
             .children(shapes)
             .children(own_size);
         div()
+            .children(self.step_sections(palette, cx))
             .children(rows)
             .children(stereotype)
             .when(has_shape, |tab| tab.child(shape))
@@ -871,7 +877,10 @@ impl Editor {
             .when(similar.contains(&current.kind), |tab| {
                 tab.child(section("Kind", palette).child(row().children(kinds)))
             })
-            .child(section("Direction", palette).child(row().children(directions)))
+            .child(match current.kind {
+                Kind::Sequence => self.numbering_section(palette, cx),
+                _ => section("Direction", palette).child(row().children(directions)),
+            })
             .child(section("Arrange", palette).child(row().children(tools)))
             .child(self.theme_sections(palette, cx))
     }
@@ -913,7 +922,7 @@ impl Editor {
         palette: Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let name = command.name(self.in_diagram());
+        let name = command.name(self.kind());
         chip(name, false, palette)
             .child(name)
             .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)))

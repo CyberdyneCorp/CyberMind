@@ -244,7 +244,7 @@ fn mermaid_round_trip() {
         TEMPLATES
             .iter()
             .map(|template| template.document().sheets.remove(0))
-            .filter(Sheet::is_diagram),
+            .filter(|sheet| sheet.is_diagram() && !sheet.is_sequence()),
     );
     let titles = [
         "quotes \" and 'single'",

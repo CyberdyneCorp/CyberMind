@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use cybermind_core::diagram::{Align, Kind};
+use cybermind_core::diagram::{Align, Kind, Slot};
 use cybermind_core::layout::Dir;
 use cybermind_core::mermaid;
 use cybermind_core::{Layout, Point, Rect, Shape, Sheet, TopicId, TopicTree};
@@ -16,7 +16,7 @@ use crate::commands::Command;
 const GAP: f32 = 56.;
 /// How far outside of a shape the dots for new connectors are, in pixels.
 const DOT_DISTANCE: f32 = 13.;
-const DOT_REACH: f32 = 10.;
+pub(super) const DOT_REACH: f32 = 10.;
 /// Shapes snap to the middle of others within this many pixels.
 const SNAP: f32 = 6.;
 const SMALLEST: f32 = 24.;
@@ -42,12 +42,16 @@ pub struct Moved {
     pub into: TopicId,
     /// Lines through the middles that the shapes have snapped to.
     pub guides: Vec<Rect>,
+    /// Where they go in the order of a sequence.
+    pub slot: Option<Slot>,
 }
 
 /// A shape at a place set by hand.
 pub(super) fn put(sheet: &mut Sheet, parent: TopicId, at: Point, tree: TopicTree) -> TopicId {
     let id = sheet.append(parent, tree);
-    if let Some(topic) = sheet.topic_mut(id) {
+    // In sequences everything has its place from the order.
+    let has_place = !sheet.is_sequence();
+    if let Some(topic) = sheet.topic_mut(id).filter(|_| has_place) {
         topic.position = Some((at.x, at.y));
     }
     id
@@ -58,6 +62,10 @@ impl Shapes {
     fn dropped(&self, sheet: &Sheet) -> Option<Sheet> {
         let moved = self.moved.as_ref()?;
         let mut sheet = sheet.clone();
+        if let Some(slot) = moved.slot {
+            sheet.move_into(&self.ids, slot);
+            return Some(sheet);
+        }
         let mut emptied: Vec<TopicId> = Vec::new();
         if let Some(target) = sheet.topic_mut(moved.into) {
             // A group is where its members are.
@@ -100,6 +108,9 @@ impl Editor {
 
     /// The shape whose connector led to this one first.
     pub(super) fn previous_shape(&self, id: TopicId) -> Option<TopicId> {
+        if self.current().is_sequence() {
+            return self.step_before(id);
+        }
         let mut lines = self.current().relationships.iter();
         let line = lines.find(|line| line.to == id && line.from != id)?;
         Some(line.from)
@@ -200,6 +211,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.connecting = None;
+        if self.current().is_sequence() {
+            return self.send(from, to, self.current().last_slot(), window, cx);
+        }
         if let Some(index) = self.edit(cx, |sheet| sheet.connect(from, to)) {
             self.select(Selection::Relationship(index), cx);
             let kind = self.current().diagram.map(|diagram| diagram.kind);
@@ -218,6 +232,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.current().is_sequence() {
+            return self.add_to_sequence_at(at, from, window, cx);
+        }
         let parent = self.layout.group_at(at).unwrap_or(self.current().root);
         let insert = move |sheet: &mut Sheet| {
             let id = put(sheet, parent, at, TopicTree::new(""));
@@ -283,12 +300,14 @@ impl Editor {
         let members = groups
             .iter()
             .flat_map(|id| sheet.topic(*id).children.clone());
-        let members: Vec<TopicId> = members.filter(|id| !groups.contains(id)).collect();
+        let mut members: Vec<TopicId> = members.filter(|id| !groups.contains(id)).collect();
         self.edit(cx, |sheet| {
             for id in groups {
                 sheet.remove_single(id);
             }
         });
+        // The lines between branches are gone.
+        members.retain(|id| self.current().get(*id).is_some());
         self.select(Selection::Topics(members), cx);
     }
 
@@ -349,6 +368,10 @@ impl Editor {
         };
         let (rect, center) = (node.rect, node.rect.center());
         let by = DOT_DISTANCE / self.camera.zoom;
+        if self.current().is_sequence() {
+            // Lifelines are for this.
+            return Vec::new();
+        }
         let dot = |side: &Dir| match side {
             Dir::Up => center.offset(0., -rect.h / 2. - by),
             Dir::Down => center.offset(0., rect.h / 2. + by),
@@ -381,7 +404,7 @@ impl Editor {
     /// The corner that changes the size of the selected shape.
     pub(super) fn corner(&self) -> Option<(TopicId, Point)> {
         let [id] = *self.topics() else { return None };
-        if !self.in_diagram() || self.current().is_group(id) {
+        if !self.in_diagram() || self.current().is_group(id) || self.current().is_sequence() {
             return None;
         }
         let rect = self.layout.nodes.get(&id)?.rect;
@@ -415,7 +438,8 @@ impl Editor {
             }
             return true;
         }
-        let Some(from) = self.dot_at(at) else {
+        let line = self.lifeline_at(at).filter(|_| clicks == 1);
+        let Some(from) = self.dot_at(at).or(line) else {
             return false;
         };
         self.drag = Drag::Connector {
@@ -428,6 +452,9 @@ impl Editor {
 
     /// The shape or group a connector ends at when it is dropped here.
     pub(super) fn shape_near(&self, at: Point) -> Option<TopicId> {
+        if self.current().is_sequence() {
+            return self.participant_near(at);
+        }
         let near = |id: &TopicId| {
             let is_group = self.current().is_group(*id);
             let rect = self.layout.nodes[id].rect;
@@ -439,6 +466,9 @@ impl Editor {
 
     pub(super) fn shapes_dragged(&mut self, mut shapes: Shapes, at: Point, cx: &mut Context<Self>) {
         let sheet = self.current();
+        if sheet.is_sequence() {
+            return self.steps_dragged(shapes, at, cx);
+        }
         let mut by = (at.x - shapes.from.x, at.y - shapes.from.y);
         let guides = self.snap(&shapes, &mut by);
         // Groups as they were, because they follow their members.
@@ -453,8 +483,18 @@ impl Editor {
         // Lanes are only useful side by side.
         let has_lane = shapes.ids.iter().any(|id| sheet.is_lane(*id));
         let into = into.filter(|_| !has_lane).unwrap_or(sheet.root);
-        shapes.moved = Some(Moved { by, into, guides });
-        if let Some(sheet) = shapes.dropped(sheet) {
+        shapes.moved = Some(Moved {
+            by,
+            into,
+            guides,
+            slot: None,
+        });
+        self.preview(shapes, cx);
+    }
+
+    /// Shows the diagram as it is when the shapes are dropped now.
+    pub(super) fn preview(&mut self, shapes: Shapes, cx: &mut Context<Self>) {
+        if let Some(sheet) = shapes.dropped(self.current()) {
             let layout = Layout::compute(&sheet, sheet.look(), None);
             self.show_layout(layout, true);
             for id in shapes.ids.iter().flat_map(|id| sheet.subtree(*id)) {
@@ -542,6 +582,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.current().is_sequence() {
+            return self.message_dropped(from, to, at, window, cx);
+        }
         match to {
             Some(to) if to == from => {}
             Some(to) => self.join(from, to, window, cx),

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
 use crate::date::Date;
-use crate::diagram::{Connector, Diagram, Row};
+use crate::diagram::{Connector, Diagram, Part, Row};
 use crate::original::Original;
 use crate::picture::Picture;
 use crate::target::Target;
@@ -20,7 +20,8 @@ use crate::theme::Theme;
 /// 2: links to topics and files, callouts, dates, tables and own themes.
 /// 3: diagrams and links to sheets.
 /// 4: state, database and class diagrams.
-pub const FORMAT_VERSION: u32 = 4;
+/// 5: sequence diagrams.
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
@@ -110,6 +111,8 @@ pub enum Shape {
     End,
     /// Where states part or come together.
     Bar,
+    /// A person who takes part in a sequence.
+    Actor,
     /// A group with a border.
     Frame,
     /// A group that shares its length with the lanes next to it.
@@ -154,6 +157,7 @@ impl Shape {
             Shape::Start => "Start",
             Shape::End => "End",
             Shape::Bar => "Fork / Join",
+            Shape::Actor => "Actor",
             Shape::Frame => "Group",
             Shape::Lane => "Lane",
         }
@@ -282,6 +286,9 @@ pub struct Content {
     /// Attributes of an entity or members of a class.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<Row>,
+    /// What this is in a sequence diagram; without it, a participant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<Part>,
     pub markers: Markers,
     pub style: TopicStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -513,7 +520,7 @@ pub struct Sheet {
     pub own_theme: Option<Arc<Theme>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Arc<Original>>,
-    next_id: u64,
+    pub(crate) next_id: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -551,8 +558,11 @@ impl Document {
             document.version
         );
         ensure!(!document.sheets.is_empty(), "the file has no sheets");
-        for sheet in &document.sheets {
+        for sheet in &mut document.sheets {
             sheet.validate()?;
+            if sheet.is_sequence() {
+                sheet.pair_activations();
+            }
         }
         document.version = FORMAT_VERSION;
         Ok(document)
@@ -788,8 +798,18 @@ impl Sheet {
         trees: Vec<TopicTree>,
         lines: &[Relationship],
     ) -> Vec<TopicId> {
+        self.paste_as(parent, trees, lines, HashMap::new())
+    }
+
+    /// `copies` has what already stands for topics outside of the trees.
+    pub(crate) fn paste_as(
+        &mut self,
+        parent: TopicId,
+        trees: Vec<TopicTree>,
+        lines: &[Relationship],
+        mut copies: HashMap<TopicId, TopicId>,
+    ) -> Vec<TopicId> {
         let first = self.next_id;
-        let mut copies = HashMap::new();
         let mut added = Vec::new();
         for tree in trees {
             let id = self.add_topics(Some(parent), tree, &mut copies);
@@ -797,6 +817,7 @@ impl Sheet {
             added.push(id);
         }
         self.redirect_links(first, &copies);
+        self.redirect_parts(first, &copies);
         let copy = |line: &Relationship| {
             Some(Relationship {
                 from: *copies.get(&line.from)?,
@@ -804,7 +825,10 @@ impl Sheet {
                 ..line.clone()
             })
         };
-        self.relationships.extend(lines.iter().filter_map(copy));
+        if !self.is_sequence() {
+            self.relationships.extend(lines.iter().filter_map(copy));
+        }
+        added.retain(|id| self.get(*id).is_some());
         added
     }
 
@@ -891,7 +915,7 @@ impl Sheet {
     }
 
     fn attach(&mut self, id: TopicId, parent: TopicId, index: usize) {
-        let in_diagram = self.diagram.is_some();
+        let in_diagram = self.is_diagram() && !self.is_sequence();
         if let Some(topic) = self.topic_mut(id) {
             topic.parent = Some(parent);
             topic.position = topic.position.filter(|_| in_diagram);
@@ -913,7 +937,7 @@ impl Sheet {
 
     /// Unlinks a topic from its parent or the floating list, repairing ranges
     /// that ended on it.
-    fn detach(&mut self, id: TopicId) {
+    pub(crate) fn detach(&mut self, id: TopicId) {
         self.floating.retain(|f| *f != id);
         let Some(parent) = self.get(id).and_then(|topic| topic.parent) else {
             return;
@@ -956,8 +980,13 @@ impl Sheet {
     }
 
     /// Removes a detached subtree from the arena.
-    fn forget(&mut self, id: TopicId) {
-        let gone: HashSet<TopicId> = self.subtree(id).into_iter().collect();
+    pub(crate) fn forget(&mut self, id: TopicId) {
+        self.forget_all(&[id]);
+    }
+
+    fn forget_all(&mut self, ids: &[TopicId]) {
+        let known = ids.iter().filter(|id| self.get(**id).is_some());
+        let gone: HashSet<TopicId> = known.flat_map(|id| self.subtree(*id)).collect();
         self.topics.retain(|id, _| !gone.contains(id));
         let relationships = &mut self.relationships;
         relationships.retain(|r| !gone.contains(&r.from) && !gone.contains(&r.to));
@@ -969,13 +998,34 @@ impl Sheet {
         }
     }
 
+    /// Unlinks subtrees and removes them, without a look at what needs them.
+    pub(crate) fn discard(&mut self, ids: &[TopicId]) {
+        for id in ids {
+            self.detach(*id);
+        }
+        self.forget_all(ids);
+    }
+
     /// Deletes a topic and its subtree. The root cannot be deleted.
     pub fn remove(&mut self, id: TopicId) -> bool {
-        if id == self.root || self.get(id).is_none() {
+        self.remove_all(&[id])
+    }
+
+    /// Deletes several topics and their subtrees at once.
+    pub fn remove_all(&mut self, ids: &[TopicId]) -> bool {
+        let can_go = |id: &TopicId| *id != self.root && self.get(*id).is_some();
+        let mut ids: Vec<TopicId> = ids.iter().copied().filter(can_go).collect();
+        if ids.is_empty() {
             return false;
         }
-        self.detach(id);
-        self.forget(id);
+        let is_sequence = self.is_sequence();
+        if is_sequence {
+            ids.extend(self.release(&ids));
+        }
+        self.discard(&ids);
+        if is_sequence {
+            self.mend();
+        }
         true
     }
 
@@ -987,6 +1037,9 @@ impl Sheet {
         ) else {
             return self.remove(id);
         };
+        if self.is_sequence() {
+            self.drop_branches(id);
+        }
         for (offset, child) in self.topic(id).children.clone().into_iter().enumerate() {
             self.move_to(child, parent, index + 1 + offset);
         }

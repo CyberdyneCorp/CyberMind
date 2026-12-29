@@ -265,7 +265,7 @@ fn unreadable_files_are_errors_not_panics() {
         ("a.cybermind", b"{}"),
         ("a.opml", b"<opml>"),
         ("a.mm", b"<map/>"),
-        ("a.mmd", b"sequenceDiagram\n a->>b: Hi"),
+        ("a.mmd", b"gantt\n title Plan"),
         ("a.exe", b"MZ"),
         ("a.txt", b"\xff\xfe\x00"),
     ] {
