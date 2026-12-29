@@ -6,7 +6,7 @@ CyberMind is usable in full, at no charge, by someone who has no account and run
 ## Requirements
 
 ### Requirement: No account needed
-The app SHALL create, open, edit, save, import and export maps and diagrams without an account, a server or a payment. It SHALL NOT ask the user to sign in unless they choose a feature that needs an account.
+The app SHALL create, open, edit, save, import and export maps and diagrams without an account, a server or a payment. It SHALL NOT ask the user to sign in unless they choose a feature that needs an account. It SHALL NOT show or ask for settings of a server.
 
 #### Scenario: First start without a network
 - **WHEN** a user starts the desktop app for the first time without a network connection

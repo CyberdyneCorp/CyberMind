@@ -59,6 +59,14 @@ An owner enters an address and gets a link to pass on. It works once, for seven 
 ### D10. Connection
 WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit.
 
+### D11. Comments are kept beside the map, not in it
+A thread names the topic, shape or connector it belongs to. Threads live in their own tables, and new ones reach open apps through the same connection. They are not part of the CRDT, so a third role can comment without the right to edit, and a map file that is passed on does not carry a private discussion.
+The relationship model gets `commenter` and `commenter_org` between viewer and editor. Editors and the owner can comment too.
+*Rejected:* comments as fields of a topic. Everyone who may comment would then need the right to change the map.
+
+### D12. Mentions only reach people with access
+The list of people to mention holds those who can open the map. For access through an organization it holds members who have opened the map before, so nobody learns the member list from it.
+
 ## Risks / Trade-offs
 
 - The operator can read shared maps → said plainly in the share dialog and the README; encrypted disks and backups are the operator's task.

@@ -1,7 +1,7 @@
 ## 1. Sheet kinds
-- [ ] 1.1 Move the tree of a sheet into `Body::Map` without a change in behavior; all existing tests pass
+- [ ] 1.1 `diagram` on sheets, connector styles, the new shapes and sizes; all existing tests pass
 - [ ] 1.2 Format version 3, with a test that reads stored version 2 files
-- [ ] 1.3 Diagram model: nodes, connectors, groups, checks for broken references, and edit operations with tests
+- [ ] 1.3 Edit operations for shapes, connectors and groups, and checks for broken values, with tests
 
 ## 2. Drawing and layout
 - [ ] 2.1 Node forms, connectors with marks, labels and routes in the scene

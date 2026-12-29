@@ -11,12 +11,14 @@
 - [ ] 2.4 Share, invite, change and withdraw access, each with a test for the denied case
 - [ ] 2.5 WebSocket relay, storage, compaction and limits
 - [ ] 2.6 Pictures and attached files
+- [ ] 2.7 Comments: threads, replies, mentions, resolving, each with a test for the denied case
 
 ## 3. App
 - [ ] 3.1 Share dialog and joining by invitation
 - [ ] 3.2 Live changes, people and selections, connection state, offline work
 - [ ] 3.3 Marked assistant changes in shared maps
 - [ ] 3.4 Versions in Rustdrive, and "Stop sharing"
+- [ ] 3.5 Comments: marks on the canvas, a panel with threads, what is new since the last visit
 
 ## 4. Finish
 - [ ] 4.1 Container image, compose file for self-hosting, backup and restore instructions

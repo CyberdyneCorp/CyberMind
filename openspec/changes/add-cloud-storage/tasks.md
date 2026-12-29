@@ -2,7 +2,8 @@
 - [ ] 1.1 Verify against a test installation: public client, PKCE, loopback redirect, audience for Rustdrive, refresh
 - [ ] 1.2 `cybermind-cloud`: sign-in, refresh and sign-out, tested with a fake identity service, including wrong state and expired tokens
 - [ ] 1.3 Desktop: system browser, loopback, device code, keychain
-- [ ] 1.4 Web: redirect that brings the open map back
+- [ ] 1.4 "Connect to Cyberdyne" and "Disconnect", as the only entry to the cloud
+- [ ] 1.5 Web: redirect that brings the open map back
 
 ## 2. Files
 - [ ] 2.1 Rustdrive client: folders, open, save, versions, tested with a fake server
@@ -11,7 +12,7 @@
 - [ ] 2.4 Version list with preview and restore
 
 ## 3. Finish
-- [ ] 3.1 Test that a build without a cloud sends nothing and shows no cloud features
+- [ ] 3.1 Test that an app that is not connected sends nothing and shows nothing about servers, also in a build without addresses
 - [ ] 3.2 Propose `If-Match` for uploads to Rustdrive
 - [ ] 3.3 README: privacy, self-hosting, setup of the client and origins
 - [ ] 3.4 Security review of token handling
