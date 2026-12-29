@@ -1,5 +1,5 @@
-# Tests every system and builds its installers. Nothing is published: download
-# the results from the run, then sign and upload them as the README describes.
+# Tests every system and builds its packages. Nothing is signed or published:
+# the results are kept with the run. site/docs/src/releasing.md has the next steps.
 name: packages
 
 on:
@@ -7,8 +7,7 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   build:
@@ -17,23 +16,42 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
     env:
       CYBERMIND_UPDATE_URL: ${{ vars.CYBERMIND_UPDATE_URL }}
       CYBERMIND_UPDATE_KEY: ${{ vars.CYBERMIND_UPDATE_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag is the version in the source
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep --quiet --line-regexp --fixed-strings "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+
       - if: runner.os == 'Linux'
         run: >
           sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwayland-dev
           libx11-xcb-dev libxkbcommon-x11-dev libvulkan1
       - if: runner.os == 'Windows'
         run: choco install innosetup --no-progress -y
-      - run: cargo test --workspace
+
+      # Before the tests, because it takes seconds.
+      - name: Check the licences of all libraries
+        run: python packaging/tests.py && python packaging/licences.py check
+
+      - run: cargo test --locked --workspace --no-fail-fast
       - run: python packaging/package.py build
-      - uses: actions/upload-artifact@v4
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
           path: dist/*
+          if-no-files-found: error
