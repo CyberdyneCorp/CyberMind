@@ -45,3 +45,13 @@ export const test = base.extend({
     expect(problems).toEqual([]);
   },
 });
+
+/** Pages opened from now on cannot draw in 3D. */
+export function withoutWebGL(page) {
+  return page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
+    };
+  });
+}

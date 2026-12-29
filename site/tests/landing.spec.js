@@ -1,6 +1,6 @@
 // The landing page with its 3D map, and without it: everything has to be there in still pictures too.
 
-import { expect, test } from "./site.js";
+import { expect, test, withoutWebGL } from "./site.js";
 
 const STILLS = ".step .still img";
 
@@ -81,12 +81,7 @@ test("stands still with reduced motion, and does not load three.js", async ({ pa
 });
 
 test("works without WebGL", async ({ page }) => {
-  await page.addInitScript(() => {
-    const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
-      return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
-    };
-  });
+  await withoutWebGL(page);
   await page.goto("./");
   await expectStills(page);
 });

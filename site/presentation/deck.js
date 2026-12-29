@@ -198,7 +198,14 @@ function withoutMap() {
   return flat;
 }
 
+function hasWebGL() {
+  const context = document.createElement("canvas").getContext("webgl2");
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return Boolean(context);
+}
+
 async function loadMap() {
+  if (!hasWebGL()) return withoutMap();
   root.classList.add("in-3d");
   try {
     const { Map3d } = await import("./map3d.js");

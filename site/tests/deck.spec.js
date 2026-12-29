@@ -1,6 +1,6 @@
 // The presentation, used from the keyboard as a speaker does.
 
-import { expect, test } from "./site.js";
+import { expect, test, withoutWebGL } from "./site.js";
 
 const slide = (page, number) => page.locator(`[id="${number}"].slide`);
 
@@ -100,6 +100,18 @@ test("gives the keyboard back from the editor, which has no bar of the site", as
   await press(page, "Enter");
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start the editor here" })).toBeFocused();
+});
+
+test("works without WebGL, and then does not load three.js", async ({ page }) => {
+  await withoutWebGL(page);
+  const scripts = [];
+  page.on("request", (request) => scripts.push(request.url()));
+  await page.reload();
+  await press(page, "ArrowRight");
+  await expectSlide(page, 2);
+  await press(page, "o");
+  await expect(page.locator("html")).toHaveClass(/list/);
+  expect(scripts.filter((url) => url.includes("/vendor/three/"))).toEqual([]);
 });
 
 test("is an article with all slides without scripts", async ({ browser, baseURL }) => {
