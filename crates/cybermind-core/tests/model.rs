@@ -96,6 +96,26 @@ fn insert_parent_wraps_a_topic() {
 }
 
 #[test]
+fn insert_parent_keeps_what_covers_the_topic() {
+    let mut sheet = sheet();
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(&sheet, title));
+    let end = sheet.add_summary(&[b], "sum").unwrap();
+    sheet.append(end, TopicTree::new("work"));
+    sheet.add_boundary(&[b]);
+    sheet.add_boundary(&[a, b]);
+    sheet.add_boundary(&[b, c]);
+    let group = sheet.insert_parent(b, Content::titled("group")).unwrap();
+    sheet.validate().unwrap();
+    find(&sheet, "work");
+    let root = sheet.topic(sheet.root);
+    let summary = &root.summaries[0];
+    assert_eq!((summary.first, summary.last), (group, group));
+    let frames = root.boundaries.iter().map(|b| (b.first, b.last));
+    let expected = [(group, group), (a, group), (group, c)];
+    assert_eq!(frames.collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn floating_topics_can_be_detached_and_reattached() {
     let mut sheet = sheet();
     let (a, b) = (find(&sheet, "a"), find(&sheet, "b"));
@@ -236,4 +256,62 @@ fn file_names_cannot_lead_elsewhere() {
     ] {
         assert_eq!(file_name(path), name);
     }
+}
+
+#[test]
+fn ids_are_random_where_several_people_edit() {
+    let mut sheet = sheet();
+    sheet.ids = Ids::random(20, ids::Random::new(7));
+    let tree = TopicTree::new("new").with([TopicTree::new("below")]);
+    let root = sheet.root;
+    let new = sheet.append(root, tree);
+    let copy = sheet.paste(root, vec![sheet.tree(new)], &[])[0];
+    let below = sheet.topic(copy).children[0];
+    sheet.validate().unwrap();
+    for id in [new, copy, below] {
+        assert!(id.0 > 20 && id.0 < 1 << 52, "{id:?}");
+    }
+
+    // Sheets too, because links name them.
+    let mut document = Document::from_sheet(sheet.clone());
+    let chart = document.turn_into_flowchart(0, new);
+    assert!(document.sheets[chart].id > 1000);
+
+    // A file goes on counting, above all ids in use.
+    let json = Document::from_sheet(sheet).to_json().unwrap();
+    let mut read = Document::from_json(&json).unwrap();
+    let next = read.sheets[0].append(root, TopicTree::new("next"));
+    let highest = [new, copy, below].into_iter().max().unwrap();
+    assert!(next > highest);
+    let another = read.sheets[0].append(root, TopicTree::new("another"));
+    assert_eq!(another.0, next.0 + 1);
+}
+
+#[test]
+fn refuses_files_that_leave_no_ids() {
+    let mut json = Document::from_sheet(sheet()).to_json().unwrap();
+    let next = json.rfind("\"next_id\": ").unwrap();
+    let end = json[next..].find('\n').unwrap() + next;
+    json.replace_range(next..end, &format!("\"next_id\": {}", u64::MAX));
+    let refused = Document::from_json(&json).unwrap_err().to_string();
+    assert!(refused.contains("too large"), "{refused}");
+}
+
+#[test]
+fn refuses_to_move_a_topic_into_its_own_summary() {
+    let mut sheet = sheet();
+    let [a, b] = ["a", "b"].map(|title| find(&sheet, title));
+    let summary = sheet.add_summary(&[a], "sum").unwrap();
+    let below = sheet.append(summary, TopicTree::new("below"));
+    let before = sheet.clone();
+    // The summary would go away, and the topic with it.
+    assert!(!sheet.move_to(a, summary, 0));
+    assert!(!sheet.move_to(a, below, 0));
+    assert_eq!(sheet, before);
+
+    // One over several topics stays.
+    sheet.topic_mut(sheet.root).unwrap().summaries[0].last = b;
+    assert!(sheet.move_to(a, below, 0));
+    assert_eq!(titles(&sheet, "below"), ["a"]);
+    sheet.validate().unwrap();
 }

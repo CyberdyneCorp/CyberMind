@@ -1,8 +1,8 @@
 ## 1. Merging
-- [ ] 1.1 `cybermind-sync`: document to CRDT and back without loss, for maps and diagrams
-- [ ] 1.2 Random ids, order keys and the rule for loops
-- [ ] 1.3 Randomized test: several clients edit offline in any order and end up equal, with a valid tree
-- [ ] 1.4 Undo of own changes
+- [x] 1.1 `cybermind-sync`: document to CRDT and back without loss, for maps and diagrams
+- [x] 1.2 Random ids, order keys and the rule for loops
+- [x] 1.3 Randomized test: several clients edit offline in any order and end up equal, with a valid tree
+- [x] 1.4 Undo of own changes
 
 ## 2. Server
 - [ ] 2.1 Crate with layers, settings, health check, migrations and structured logs without map content

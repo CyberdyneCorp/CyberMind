@@ -6,12 +6,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
 use crate::date::Date;
 use crate::diagram::{Connector, Diagram, Part, Row};
+use crate::ids::Ids;
 use crate::original::Original;
 use crate::picture::Picture;
 use crate::target::Target;
@@ -358,6 +359,16 @@ impl Content {
         self.start.is_some() || self.due.is_some()
     }
 
+    /// Checks what does not depend on other topics.
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.image.as_ref().is_none_or(Picture::is_valid),
+            "an image has no size"
+        );
+        ensure!(self.style.size.is_none_or(is_finite), "a size is invalid");
+        Ok(())
+    }
+
     /// What to call the topic in text; pictures often have no title.
     pub fn caption(&self) -> &str {
         if self.title.trim().is_empty() && self.image.is_some() {
@@ -430,6 +441,23 @@ pub struct Relationship {
     pub original: Option<Arc<Original>>,
 }
 
+impl Topic {
+    /// Whether boundaries and summaries cover children, from first to last.
+    fn has_sound_ranges(&self) -> bool {
+        if self.boundaries.is_empty() && self.summaries.is_empty() {
+            return true;
+        }
+        let children = self.children.iter().enumerate();
+        let places: HashMap<TopicId, usize> = children.map(|(at, id)| (*id, at)).collect();
+        let covers = |first, last| {
+            let ends = (places.get(first), places.get(last));
+            matches!(ends, (Some(first), Some(last)) if first <= last)
+        };
+        self.boundaries.iter().all(|b| covers(&b.first, &b.last))
+            && self.summaries.iter().all(|s| covers(&s.first, &s.last))
+    }
+}
+
 /// Something over the children `first..=last` of a [`TopicTree`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span<T> {
@@ -494,6 +522,14 @@ impl TopicTree {
     }
 }
 
+/// Topics that are being added.
+#[derive(Default)]
+pub(crate) struct Copies {
+    pub added: Vec<TopicId>,
+    /// The copy of each topic that was copied.
+    pub of: HashMap<TopicId, TopicId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
     pub title: String,
@@ -520,7 +556,8 @@ pub struct Sheet {
     pub own_theme: Option<Arc<Theme>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Arc<Original>>,
-    pub(crate) next_id: u64,
+    #[serde(rename = "next_id")]
+    pub ids: Ids,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -561,12 +598,16 @@ impl Document {
         for sheet in &mut document.sheets {
             sheet.validate()?;
             if sheet.is_sequence() {
-                sheet.pair_activations();
+                sheet.pair_activations(std::mem::swap);
             }
         }
         document.version = FORMAT_VERSION;
         Ok(document)
     }
+}
+
+fn is_finite((x, y): (f32, f32)) -> bool {
+    x.is_finite() && y.is_finite()
 }
 
 fn is_zero(id: &u64) -> bool {
@@ -613,7 +654,7 @@ impl Sheet {
             theme: String::new(),
             own_theme: None,
             original: None,
-            next_id: 1,
+            ids: Ids::from(1),
         };
         sheet.root = sheet.add_tree(None, tree);
         sheet
@@ -784,10 +825,9 @@ impl Sheet {
     }
 
     fn add_tree(&mut self, parent: Option<TopicId>, tree: TopicTree) -> TopicId {
-        let first = self.next_id;
-        let mut copies = HashMap::new();
+        let mut copies = Copies::default();
         let id = self.add_topics(parent, tree, &mut copies);
-        self.redirect_links(first, &copies);
+        self.redirect_links(&copies);
         id
     }
 
@@ -801,27 +841,30 @@ impl Sheet {
         self.paste_as(parent, trees, lines, HashMap::new())
     }
 
-    /// `copies` has what already stands for topics outside of the trees.
+    /// `known` has what already stands for topics outside of the trees.
     pub(crate) fn paste_as(
         &mut self,
         parent: TopicId,
         trees: Vec<TopicTree>,
         lines: &[Relationship],
-        mut copies: HashMap<TopicId, TopicId>,
+        known: HashMap<TopicId, TopicId>,
     ) -> Vec<TopicId> {
-        let first = self.next_id;
+        let mut copies = Copies {
+            added: Vec::new(),
+            of: known,
+        };
         let mut added = Vec::new();
         for tree in trees {
             let id = self.add_topics(Some(parent), tree, &mut copies);
             self.attach(id, parent, usize::MAX);
             added.push(id);
         }
-        self.redirect_links(first, &copies);
-        self.redirect_parts(first, &copies);
+        self.redirect_links(&copies);
+        self.redirect_parts(&copies);
         let copy = |line: &Relationship| {
             Some(Relationship {
-                from: *copies.get(&line.from)?,
-                to: *copies.get(&line.to)?,
+                from: *copies.of.get(&line.from)?,
+                to: *copies.of.get(&line.to)?,
                 ..line.clone()
             })
         };
@@ -832,14 +875,13 @@ impl Sheet {
         added
     }
 
-    /// For the topics from number `first` on.
-    fn redirect_links(&mut self, first: u64, copies: &HashMap<TopicId, TopicId>) {
-        for new in (first..self.next_id).map(TopicId) {
+    /// Links within the copied topics lead to the copies.
+    fn redirect_links(&mut self, copies: &Copies) {
+        for new in copies.added.iter().copied() {
             let Some(old) = self.content(new).linked_topic() else {
                 continue;
             };
-            // Links within the copied topics lead to the copies.
-            let topic = copies.get(&old).copied().unwrap_or(old);
+            let topic = copies.of.get(&old).copied().unwrap_or(old);
             let link = self.get(topic).map(|_| Target::Topic { topic });
             self.edit(new, |content| content.link = link);
         }
@@ -849,11 +891,12 @@ impl Sheet {
         &mut self,
         parent: Option<TopicId>,
         tree: TopicTree,
-        copies: &mut HashMap<TopicId, TopicId>,
+        copies: &mut Copies,
     ) -> TopicId {
-        let id = TopicId(self.next_id);
-        self.next_id += 1;
-        copies.extend(tree.copy_of.map(|old| (old, id)));
+        let topics = &self.topics;
+        let id = TopicId(self.ids.next(|id| topics.contains_key(&TopicId(id))));
+        copies.added.push(id);
+        copies.of.extend(tree.copy_of.map(|old| (old, id)));
         let children: Vec<_> = tree
             .children
             .into_iter()
@@ -984,7 +1027,7 @@ impl Sheet {
         self.forget_all(&[id]);
     }
 
-    fn forget_all(&mut self, ids: &[TopicId]) {
+    pub(crate) fn forget_all(&mut self, ids: &[TopicId]) {
         let known = ids.iter().filter(|id| self.get(**id).is_some());
         let gone: HashSet<TopicId> = known.flat_map(|id| self.subtree(*id)).collect();
         self.topics.retain(|id, _| !gone.contains(id));
@@ -1020,7 +1063,7 @@ impl Sheet {
         }
         let is_sequence = self.is_sequence();
         if is_sequence {
-            ids.extend(self.release(&ids));
+            ids.extend(self.lone_ends(&ids));
         }
         self.discard(&ids);
         if is_sequence {
@@ -1052,7 +1095,8 @@ impl Sheet {
             || id == parent
             || self.get(id).is_none()
             || self.get(parent).is_none()
-            || self.is_ancestor(id, parent);
+            || self.is_ancestor(id, parent)
+            || self.is_in_summary_of(parent, id);
         if invalid {
             return false;
         }
@@ -1065,6 +1109,17 @@ impl Sheet {
         self.detach(id);
         self.attach(id, parent, index);
         true
+    }
+
+    /// Whether `topic` belongs to a summary that covers only `covered`, and so
+    /// goes away together with it.
+    fn is_in_summary_of(&self, topic: TopicId, covered: TopicId) -> bool {
+        let parent = self.get(covered).and_then(|topic| topic.parent);
+        let summaries = parent.map_or(&[][..], |parent| &self.topic(parent).summaries);
+        summaries.iter().any(|summary| {
+            let only = (summary.first, summary.last) == (covered, covered);
+            only && (summary.topic == topic || self.is_ancestor(summary.topic, topic))
+        })
     }
 
     /// Turns a topic into a floating one at `position`, or moves a floating one.
@@ -1086,6 +1141,18 @@ impl Sheet {
             ..Default::default()
         };
         let inserted = self.insert(parent, index, tree);
+        // Boundaries and summaries go on with the new topic, or those that
+        // cover only `id` would go away.
+        let above = self.topic_mut(parent)?;
+        let frames = above.boundaries.iter_mut();
+        let frames = frames.map(|frame| (&mut frame.first, &mut frame.last));
+        let summaries = above.summaries.iter_mut();
+        let summaries = summaries.map(|summary| (&mut summary.first, &mut summary.last));
+        for end in frames.chain(summaries).flat_map(<[_; 2]>::from) {
+            if *end == id {
+                *end = inserted;
+            }
+        }
         self.move_to(id, inserted, 0);
         Some(inserted)
     }
@@ -1198,6 +1265,10 @@ impl Sheet {
     /// hostile file is rejected instead of hanging or crashing the editor.
     pub fn validate(&self) -> Result<()> {
         ensure!(self.get(self.root).is_some(), "the root topic is missing");
+        ensure!(
+            self.ids.are_sound(),
+            "the topics have ids that are too large"
+        );
         self.look().validate()?;
         let mut seen = HashSet::new();
         let roots = std::iter::once(self.root).chain(self.floating.iter().copied());
@@ -1208,32 +1279,23 @@ impl Sheet {
             };
             ensure!(seen.insert(id), "topic {} appears twice", id.0);
             ensure!(topic.parent == parent, "topic {} has a wrong parent", id.0);
-            ensure!(id.0 < self.next_id, "topic {} has an invalid id", id.0);
-            let covers = |first, last| {
-                let at = |id| topic.children.iter().position(|c| *c == id);
-                matches!((at(first), at(last)), (Some(f), Some(l)) if f <= l)
-            };
+            ensure!(self.ids.covers(id.0), "topic {} has an invalid id", id.0);
             ensure!(
-                topic.boundaries.iter().all(|b| covers(b.first, b.last))
-                    && topic.summaries.iter().all(|s| covers(s.first, s.last)),
+                topic.has_sound_ranges(),
                 "topic {} has a boundary or summary over missing topics",
                 id.0
             );
-            ensure!(
-                topic.content.image.as_ref().is_none_or(Picture::is_valid),
-                "topic {} has an image without a size",
-                id.0
-            );
+            let content = topic.content.validate();
+            content.with_context(|| format!("topic {} is damaged", id.0))?;
             let linked = topic.content.linked_topic();
             ensure!(
                 linked.is_none_or(|id| self.get(id).is_some()),
                 "topic {} links to a missing topic",
                 id.0
             );
-            let sound = |(x, y): (f32, f32)| x.is_finite() && y.is_finite();
             ensure!(
-                topic.position.is_none_or(sound) && topic.content.style.size.is_none_or(sound),
-                "topic {} has an invalid position or size",
+                topic.position.is_none_or(is_finite),
+                "topic {} has an invalid position",
                 id.0
             );
             stack.extend(topic.children.iter().map(|c| (*c, Some(id))));

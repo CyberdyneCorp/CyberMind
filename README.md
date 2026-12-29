@@ -366,6 +366,7 @@ flowchart TD
   and the MCP server both use it.
 - `crates/cybermind-agent`: the conversation with Claude. It hands every tool call to the editor.
 - `crates/cybermind-mcp`: the MCP server, and the connection to the open map (`live.rs`).
+- `crates/cybermind-sync`: merges the changes of several people to one document. The app does not use it yet.
 - `crates/cybermind-update`: finds, checks and installs new versions.
 - `crates/cybermind-app`: the GPUI interface. `editor/` holds the state and panels, `platform/` the
   only code that differs between desktop and web, `commands.rs` the table behind shortcuts, menus

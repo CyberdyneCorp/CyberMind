@@ -111,17 +111,26 @@ impl Document {
     /// links to are not used again.
     pub fn sheet_id(&mut self, index: usize) -> u64 {
         if self.sheets[index].id == 0 {
-            let topics = self.sheets.iter().flat_map(|sheet| sheet.topics.values());
-            let linked = topics.filter_map(|topic| match topic.content.link {
-                Some(Target::Sheet { sheet }) => Some(sheet),
-                _ => None,
-            });
-            let used = self.sheets.iter().map(|sheet| sheet.id).chain(linked);
-            // The largest number that JSON tools read exactly is no concern:
-            // ids count up from one.
-            self.sheets[index].id = used.max().unwrap_or(0).saturating_add(1);
+            self.sheets[index].id = self.new_sheet_id();
         }
         self.sheets[index].id
+    }
+
+    fn new_sheet_id(&mut self) -> u64 {
+        // Someone else may add a sheet at the same moment.
+        let mut sheets = self.sheets.iter_mut();
+        if let Some(id) = sheets.find_map(|sheet| sheet.ids.next_random()) {
+            return id;
+        }
+        let topics = self.sheets.iter().flat_map(|sheet| sheet.topics.values());
+        let linked = topics.filter_map(|topic| match topic.content.link {
+            Some(Target::Sheet { sheet }) => Some(sheet),
+            _ => None,
+        });
+        let used = self.sheets.iter().map(|sheet| sheet.id).chain(linked);
+        // The largest number that JSON tools read exactly is no concern:
+        // ids count up from one.
+        used.max().unwrap_or(0).saturating_add(1)
     }
 
     pub fn sheet_with_id(&self, id: u64) -> Option<usize> {

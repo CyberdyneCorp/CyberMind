@@ -20,16 +20,63 @@ It builds for WebAssembly, and CyberArche runs it in production.
 *Rejected:* our own operations with server ordering. Merging long offline work would be ours to get right.
 
 ### D3. How a map is laid out in the CRDT
-- Each topic, shape and connector is a map of fields. The last change to one field wins, so changing the title and the colour of one topic at the same time keeps both.
-- Notes are shared text and merge by character.
-- A topic stores its parent and an order key between its neighbours. If two moves would form a loop, every client applies the same rule: the later move, by the CRDT's own order, is ignored.
-- Pictures and attached files are sent once, stored by their SHA-256, and referenced from the map.
+All of this is in the crate `cybermind-sync`, which knows nothing of servers and networks.
+- Each topic, shape and connector is a set of fields. If two people change one field at once, everyone sees the same one of the two. Changing the title and the colour of one topic at the same time keeps both. The parts of `markers`, `style`, `diagram` and `part` are fields of their own, such as `style.fill`.
+- All fields are entries of one flat `yrs` map, with names such as `topic/SHEET/ID:title`. The values are JSON texts, the same as in our files.
+  *Rejected:* a `yrs` map inside the map for each topic. If two people bring back the same topic, one of the two maps would replace the other with everything in it.
+- Notes are shared text and merge by character. Even an empty note is there from the beginning, so two people who begin one write into the same text. Undoing a new topic leaves the empty text there, so after redo it is still the one that others wrote into.
+- Labels, stickers, callouts and rows merge by entry. Each entry has a random key and an order key.
+- A topic stores its place in **one** field: its parent, or that it floats, and an order key between its neighbours. Summaries belong to the topic at their end, and boundaries are items of their own with the first and last topic.
+- Whoever begins to insert somewhere puts three characters from their client id into the order key. What they insert right after or before it, also in later changes, keeps the key up to these characters. So what one person inserts in a row stays together when someone else inserts at the same point.
+- Pictures and attached files are sent once, stored by their SHA-256, and referenced from the map. The crate asks for them through the trait `Files`. As long as one is missing, the document has its digest as contents, and `missing_files` names it. A copy remembers every digest it showed in this way, so a topic can be cut or copied before its picture arrives. Another map does not know these digests: the app must not paste a topic with missing files there.
+
+**Loops.** `yrs` has no order of time that everyone shares, so a place also has a number that is greater than those of all moves its author knew, and the spot where the topic was before. In a loop the move with the highest number is ignored, and of equal ones that of the topic with the highest id. The topic goes back to where it was before, or below the root if that was deleted meanwhile. The next change that anyone makes also writes down where such topics are, so they do not move or appear again later. This is no part of that person's undo step.
+
+**Deleting** sets a field `gone-CLIENT`, only on the topmost topic. If several people delete the same topic, it is back when all of them have undone that. Nothing is removed, so undoing it brings back what others changed in the branch, and a topic that someone moved out at the same time stays. An item exists only while the field `made` of its author is there: if the author undoes making it, fields that others changed do not make half an item.
+*Consequence:* deleted content stays in the shared data until the map is shared anew. The size limit counts it.
+
+**From an edit to small changes.** The editor and the assistant change a `Document` as they like, as with `History`. `Shared::change` compares the sheets before and after, and writes only the fields that differ. Topics that were not touched are recognized by their pointer. Entries of lists have no ids in the document, so equal ones are paired first, then connectors between the same shapes, then the rest in order.
+*Rejected:* a CRDT change for each command. Every command and tool would exist twice, and one that was forgotten would lose data without anyone noticing.
+*Consequence:* a change costs time in proportion to the document: for 5000 topics, less than 20 ms here and about 30 ms for a received one.
+
+**Reading always works.** Whatever the app writes at the same time in several places gives a valid document: ranges shrink to the topics that are left and grow again when others come back, a summary over nothing becomes a subtopic, connectors to deleted shapes are not shown, and of the last two sheets, deleted at once, one stays. This matters because a refused update would part people for good. What differs from the fields in this way is written down only when a change would otherwise lead to something else than its author saw.
+
+**Sequence diagrams.** Participants and steps are topics, so they are placed, deleted and brought back like all others. What a step is (`part`) refers to participants and must fit to where the step is, which changes of others can break. After the tree is made, `Sheet::mend` of the core repairs it, the same code as when topics are pasted or deleted. It looks only at the merged tree, so everyone gets the same:
+- Steps of a participant that is gone are not shown. A note across two participants stays at the other one.
+- Participants return to the top, and steps below something that is no fragment to the nearest fragment around it.
+- A fragment that is nested more than 100 deep continues at the top, right after the outermost one it was in. Nothing is lost, and the order stays.
+- A branch is shown only in an alternative or a parallel fragment.
+- An end of an activation that comes to be before its start changes places with it. An end without a start is not shown. A start without an end goes on to the end of the sequence, as in the editor.
+
+Deleting one end of an activation, or a fragment with one of them, deletes both ends, wherever others move them meanwhile. An end moved into a fragment that someone deletes goes with it, and only the start is left.
+
+What is not shown stays in the fields, so undoing a deletion brings back also the messages that others added meanwhile. But a hidden branch or end must not appear because of a change that has nothing to do with it, such as a new start before it. If that would happen, the change also deletes it, as part of its undo step. The same goes for all hidden steps when the sheet becomes another kind of diagram. Steps that others add at that moment are plain shapes there. Messages are never connectors, and a sequence shows no connectors.
+
+If people turn one step into different ones at once, it can lack a field. The app never changes the sort of a step like that, except for the two ends of an activation, which have the same fields. Such a step is hidden rather than refused. Numbering is a field of the diagram, and without a kind the sheet is a map, whatever else is there.
+
+*Rejected:* the whole step as one field. Changing the kind of a message and its recipient at once would lose one of the two.
+*Rejected:* writing down repairs at once. Everyone would write them at the same time, and undoing a deletion would not bring everything back.
+
+**Broken updates.** `receive` refuses what no CyberMind app writes and then leaves the document as it was:
+- A small reader checks the bytes before `yrs` gets them, and allows only the few kinds of content we use.
+- The update is applied to a second copy and read there with `Sheet::validate`. Fields that nobody sees are checked too, or undoing a deletion could be refused later.
+- The same reader finds out what an update builds on or deletes. If something of that has not arrived, the update waits outside the CRDT, up to 1000 updates and 64 MiB, and is not tried before all is there. An update that nobody can complete costs almost nothing.
+- Limits: 8 MiB for one change, 64 MiB for the data of a map without files, 200 000 topics, connectors, boundaries, list entries and sheets together with the deleted ones, 200 levels. What is deeper continues at the root. Undo, and catching up after offline work, can give updates of more than 8 MiB, so `receive` accepts all that fit into a map.
+
+Whether a map is too large depends on the order in which updates arrive, so clients could disagree about the update that crosses the limit. The server decides: it applies every update first, with the same crate, and passes on only what it merged, not what waits. It asks the sender for what is missing. `yrs` can panic on updates that contradict themselves. This is caught, but in the browser it ends the app, which is a second reason for the server to go first. The server must also tie the client id in the updates to the connection; the crate only notices when someone uses its own id.
+
+**New fields.** `parts.rs` takes every struct of the model apart without `..`, and so do the tests. A new field or kind of sheet does not compile until someone has decided how it merges.
 
 ### D4. New ids are random in shared maps
 Ids are random numbers below 2^52, so two people cannot create the same one, and JSON tools still read them exactly. Maps that are not shared keep counting.
+A sheet that is shared keeps the ids it has, so links to its topics stay valid. Only new topics get random ids, and sheets without an id or with that of another sheet.
 
 ### D5. Undo takes back only one's own changes
-In a shared map, undo uses the undo manager of the CRDT, limited to local changes. Snapshots stay in use elsewhere.
+Snapshots stay in use for maps that are not shared. In a shared map, a step knows the value of each field before and after it. Undo gives a field its old value back only if it still has the one from the step. If someone else has changed it since, their value stays. If two people set the same value, it counts as that of the step.
+One change is one step, and changes with the same key (typing, dragging) are one step together, as with `History`. If nothing is left of a step because others have replaced all of it, undo goes on with the step before, so that one press always does something.
+Notes merge by character, so the undo manager of `yrs` takes back changes inside of them.
+*Rejected:* that undo manager for everything. If two people set a field at the same time and the one whose value won undoes it, the manager removes the field instead of restoring it. A topic that both had moved was then lost for everyone.
+An undo that would make the map too large is refused and changes nothing.
 
 ### D6. What is the truth
 While a map is shared, the server's copy is the truth: an update log in PostgreSQL that is compacted regularly. The file in Rustdrive gets **versions** of it. They are written by the app of a participant who may write that file, not by the server.
@@ -57,7 +104,7 @@ An owner enters an address and gets a link to pass on. It works once, for seven 
 `domain`, `application` (use cases and ports) and `adapters` are modules of `cybermind-server`, in the style of the sister projects. Separate crates can follow if it grows.
 
 ### D10. Connection
-WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit.
+WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit. The size limit must let someone catch up after offline work, see D3.
 
 ### D11. Comments are kept beside the map, not in it
 A thread names the topic, shape or connector it belongs to. Threads live in their own tables, and new ones reach open apps through the same connection. They are not part of the CRDT, so a third role can comment without the right to edit, and a map file that is passed on does not carry a private discussion.
@@ -76,7 +123,7 @@ The list of people to mention holds those who can open the map. For access throu
 
 ## Migration Plan
 
-Sharing uploads the map once and gives its items new ids where needed. "Stop sharing" ends all other access and leaves the owner a normal file with the last state.
+Sharing uploads the map once and gives ids to sheets that have none. Topics keep theirs. "Stop sharing" ends all other access and leaves the owner a normal file with the last state.
 
 ## Open Questions
 

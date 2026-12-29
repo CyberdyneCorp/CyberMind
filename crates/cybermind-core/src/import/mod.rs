@@ -20,7 +20,7 @@ pub use text::plain_text;
 pub use xml::{freemind, opml};
 
 /// Deeper trees than this are refused rather than risking a stack overflow.
-pub(crate) const MAX_DEPTH: usize = 200;
+pub const MAX_DEPTH: usize = 200;
 
 /// File extensions [`open`] understands.
 pub const EXTENSIONS: [&str; 10] = [

@@ -4,9 +4,9 @@ use cybermind_core::diagram::{Kind, Part};
 use cybermind_core::{Rect, Sheet, TopicId};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, ExternalPaths, Focusable, FontWeight, MouseButton,
-    Pixels, PlatformTarget, ScrollStrategy, Window, anchored, canvas, deferred, div, fill, outline,
-    px, uniform_list,
+    AnyElement, App, Bounds, Context, ElementId, Entity, ExternalPaths, Focusable, FontWeight,
+    MouseButton, Pixels, PlatformTarget, ScrollStrategy, Window, anchored, canvas, deferred, div,
+    fill, outline, px, uniform_list,
 };
 
 #[cfg(not(target_family = "wasm"))]
@@ -869,7 +869,8 @@ impl OutlineRow {
             None => None,
         };
         div()
-            .id(("outline-row", id.0 as usize))
+            // A `usize` has only 32 bits in the browser.
+            .id(ElementId::NamedInteger("outline-row".into(), id.0))
             .flex()
             .items_center()
             .gap(px(3.))

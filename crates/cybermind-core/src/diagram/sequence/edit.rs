@@ -6,7 +6,7 @@ use std::mem::discriminant;
 use anyhow::{Context, Result, ensure};
 
 use super::{Fragment, MAX_DEPTH, Part};
-use crate::model::{Sheet, TopicId, TopicTree};
+use crate::model::{Content, Copies, Sheet, TopicId, TopicTree};
 
 /// A place in the order of things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +24,14 @@ struct Moving {
     homes: HashSet<Option<TopicId>>,
     /// How deeply fragments are nested in them.
     levels: usize,
+}
+
+/// A place for steps while a sequence is mended.
+#[derive(Default)]
+struct Home {
+    parent: Option<TopicId>,
+    depth: usize,
+    children: Vec<TopicId>,
 }
 
 impl TopicTree {
@@ -141,7 +149,7 @@ impl Sheet {
         for id in ids {
             self.move_to(id, slot.parent, self.slot_index(slot));
         }
-        self.pair_activations();
+        self.pair_activations(std::mem::swap);
         true
     }
 
@@ -235,7 +243,8 @@ impl Sheet {
 
     /// Every end of an activation needs a start before it. Ends without one
     /// change places with a start that has no end, or go if there is none.
-    pub(crate) fn pair_activations(&mut self) {
+    /// `exchange` says what of the two changes places.
+    pub(crate) fn pair_activations(&mut self, exchange: impl Fn(&mut Content, &mut Content)) {
         let pairs = self.activations().into_iter();
         let paired: HashSet<TopicId> = pairs.flat_map(|(start, end)| [start, end]).collect();
         let mut starts: HashMap<TopicId, VecDeque<TopicId>> = HashMap::new();
@@ -251,14 +260,30 @@ impl Sheet {
         for (end, who) in ends {
             match starts.get_mut(&who).and_then(VecDeque::pop_front) {
                 Some(start) => {
-                    let (first, last) = (self.content(start).clone(), self.content(end).clone());
-                    self.edit(end, |content| *content = first);
-                    self.edit(start, |content| *content = last);
+                    let mut contents = [start, end].map(|id| self.content(id).clone());
+                    let [first, last] = &mut contents;
+                    exchange(first, last);
+                    for (id, new) in [start, end].into_iter().zip(contents) {
+                        self.edit(id, |content| *content = new);
+                    }
                 }
                 None => alone.push(end),
             }
         }
-        self.discard(&alone);
+        self.drop_steps(&alone);
+    }
+
+    /// Removes steps that have nothing below them, however many they are.
+    fn drop_steps(&mut self, steps: &[TopicId]) {
+        let gone: HashSet<TopicId> = steps.iter().copied().collect();
+        let parents = steps.iter().filter_map(|id| self.get(*id)?.parent);
+        let parents: HashSet<TopicId> = parents.collect();
+        for parent in parents {
+            if let Some(topic) = self.topic_mut(parent) {
+                topic.children.retain(|child| !gone.contains(child));
+            }
+        }
+        self.forget_all(steps);
     }
 
     /// Changes a step to another one of its sort. The ends of an activation
@@ -365,24 +390,9 @@ impl Sheet {
         sheet
     }
 
-    /// Before topics are removed: returns what has to go with them. Notes
-    /// across two participants stay at the other one.
-    pub(crate) fn release(&mut self, ids: &[TopicId]) -> Vec<TopicId> {
-        let gone = self.below(ids);
-        for step in self.steps() {
-            let Some(Part::Note { side, from, to }) = self.part(step) else {
-                continue;
-            };
-            let left = match (gone.contains(&from), gone.contains(&to)) {
-                (true, false) => to,
-                (false, true) => from,
-                _ => continue,
-            };
-            let (from, to) = (left, left);
-            let part = Part::Note { side, from, to };
-            self.edit(step, |content| content.part = Some(part));
-        }
-        let halves = self.halves(&gone).into_iter();
+    /// The other ends of activations of which one end is removed with `ids`.
+    pub(crate) fn lone_ends(&self, ids: &[TopicId]) -> Vec<TopicId> {
+        let halves = self.halves(&self.below(ids)).into_iter();
         halves.map(|(_, other)| other).collect()
     }
 
@@ -393,36 +403,86 @@ impl Sheet {
         self.discard(&branches);
     }
 
-    /// Takes away what other changes left without sense: steps of participants
-    /// that are gone, branches outside of an alternative and ends of activations
-    /// that never started. Participants return to the top.
-    pub(crate) fn mend(&mut self) {
+    /// Makes a sound sequence of whatever other changes, or those of several
+    /// people at once, have left. The order stays the same:
+    /// - Participants return to the top, and steps to the nearest fragment
+    ///   around them. Fragments that are too deep continue at the top.
+    /// - Notes across a participant that is gone stay at the other one.
+    /// - Steps of participants that are gone, branches outside of an alternative
+    ///   and ends of activations that never started go.
+    pub fn mend(&mut self) {
+        let mut homes = HashMap::from([(self.root, Home::default())]);
         let mut senseless = Vec::new();
         for id in self.shapes() {
-            let Some(topic) = self.get(id) else { continue };
-            let (parent, is_leaf) = (topic.parent, topic.children.is_empty());
-            let makes_sense = match topic.content.part {
-                None => {
-                    if parent != Some(self.root) {
-                        self.move_to(id, self.root, usize::MAX);
-                    }
-                    true
-                }
-                Some(Part::Branch) => {
-                    let around = parent.and_then(|parent| self.fragment(parent));
-                    is_leaf && around.is_some_and(Fragment::has_branches)
-                }
-                Some(part) => {
-                    let known = |id: TopicId| self.get(id).is_some() && self.part(id).is_none();
-                    part.ends().is_none_or(|(a, b)| known(a) && known(b))
-                }
-            };
-            if !makes_sense {
+            let home = self.home(id, &homes);
+            let part = self.part(id);
+            let mended = part.map(|part| self.mended(part, home));
+            if mended == Some(None) {
+                // Keeps its part, or it would look like a participant.
                 senseless.push(id);
+            } else {
+                homes.entry(home).or_default().children.push(id);
+                if mended.is_some_and(|mended| mended != part) {
+                    self.edit(id, |content| content.part = mended.flatten());
+                }
+            }
+            let below = Home {
+                parent: Some(home),
+                depth: homes[&home].depth + 1,
+                children: Vec::new(),
+            };
+            homes.insert(id, below);
+        }
+        for (id, home) in homes {
+            let topic = self.topic(id);
+            if (topic.parent, &topic.children) != (home.parent, &home.children)
+                && let Some(topic) = self.topic_mut(id)
+            {
+                (topic.parent, topic.children) = (home.parent, home.children);
             }
         }
-        self.discard(&senseless);
-        self.pair_activations();
+        self.forget_all(&senseless);
+        // Whatever else the two topics have is not at a wrong place.
+        self.pair_activations(|a, b| std::mem::swap(&mut a.part, &mut b.part));
+    }
+
+    /// Where a participant or step can be, if everything before it has a home.
+    fn home(&self, id: TopicId, homes: &HashMap<TopicId, Home>) -> TopicId {
+        let parent = self.topic(id).parent.unwrap_or(self.root);
+        let Some(part) = self.part(id) else {
+            return self.root;
+        };
+        let holds_steps = parent == self.root || self.fragment(parent).is_some();
+        let nearest = homes[&parent].parent.filter(|_| !holds_steps);
+        let home = nearest.unwrap_or(parent);
+        let is_fragment = matches!(part, Part::Fragment { .. });
+        if is_fragment && homes[&home].depth >= MAX_DEPTH {
+            return self.root;
+        }
+        home
+    }
+
+    /// What is left of a step in `home` without participants that are gone.
+    fn mended(&self, part: Part, home: TopicId) -> Option<Part> {
+        let known = |id: TopicId| {
+            let is_participant = id != self.root && self.get(id)?.content.part.is_none();
+            is_participant.then_some(id)
+        };
+        match part {
+            Part::Branch => {
+                let around = self.fragment(home);
+                around.is_some_and(Fragment::has_branches).then_some(part)
+            }
+            Part::Note { side, from, to } => {
+                let (first, last) = (known(from), known(to));
+                Some(Part::Note {
+                    side,
+                    from: first.or(last)?,
+                    to: last.or(first)?,
+                })
+            }
+            _ => part.with(known),
+        }
     }
 
     /// Copies of the participants that steps need and that are not copied
@@ -481,11 +541,11 @@ impl Sheet {
 
     /// Gives pasted steps the copies of their participants. In other sheets
     /// steps are nothing.
-    pub(crate) fn redirect_parts(&mut self, first: u64, copies: &HashMap<TopicId, TopicId>) {
+    pub(crate) fn redirect_parts(&mut self, copies: &Copies) {
         let is_sequence = self.is_sequence();
-        for new in (first..self.next_id).map(TopicId) {
+        for new in copies.added.iter().copied() {
             let Some(part) = self.part(new) else { continue };
-            let part = part.with(|old| Some(copies.get(&old).copied().unwrap_or(old)));
+            let part = part.with(|old| Some(copies.of.get(&old).copied().unwrap_or(old)));
             self.edit(new, |content| {
                 content.part = part.filter(|_| is_sequence);
             });

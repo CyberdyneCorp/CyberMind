@@ -246,6 +246,12 @@ impl Shape {
     }
 }
 
+/// Whether a place or size in a diagram is far enough for any drawing, and near
+/// enough to calculate with.
+pub fn is_near((x, y): (f32, f32)) -> bool {
+    x.abs() <= 1e6 && y.abs() <= 1e6
+}
+
 /// How several shapes are lined up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
@@ -443,13 +449,11 @@ impl Sheet {
     }
 
     pub(crate) fn is_sound_diagram(&self) -> bool {
-        // Far enough for any drawing, and near enough to calculate with.
-        let near = |(x, y): (f32, f32)| x.abs() <= 1e6 && y.abs() <= 1e6;
         let only_shapes = |topic: &crate::Topic| {
             topic.boundaries.is_empty()
                 && topic.summaries.is_empty()
-                && topic.position.is_none_or(near)
-                && topic.content.style.size.is_none_or(near)
+                && topic.position.is_none_or(is_near)
+                && topic.content.style.size.is_none_or(is_near)
         };
         let hidden = |r: &Relationship| r.from == self.root || r.to == self.root;
         self.floating.is_empty()
