@@ -16,6 +16,8 @@ pub struct Report {
     pub hidden: BTreeMap<&'static str, usize>,
     /// Not in the document any more.
     pub lost: BTreeMap<&'static str, usize>,
+    /// Lines of a text that were left out.
+    pub skipped: Vec<String>,
 }
 
 impl Report {
@@ -24,11 +26,19 @@ impl Report {
         Report {
             hidden: count(topics.flat_map(|topic| hidden_in(&topic.content))),
             lost: count(lost),
+            skipped: Vec::new(),
+        }
+    }
+
+    pub(crate) fn skipped(lines: Vec<String>) -> Self {
+        Report {
+            skipped: lines,
+            ..Report::default()
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.hidden.is_empty() && self.lost.is_empty()
+        self.hidden.is_empty() && self.lost.is_empty() && self.skipped.is_empty()
     }
 }
 

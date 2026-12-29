@@ -121,7 +121,7 @@ fn markdown_title(content: &Content, heading: bool) -> String {
     title
 }
 
-fn markdown_escape(text: &str) -> String {
+pub(super) fn markdown_escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for (index, c) in text.char_indices() {
         let at_start = index == 0 && matches!(c, '#' | '>' | '-' | '+');

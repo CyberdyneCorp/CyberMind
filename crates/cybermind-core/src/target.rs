@@ -1,4 +1,4 @@
-//! Where a topic leads: to a page, another topic or an attached file.
+//! Where a topic leads: to a page, another topic or sheet, or an attached file.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,10 @@ pub enum Target {
     /// Another topic of the same sheet.
     Topic {
         topic: TopicId,
+    },
+    /// Another sheet of the document, by its id.
+    Sheet {
+        sheet: u64,
     },
     File(Attachment),
 }

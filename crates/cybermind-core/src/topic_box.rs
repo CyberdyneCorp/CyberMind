@@ -8,10 +8,13 @@ use crate::geometry::{Point, Rect, pt};
 use crate::math::{self, Formula, Piece};
 use crate::model::{Callout, Content, Flag, Shape};
 use crate::picture::Picture;
+use crate::shapes;
 use crate::target::Target;
-use crate::theme::Theme;
+use crate::theme::{Level, Theme};
 
 const MAX_TEXT_WIDTH: f32 = 340.;
+/// Shapes of diagrams are more compact.
+const SHAPE_TEXT_WIDTH: f32 = 230.;
 const ICON_GAP: f32 = 5.;
 const LABEL_SIZE: f32 = 11.;
 const LABEL_HEIGHT: f32 = 18.;
@@ -32,7 +35,7 @@ pub enum Icon {
     Sticker(String),
     Note,
     Link,
-    /// Leads to another topic.
+    /// Leads to another topic or sheet.
     Jump,
     File,
 }
@@ -55,6 +58,10 @@ pub struct TopicBox {
     /// Dates and labels.
     labels: Vec<(String, f32)>,
     callouts: Vec<Bubble>,
+    /// The content is a strip along the top of a group.
+    header: bool,
+    /// From the middle of the outline to the middle of the content.
+    shift: (f32, f32),
 }
 
 /// The text of a callout.
@@ -95,11 +102,47 @@ pub enum Placed<'a> {
 impl TopicBox {
     pub fn measure(content: &Content, theme: &Theme, depth: usize) -> Self {
         let level = theme.level(depth);
+        let mut topic = TopicBox::filled(content, level, depth < 2, MAX_TEXT_WIDTH);
+        let shape = topic.shape;
+        let (width, height) = topic.content_size();
+        let (pad_x, pad_y) = padding(shape, depth);
+        // Slanted and curved outlines need room for the text's corners.
+        let (grow_x, grow_y) = match shape {
+            Shape::Ellipse => (1.25, 1.35),
+            Shape::Diamond => (1.6, 1.9),
+            _ => (1., 1.),
+        };
+        topic.width = (width * grow_x + pad_x * 2.).max(topic.font_size * 2.);
+        topic.height = height * grow_y + pad_y * 2.;
+        topic
+    }
+
+    /// The box of a shape in a diagram, or the title of a group.
+    pub fn of_shape(content: &Content, level: &Level, group: bool) -> Self {
+        let least = content.style.size.filter(|_| !group).unwrap_or_default();
+        let text_width = SHAPE_TEXT_WIDTH.max(least.0 - 40.);
+        let mut shape = TopicBox::filled(content, level, true, text_width);
+        shape.header = group;
+        let (width, height) = shape.content_size();
+        if group {
+            shape.width = width + 24.;
+            shape.height = height + 10.;
+        } else {
+            let (size, shift) = shapes::room(shape.shape, width, height);
+            shape.width = size.0.max(least.0).max(shape.font_size * 2.);
+            shape.height = size.1.max(least.1);
+            shape.shift = shift;
+        }
+        shape
+    }
+
+    /// Everything but the size.
+    fn filled(content: &Content, level: &Level, centered: bool, text_width: f32) -> Self {
         let style = &content.style;
         let shape = style.shape.unwrap_or(level.shape);
         let font_size = style.font_size.unwrap_or(level.font_size).clamp(8., 96.);
         let bold = style.bold.unwrap_or(level.bold);
-        let max_width = MAX_TEXT_WIDTH.max(font_size * 14.);
+        let max_width = text_width.max(font_size * 14.);
         // Under an image, a missing title takes no space.
         let untitled = content.image.is_some() && content.title.is_empty();
         let lines = if untitled {
@@ -113,31 +156,36 @@ impl TopicBox {
             .chain(&content.labels)
             .map(|label| (label.clone(), font::width(label, LABEL_SIZE, false) + 14.))
             .collect();
-        let mut topic = TopicBox {
+        TopicBox {
             width: 0.,
             height: 0.,
             shape,
             font_size,
             bold,
-            centered: depth < 2 || matches!(shape, Shape::Ellipse | Shape::Diamond),
+            centered: centered || matches!(shape, Shape::Ellipse | Shape::Diamond),
             image: content.image.clone(),
             lines,
             leading: leading_icons(content),
             trailing: trailing_icons(content),
             labels,
             callouts: content.callouts.iter().map(Bubble::new).collect(),
-        };
-        let (width, height) = topic.content_size();
-        let (pad_x, pad_y) = padding(shape, depth);
-        // Slanted and curved outlines need room for the text's corners.
-        let (grow_x, grow_y) = match shape {
-            Shape::Ellipse => (1.25, 1.35),
-            Shape::Diamond => (1.6, 1.9),
-            _ => (1., 1.),
-        };
-        topic.width = (width * grow_x + pad_x * 2.).max(font_size * 2.);
-        topic.height = height * grow_y + pad_y * 2.;
-        topic
+            header: false,
+            shift: (0., 0.),
+        }
+    }
+
+    /// Whether this is the title of a group.
+    pub fn is_header(&self) -> bool {
+        self.header
+    }
+
+    /// The part of an outline that the content is centred in.
+    pub fn room(&self, rect: Rect) -> Rect {
+        if self.header {
+            Rect::new(rect.x, rect.y, rect.w, self.height)
+        } else {
+            rect.translate(self.shift.0, self.shift.1)
+        }
     }
 
     fn icon_size(&self) -> f32 {
@@ -195,6 +243,7 @@ impl TopicBox {
 
     /// Where the title is or would be, for editing it in place.
     pub fn title_area(&self, rect: Rect) -> Rect {
+        let rect = self.room(rect);
         if self.image.is_none() {
             return rect;
         }
@@ -205,6 +254,7 @@ impl TopicBox {
 
     /// Lays the content out inside `rect`, the topic's current outline.
     pub fn place(&self, rect: Rect) -> Vec<Placed<'_>> {
+        let rect = self.room(rect);
         let (_, content_height) = self.content_size();
         let center = rect.center();
         let image_top = center.y - content_height / 2.;
@@ -448,7 +498,9 @@ fn padding(shape: Shape, depth: usize) -> (f32, f32) {
         Shape::Underline => (6., 3.),
         Shape::Plain => (5., 2.),
         Shape::Ellipse | Shape::Diamond => (8., 6.),
-        Shape::Rounded | Shape::Rectangle => (x, y),
+        Shape::Cylinder => (x, y + 7.),
+        // Rare in maps: only after copying from a diagram.
+        _ => (x, y),
     }
 }
 
@@ -469,7 +521,7 @@ fn trailing_icons(content: &Content) -> Vec<Icon> {
     icons.extend((!content.note.trim().is_empty()).then_some(Icon::Note));
     icons.extend(content.link.as_ref().map(|link| match link {
         Target::Address(_) => Icon::Link,
-        Target::Topic { .. } => Icon::Jump,
+        Target::Topic { .. } | Target::Sheet { .. } => Icon::Jump,
         Target::File(_) => Icon::File,
     }));
     icons

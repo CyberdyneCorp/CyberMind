@@ -9,7 +9,8 @@ use anyhow::Result;
 
 use crate::gantt::Gantt;
 use crate::layout::Layout;
-use crate::model::{Document, Sheet, TopicId};
+use crate::mermaid;
+use crate::model::{Content, Document, Sheet, TopicId};
 use crate::scene::Scene;
 
 pub(crate) use image::{OPTIONS as SVG_OPTIONS, formula_png};
@@ -137,6 +138,27 @@ impl Format {
         )
     }
 
+    /// Whether a sheet can be written. Diagrams are no outlines.
+    pub fn fits(self, sheet: &Sheet) -> bool {
+        use Format::*;
+        let outline = matches!(
+            self,
+            MermaidMindmap | PlantUml | Graphviz | Opml | FreeMind | Csv | Text
+        );
+        !(sheet.is_diagram() && outline)
+    }
+
+    /// What the exported file does not have, for the user to know.
+    pub fn missing(self, document: &Document, sheet: &Sheet) -> Option<&'static str> {
+        let is_mermaid = matches!(self, Format::MermaidFlowchart | Format::Markdown);
+        if is_mermaid && sheet.is_diagram() {
+            return Some("Notes, pictures and positions set by hand are not part of Mermaid.");
+        }
+        let has_diagram = document.sheets.iter().any(Sheet::is_diagram);
+        (self == Format::XMind && has_diagram)
+            .then_some("Diagrams are pictures in XMind files and cannot be edited there.")
+    }
+
     /// Whether the whole document is written, not only one sheet.
     pub fn whole_document(self) -> bool {
         matches!(self, Format::CyberMind | Format::XMind)
@@ -155,10 +177,30 @@ pub fn export(
         .sheets
         .get(sheet)
         .ok_or_else(|| anyhow::anyhow!("there is no sheet {sheet}"))?;
+    anyhow::ensure!(
+        format.fits(sheet),
+        "a diagram cannot be exported as {}",
+        format.name()
+    );
+    let named;
+    let (sheet, focus) = if sheet.is_diagram() {
+        named = titled(sheet);
+        (&named, None)
+    } else {
+        (sheet, focus)
+    };
     let root = focus.unwrap_or(sheet.root);
     let text = match format {
         Format::CyberMind => document.to_json()?,
         Format::XMind => return crate::xmind::write(document),
+        Format::Markdown if sheet.is_diagram() => {
+            let title = outline::markdown_escape(&one_line(&sheet.title));
+            format!(
+                "# {title}\n\n```mermaid\n{}```\n",
+                mermaid::flowchart(sheet)
+            )
+        }
+        Format::MermaidFlowchart if sheet.is_diagram() => mermaid::flowchart(sheet),
         Format::Markdown => markdown(sheet, root),
         Format::MermaidMindmap => mermaid_mindmap(sheet, root),
         Format::MermaidFlowchart => mermaid_flowchart(sheet, root),
@@ -183,7 +225,18 @@ pub fn export(
     Ok(text.into_bytes())
 }
 
-fn render(sheet: &Sheet, focus: Option<TopicId>) -> Scene {
+/// The hidden root of a diagram carries the title in formats with text.
+fn titled(sheet: &Sheet) -> Sheet {
+    let mut sheet = sheet.clone();
+    let title = sheet.title.clone();
+    sheet.edit(sheet.root, |content| {
+        *content = Content::default();
+        content.title = title;
+    });
+    sheet
+}
+
+pub(crate) fn render(sheet: &Sheet, focus: Option<TopicId>) -> Scene {
     let theme = sheet.look();
     Scene::build(sheet, theme, &Layout::compute(sheet, theme, focus))
 }
@@ -195,8 +248,14 @@ fn roots(sheet: &Sheet, root: TopicId) -> Vec<TopicId> {
     std::iter::once(root).chain(floating.copied()).collect()
 }
 
-/// Children followed by summary topics.
+/// Children followed by summary topics. Of a diagram, the shapes with more
+/// than its picture can show.
 fn below(sheet: &Sheet, id: TopicId) -> Vec<TopicId> {
+    if sheet.is_diagram() {
+        let mut shapes = sheet.shapes();
+        shapes.retain(|shape| id == sheet.root && !sheet.content(*shape).note.is_empty());
+        return shapes;
+    }
     let topic = sheet.topic(id);
     let summaries = topic.summaries.iter().map(|s| s.topic);
     topic.children.iter().copied().chain(summaries).collect()

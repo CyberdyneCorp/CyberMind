@@ -7,6 +7,7 @@ mod table;
 use std::collections::HashMap;
 
 use crate::color::Color;
+use crate::diagram;
 use crate::geometry::{Point, Rect, pt};
 use crate::model::{Sheet, Structure, Topic, TopicId};
 use crate::theme::Theme;
@@ -93,11 +94,16 @@ pub struct Layout {
     pub order: Vec<TopicId>,
     /// Grids of tables.
     pub cells: Vec<Cell>,
+    /// Lines of a diagram, one for each relationship.
+    pub paths: Vec<diagram::Path>,
 }
 
 impl Layout {
     /// Lays out the whole sheet, or only the branch at `focus`.
     pub fn compute(sheet: &Sheet, theme: &Theme, focus: Option<TopicId>) -> Layout {
+        if sheet.is_diagram() {
+            return diagram::layout::compute(sheet, theme);
+        }
         let focus = focus.filter(|id| sheet.get(*id).is_some());
         let mut builder = Builder {
             sheet,
@@ -150,7 +156,22 @@ impl Layout {
 
     /// Topmost topic at a point.
     pub fn topic_at(&self, point: Point) -> Option<TopicId> {
-        let hit = |id: &&TopicId| self.nodes[*id].rect.contains(point);
+        let hit = |id: &&TopicId| {
+            let rect = self.nodes[*id].rect;
+            let measured = &self.boxes[*id];
+            // Groups react on their title and border, not on their whole area.
+            let is_inside = measured.is_header()
+                && !measured.room(rect).contains(point)
+                && rect.inflate(-6., -6.).contains(point);
+            rect.contains(point) && !is_inside
+        };
+        self.order.iter().rev().find(hit).copied()
+    }
+
+    /// The innermost group of a diagram at a point.
+    pub fn group_at(&self, point: Point) -> Option<TopicId> {
+        let hit =
+            |id: &&TopicId| self.boxes[*id].is_header() && self.nodes[*id].rect.contains(point);
         self.order.iter().rev().find(hit).copied()
     }
 

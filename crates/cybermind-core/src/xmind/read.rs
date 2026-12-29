@@ -476,5 +476,6 @@ fn style(properties: &Value) -> TopicStyle {
         },
         italic: property("fo:font-style") == Some("italic"),
         strike: property("fo:text-decoration") == Some("line-through"),
+        size: None,
     }
 }
