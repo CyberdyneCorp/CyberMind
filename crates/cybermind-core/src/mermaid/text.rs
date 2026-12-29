@@ -110,10 +110,11 @@ pub fn encode_strictly(title: &str) -> String {
     encode_with(title, ":;{}")
 }
 
-/// Plain text for dialects that read it as Markdown. After "style:" or
-/// "classDef:", Mermaid would take the end off a later code.
+/// Plain text for dialects that read it as Markdown, in which a backslash
+/// disappears before many signs. After "style:" or "classDef:", Mermaid would
+/// take the end off a later code.
 pub fn encode_markdown(text: &str) -> String {
-    or_space(coded(escape(text), "*_:"))
+    or_space(coded(escape(text), "*_:\\"))
 }
 
 /// The code of a sign, in text and formulas.

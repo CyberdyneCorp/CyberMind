@@ -181,6 +181,32 @@ fn people_and_labels_are_replaced_where_they_stand() {
     assert_eq!(moved(&all, label("b"), label("b")), all);
 }
 
+/// ` @Ana` was a label called "@Ana", and dropping a card there gave it to Ana.
+#[test]
+fn spaces_before_the_sign_of_a_person_change_nothing() {
+    let ana = task("Hers", Some(false), None, &[" @Ana"]);
+    let free = task("Free", Some(false), None, &[]);
+    let sheet = Sheet::from_tree("t", TopicTree::new("Root").with([ana, free]));
+    assert_eq!(
+        grouped(&sheet, Grouping::Person),
+        ["Ana: Hers", "Nobody: Free"]
+    );
+    assert_eq!(grouped(&sheet, Grouping::Label), ["No label: Hers, Free"]);
+    let content = sheet.content(find(&sheet, "Hers"));
+    assert_eq!(content.people().collect::<Vec<_>>(), ["Ana"]);
+    assert_eq!(content.column(), "");
+    let moved = |to| {
+        let mut content = content.clone();
+        move_card(&mut content, &person("Ana"), &to);
+        content.labels
+    };
+    assert_eq!(moved(person("Ben")), ["@Ben"]);
+    assert_eq!(moved(Group::Person(None)), [""; 0]);
+    let mut content = content.clone();
+    move_card(&mut content, &label("x"), &Group::Label(None));
+    assert_eq!(content.labels, [" @Ana"]);
+}
+
 #[test]
 fn a_moved_card_is_where_it_was_dropped() {
     for by in Grouping::ALL {
@@ -263,6 +289,23 @@ fn odd_files_are_harmless() {
     }
 }
 
+/// A card for each name joined all names again.
+#[test]
+fn a_task_with_thousands_of_names_is_quick() {
+    let names: Vec<String> = (0..5_000).map(|n| format!("@Person {n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let tree = task("Shared", Some(false), None, &names);
+    let sheet = Sheet::from_tree("t", tree);
+    let start = std::time::Instant::now();
+    let shared = Board::new(&sheet, None, Grouping::Person, &[], 0.);
+    assert_eq!(shared.columns.len(), 5_001);
+    assert_eq!(shared.columns[4_999].cards.len(), 1);
+    // The text would have all names for each name.
+    let error = board(&sheet, None, Grouping::Person, Format::MermaidKanban).unwrap_err();
+    assert!(error.to_string().contains("too large"), "{error}");
+    assert!(start.elapsed().as_secs() < 10);
+}
+
 fn kanban_export(sheet: &Sheet, by: Grouping, format: Format) -> Vec<u8> {
     board(sheet, None, by, format).unwrap()
 }
@@ -300,5 +343,26 @@ fn signs_with_a_meaning_in_mermaid_are_written_as_codes() {
         card.trim(),
         "c0t1[\"#quot;a#quot; #42;b#42; #95;c#95; #35;1 #37;%{init#58; {}}#37;% \
          style#58;#35;2 x#95;1\"]@{ assigned: \"O#quot;Hara #92; #42;x#42; $1$\" }"
+    );
+}
+
+/// Markdown took a backslash before another sign as an escape.
+#[test]
+fn backslashes_stay_in_mermaid_boards() {
+    let tree = task(
+        r"\\server\share \*.txt",
+        Some(false),
+        None,
+        &[r"\\server\*"],
+    );
+    let sheet = Sheet::from_tree("t", tree);
+    let text = kanban_export(&sheet, Grouping::Label, Format::MermaidKanban);
+    assert_eq!(
+        String::from_utf8(text).unwrap(),
+        r##"kanban
+  c0["#92;#92;server#92;#42;"]
+    c0t1["#92;#92;server#92;share #92;#42;.txt"]
+  c1["No label"]
+"##
     );
 }

@@ -2,7 +2,7 @@
 
 The timeline already shows the dated topics of a sheet as a second view of the same data: `gantt.rs` in the core computes shapes, `editor/timeline.rs` draws them and turns drags into edits. The board follows the same pattern.
 
-Topics have a to-do mark (none, open, ticked off), progress in eighths, a priority from 1 to 7, and labels, of which those that begin with `@` name people.
+Topics have a to-do mark (none, open, ticked off), progress in eighths, a priority from 1 to 7, and labels, of which those that begin with `@` name people. Spaces around the sign and the name do not count.
 
 ## Goals / Non-Goals
 
@@ -36,7 +36,7 @@ One rule holds for all groupings: afterwards the card is in the column it was dr
 The to-do mark is never added except by "Done", so a topic with progress only stays one. Dropping a card on its own column changes nothing.
 
 ### D3. Cards in several columns
-With people and labels, a task has one card in each of its columns. All of them are framed when the topic is selected; the one that was clicked, or reached with the arrow keys, is the one that moves. The number next to the name of a column counts its cards.
+With people and labels, a task has one card in each of its columns. All of them are framed when the topic is selected; the one that was clicked, or reached with the arrow keys, is the one that moves, and has the stronger frame. So does the last one of several selected topics. The number next to the name of a column counts its cards.
 
 ### D4. Order
 - Progress: to do, in progress, done; always all three.
@@ -57,12 +57,17 @@ Three formats beside the timeline: board as PNG, board as PDF, and Mermaid `kanb
 
 Tried with Mermaid 11:
 - Columns and cards are `id["text"]`. Ids are joined from the column and the topic, because a card can be in several columns.
-- Texts are Markdown there, so `*` and `_` are written as codes. Quotes are codes, too.
+- Texts are Markdown there, so `*`, `_` and backslashes, which disappear before other signs, are written as codes. Quotes are codes, too.
 - Formulas are written as LaTeX, as on the cards of the board itself. Mermaid could draw them, but text with a formula runs out of its card, and one that it cannot read breaks the whole board.
 - `%%{` in any text begins a setting and disappears. This also happened in the exports that exist already and is corrected there, too.
-- `@{ assigned: "Ana, Ben", priority: "High" }` holds people and priority. It is read as YAML, in which a backslash would begin an escape, so that is a code as well.
+- `@{ assigned: "Ana, Ben", priority: "High" }` holds people and priority. It is read as YAML, in which a backslash would begin an escape, but that is a code already.
 - There are five priorities, `Very High` to `Very Low`; 5 to 7 all become `Very Low`.
 - There is no due date. `ticket` is meant for issue numbers and turns into a link, so the date follows the title, as in Markdown exports.
+- A task has a card for each of its names, and each card has all of them. Text over 16 MB is therefore refused; Mermaid itself takes 50,000 letters unless it is set up for more.
+
+### D8. Large files
+What a card shows is worked out once for each topic, not for each of its cards. The editor keeps the board until the sheet, the focused branch, the columns or the height of the window change.
+*Rejected:* a highest number of columns. Tasks of the people beyond it would have to be hidden or shown under "Nobody", which would be wrong.
 
 ## Risks / Trade-offs
 

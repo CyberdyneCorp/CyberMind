@@ -258,7 +258,7 @@ pub fn board(
     let board = Board::new(sheet, focus, by, &[], 0.);
     anyhow::ensure!(!board.is_empty(), "no topic is a to-do or has progress");
     match format {
-        Format::MermaidKanban => Ok(mermaid::kanban(sheet, &board).into_bytes()),
+        Format::MermaidKanban => Ok(mermaid::kanban(sheet, &board)?.into_bytes()),
         Format::BoardPng => png(&board.scene(sheet.look()), 2.),
         Format::BoardPdf => pdf(&board.scene(sheet.look())),
         other => anyhow::bail!("a board cannot be exported as {}", other.name()),

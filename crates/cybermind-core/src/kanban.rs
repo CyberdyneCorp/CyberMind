@@ -7,7 +7,7 @@ use crate::font;
 use crate::gantt::{branch_colors, text_at, words};
 use crate::geometry::{Point, Rect, pt};
 use crate::layout::Layout;
-use crate::model::{Content, Markers, Sheet, TopicId};
+use crate::model::{Content, Markers, Sheet, TopicId, person};
 use crate::scene::{Painter, Primitive, Scene, Stroke};
 use crate::theme::Theme;
 use crate::topic_box::Icon;
@@ -196,8 +196,8 @@ impl Grouping {
 impl Group {
     /// The person or label that a text stands for, unless it is blank.
     fn of(label: &str) -> Option<Group> {
-        let person = label.strip_prefix('@');
-        let name = person.unwrap_or(label).trim();
+        let person = person(label);
+        let name = person.unwrap_or(label.trim());
         let name = (!name.is_empty()).then(|| name.to_owned())?;
         Some(match person {
             Some(_) => Group::Person(Some(name)),
@@ -233,8 +233,8 @@ pub fn move_card(content: &mut Content, from: &Group, to: &Group) {
     match to {
         Group::Progress(state) => state.apply(&mut content.markers),
         Group::Priority(priority) => content.markers.priority = *priority,
-        Group::Person(None) => content.labels.retain(|l| !l.starts_with('@')),
-        Group::Label(None) => content.labels.retain(|l| l.starts_with('@')),
+        Group::Person(None) => content.labels.retain(|l| person(l).is_none()),
+        Group::Label(None) => content.labels.retain(|l| person(l).is_some()),
         Group::Person(Some(name)) => replace(&mut content.labels, from, to, format!("@{name}")),
         Group::Label(Some(name)) => replace(&mut content.labels, from, to, name.clone()),
     }
@@ -293,12 +293,16 @@ impl Board {
             items: Vec::new(),
         };
         let colors = branch_colors(sheet);
+        // A topic can have thousands of names, and a card for each.
+        let mut faces = HashMap::new();
         let mut columns = Vec::new();
         for (index, (group, ids)) in members.into_iter().enumerate() {
             let x = MARGIN + index as f32 * (COLUMN + GAP);
             let mut y = HEADER + SPACE;
             let place = |id: TopicId| {
-                let face = Face::new(sheet.content(id));
+                let face = faces
+                    .entry(id)
+                    .or_insert_with(|| Face::new(sheet.content(id)));
                 let rect = Rect::new(x + SPACE, y, COLUMN - SPACE * 2., face.height());
                 face.draw(&mut painter, rect, colors[&id]);
                 y = rect.bottom() + SPACE;
@@ -468,7 +472,7 @@ impl Face {
         PADDING * 2. + self.title.len() as f32 * Face::LINE + details as f32 * Face::DETAIL
     }
 
-    fn draw(self, painter: &mut Painter, rect: Rect, color: Color) {
+    fn draw(&self, painter: &mut Painter, rect: Rect, color: Color) {
         let theme = painter.theme;
         let fill = theme
             .background

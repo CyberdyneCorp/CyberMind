@@ -44,6 +44,14 @@ The board SHALL be exported as a picture, as PDF and as Mermaid `kanban` text, g
 - **WHEN** a task is called `"a" *b* _c_ #1` and is exported as Mermaid
 - **THEN** the card in the rendered board SHALL say the same
 
+#### Scenario: Backslashes
+- **WHEN** a task is called `\\server\share \*.txt` and is exported as Mermaid
+- **THEN** the card in the rendered board SHALL have all of its backslashes
+
 #### Scenario: Nothing to export
 - **WHEN** a sheet has no tasks and a board is exported
 - **THEN** the export SHALL be refused with an explanation
+
+#### Scenario: Thousands of people
+- **WHEN** a task belongs to so many people that the Mermaid text of the board by person would exceed 16 MB
+- **THEN** that export SHALL be refused with an explanation, and the board SHALL still open without a noticeable wait

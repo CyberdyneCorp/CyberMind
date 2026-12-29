@@ -1,30 +1,47 @@
 //! The board of a sheet as Mermaid `kanban` text, which is only written.
 
+use std::collections::HashMap;
 use std::fmt::Write;
+
+use anyhow::{Result, ensure};
 
 use super::text::encode_markdown;
 use crate::gantt::words;
 use crate::kanban::Board;
 use crate::model::{Content, Sheet};
 
-pub fn kanban(sheet: &Sheet, board: &Board) -> String {
+/// A task with thousands of names is written once for each of them, with all of
+/// them. Mermaid itself gives up far earlier.
+const MOST_TEXT: usize = 16 * 1024 * 1024;
+
+pub fn kanban(sheet: &Sheet, board: &Board) -> Result<String> {
     let mut out = String::from("kanban\n");
+    let mut texts = HashMap::new();
     for (index, column) in board.columns.iter().enumerate() {
         let name = encode_markdown(&column.group.name());
         let _ = writeln!(out, "  c{index}[\"{name}\"]");
         for card in &column.cards {
-            let content = sheet.content(card.id);
-            // With a formula in them, cards do not wrap their text.
-            let mut title = encode_markdown(&words(content.caption()));
-            if let Some(due) = content.due {
-                let _ = write!(title, " (due {due})");
-            }
+            let text = texts
+                .entry(card.id)
+                .or_insert_with(|| card_text(sheet.content(card.id)));
+            let fits = out.len() + text.len() <= MOST_TEXT;
+            ensure!(fits, "this board is too large for Mermaid text");
             // A card can be in several columns, but an id only once.
             let id = format!("c{index}t{}", card.id.0);
-            let _ = writeln!(out, "    {id}[\"{title}\"]{}", details(content));
+            let _ = writeln!(out, "    {id}{text}");
         }
     }
-    out
+    Ok(out)
+}
+
+/// What follows the id of a card.
+fn card_text(content: &Content) -> String {
+    // With a formula in them, cards do not wrap their text.
+    let mut title = encode_markdown(&words(content.caption()));
+    if let Some(due) = content.due {
+        let _ = write!(title, " (due {due})");
+    }
+    format!("[\"{title}\"]{}", details(content))
 }
 
 /// People and priority. This part is YAML.
@@ -32,8 +49,7 @@ fn details(content: &Content) -> String {
     let mut parts = Vec::new();
     let people: Vec<&str> = content.people().collect();
     if !people.is_empty() {
-        // A backslash is special in quotes.
-        let people = encode_markdown(&people.join(", ")).replace('\\', "#92;");
+        let people = encode_markdown(&people.join(", "));
         parts.push(format!("assigned: \"{people}\""));
     }
     if let Some(priority) = content.markers.priority {

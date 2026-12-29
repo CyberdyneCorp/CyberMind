@@ -321,14 +321,14 @@ impl Content {
 
     /// Names of the people a task belongs to.
     pub fn people(&self) -> impl Iterator<Item = &str> {
-        let names = self.labels.iter().filter_map(|l| l.strip_prefix('@'));
-        names.map(str::trim).filter(|name| !name.is_empty())
+        let names = self.labels.iter().filter_map(|l| person(l));
+        names.filter(|name| !name.is_empty())
     }
 
     /// The column of a [`Structure::Matrix`] the topic belongs to.
     pub fn column(&self) -> &str {
         let mut labels = self.labels.iter();
-        labels.find(|l| !l.starts_with('@')).map_or("", |l| l)
+        labels.find(|l| person(l).is_none()).map_or("", |l| l)
     }
 
     /// Moves the end along if the task would end before it starts.
@@ -359,6 +359,11 @@ impl Content {
             &self.title
         }
     }
+}
+
+/// The name in a label that stands for a person, which can be blank.
+pub(crate) fn person(label: &str) -> Option<&str> {
+    label.trim_start().strip_prefix('@').map(str::trim)
 }
 
 /// A titled frame around consecutive children, `first..=last`.
