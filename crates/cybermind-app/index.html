@@ -4,23 +4,29 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=0" />
     <title>CyberMind</title>
+    <meta name="description" content="CyberMind, a mind map and diagram editor that runs in the browser." />
+    <link data-trunk rel="icon" type="image/svg+xml" href="../../packaging/icon.svg" />
     <link data-trunk rel="rust" data-bin="cybermind" data-wasm-opt="s" />
     <style>
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
       html { color-scheme: light dark; }
       body { background: light-dark(#f4f4f7, #16181f); color: light-dark(#23262f, #e4e6ee); font: 15px system-ui, sans-serif; }
       canvas { display: block; touch-action: none; outline: none; }
-      #status { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; pointer-events: none; }
+      #status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; margin: 0; padding: 0 24px; text-align: center; pointer-events: none; }
       /* GPUI adds its own message when neither WebGPU nor WebGL2 is available. */
       body:has(canvas) #status, body:has(> p:not(#status)) #status { display: none; }
     </style>
   </head>
   <body>
-    <p id="status" role="status">Starting CyberMind…</p>
-    <noscript>CyberMind needs JavaScript to load its WebAssembly module.</noscript>
+    <p id="status" role="status">Loading CyberMind…<progress aria-label="Loading"></progress></p>
+    <noscript>
+      <style>#status { display: none; }</style>
+      <p>CyberMind needs JavaScript to load its WebAssembly module.</p>
+    </noscript>
     <script>
       addEventListener("unhandledrejection", () => {
-        document.querySelector("#status").textContent = "CyberMind could not start in this browser.";
+        document.querySelector("#status").textContent =
+          "CyberMind could not start. Check the connection and reload the page, or try another browser.";
       });
     </script>
   </body>
