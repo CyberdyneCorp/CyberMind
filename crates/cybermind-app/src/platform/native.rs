@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use anyhow::{Context, Result, bail, ensure};
 use cybermind_core::Date;
 use cybermind_mcp::Live;
-use cybermind_update::{Installed, Source};
+use cybermind_update::{Installed, Place, Source};
 use futures::FutureExt;
 use futures::channel::{mpsc, oneshot};
 use futures::future::{BoxFuture, LocalBoxFuture};
@@ -216,9 +216,9 @@ pub fn install_update(release: Release) -> BoxFuture<'static, Result<PathBuf>> {
         );
         let archive = release.update.download().await?;
         installed.replace(&archive)?;
-        Ok(match installed {
-            Installed::Bundle(bundle) => bundle,
-            Installed::Folder(_) => program,
+        Ok(match installed.place {
+            Place::Bundle(bundle) => bundle,
+            Place::Folder(_) => program,
         })
     })
 }

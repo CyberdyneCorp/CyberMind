@@ -6,7 +6,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 
-use cybermind_update::{Installed, Source, check, system, to_hex};
+use cybermind_update::{Installed, Place, Source, check, system, to_hex};
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 use zip::CompressionMethod;
@@ -166,7 +166,7 @@ fn a_mac_bundle_is_replaced_as_a_whole() {
     fs::write(&program, "old").unwrap();
     fs::write(bundle.join("Contents/stale"), "").unwrap();
     let installed = Installed::of(&program).unwrap();
-    assert_eq!(installed, Installed::Bundle(bundle.clone()));
+    assert_eq!(installed.place, Place::Bundle(bundle.clone()));
     let new = archive(&[("CyberMind.app/Contents/MacOS/cybermind", "new")]);
     installed.replace(&new).unwrap();
     assert_eq!(fs::read_to_string(&program).unwrap(), "new");
@@ -192,12 +192,38 @@ fn a_bad_archive_leaves_the_old_version() {
     let mut half = archive(&[("A/cybermind", "new"), ("A/large", "0123456789")]);
     let content = half.windows(10).position(|part| part == b"0123456789");
     half[content.unwrap()] = b'x';
-    for bad in [outside, two_tops, half, b"not a zip".to_vec()] {
+    let without_program = archive(&[("A/extra", "new")]);
+    let bad_archives = [
+        outside,
+        two_tops,
+        half,
+        without_program,
+        b"not a zip".to_vec(),
+    ];
+    for bad in bad_archives {
         assert!(installed.replace(&bad).is_err());
         assert_eq!(fs::read_to_string(&program).unwrap(), "old");
         assert_eq!(names(folder.path()), ["cybermind"]);
     }
     assert!(!folder.path().parent().unwrap().join("escaped").exists());
+}
+
+#[test]
+fn an_archive_without_an_app_leaves_the_old_bundle() {
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("My App.app/Contents/MacOS/cybermind");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, "old").unwrap();
+    let installed = Installed::of(&program).unwrap();
+    let a_file = archive(&[("CyberMind.app", "new")]);
+    let an_empty_folder = archive(&[("CyberMind.app/", "")]);
+    let no_program = archive(&[("CyberMind.app/Contents/Info.plist", "new")]);
+    for bad in [a_file, an_empty_folder, no_program] {
+        let error = installed.replace(&bad).unwrap_err();
+        assert!(error.to_string().contains("not contain the app"), "{error}");
+        assert_eq!(fs::read_to_string(&program).unwrap(), "old");
+        assert_eq!(names(folder.path()), ["My App.app"]);
+    }
 }
 
 fn names(folder: &Path) -> Vec<String> {
