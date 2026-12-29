@@ -21,7 +21,7 @@ fn open<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Editor>, &'a mut 
     open_sheet(sheet, cx)
 }
 
-fn sheet(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Sheet {
+pub(super) fn sheet(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Sheet {
     editor.read_with(cx, |editor, _| editor.current().clone())
 }
 
@@ -34,7 +34,7 @@ fn lines(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Vec<String> {
     lines.collect()
 }
 
-fn drag(from: gpui::Point<Pixels>, to: gpui::Point<Pixels>, cx: &mut VisualTestContext) {
+pub(super) fn drag(from: gpui::Point<Pixels>, to: gpui::Point<Pixels>, cx: &mut VisualTestContext) {
     let (left, none) = (MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(from, None, none);
     cx.simulate_mouse_down(from, left, none);
@@ -43,7 +43,7 @@ fn drag(from: gpui::Point<Pixels>, to: gpui::Point<Pixels>, cx: &mut VisualTestC
     cx.simulate_mouse_up(to, left, none);
 }
 
-fn undo_steps(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn undo_steps(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
     editor.update(cx, |editor, _| {
         let steps = std::iter::from_fn(|| editor.history.undo().then_some(())).count();
         for _ in 0..steps {

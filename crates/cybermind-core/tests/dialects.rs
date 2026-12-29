@@ -173,7 +173,7 @@ fn what_has_no_end_is_an_error() {
     for text in ["stateDiagram-v2\n  }\n", "classDiagram\n  }\n"] {
         assert!(Chart::read(text).is_err());
     }
-    assert!(!is_diagram_text("sequenceDiagram\n  A->>B: hi"));
+    assert!(!is_diagram_text("gantt\n  title Plan"));
 }
 
 const ENTITIES: &str = r#"erDiagram

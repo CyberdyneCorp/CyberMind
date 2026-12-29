@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::text::encode;
 use super::{Chart, Colors, Line, Step};
@@ -26,6 +26,7 @@ impl Chart {
         sheet.diagram = Some(Diagram {
             kind,
             direction: self.direction,
+            numbered: self.numbered,
         });
         let known = self.known(sheet);
         let used: HashSet<TopicId> = known.iter().flatten().copied().collect();
@@ -35,7 +36,9 @@ impl Chart {
         }
         for id in sheet.shapes() {
             if !used.contains(&id) {
-                sheet.remove(id);
+                // Steps of a sequence get their participants below.
+                sheet.detach(id);
+                sheet.forget(id);
             }
         }
         let mut ids: Vec<TopicId> = Vec::new();
@@ -49,6 +52,10 @@ impl Chart {
                 None => sheet.append(parent, TopicTree::new("")),
             };
             describe(sheet, id, step, known.is_none());
+            let part = step
+                .part
+                .and_then(|p| p.with(|index| ids.get(index).copied()));
+            sheet.edit(id, |content| content.part = part);
             ids.push(id);
         }
         let mut old = std::mem::take(&mut sheet.relationships);
@@ -61,10 +68,15 @@ impl Chart {
         let mut used = HashSet::new();
         let by_name = self.steps.iter().map(|step| {
             let id = TopicId(step.name.strip_prefix('n')?.parse().ok()?);
-            let is_shape = id != sheet.root && sheet.get(id).is_some();
+            let is_shape =
+                id != sheet.root && sheet.get(id).is_some_and(|t| t.content.part.is_none());
             (is_shape && used.insert(id)).then_some(id)
         });
         let mut known: Vec<Option<TopicId>> = by_name.collect();
+        if self.kind == Kind::Sequence {
+            self.known_steps(sheet, &mut known);
+            return known;
+        }
         let shapes = sheet.shapes();
         // Points and notes have no names in some dialects.
         for (index, step) in self.steps.iter().enumerate() {
@@ -88,6 +100,32 @@ impl Chart {
         }
         known
     }
+
+    /// Steps of a sequence have no names. They are the same if they join the
+    /// same participants and say the same, or else are the next such step.
+    fn known_steps(&self, sheet: &Sheet, known: &mut [Option<TopicId>]) {
+        let mut old = sheet.steps();
+        for with_title in [true, false] {
+            let title = |text: &str| with_title.then(|| encode(text.trim()));
+            let mut same: HashMap<_, VecDeque<TopicId>> = HashMap::new();
+            for id in &old {
+                let key = (sheet.part(*id), title(sheet.content(*id).caption()));
+                same.entry(key).or_default().push_back(*id);
+            }
+            for index in 0..self.steps.len() {
+                let step = &self.steps[index];
+                let Some(part) = step.part.filter(|_| known[index].is_none()) else {
+                    continue;
+                };
+                let part = part.with(|end| known[end]);
+                let key = (part, title(step.title.as_deref().unwrap_or_default()));
+                if part.is_some() {
+                    known[index] = same.get_mut(&key).and_then(VecDeque::pop_front);
+                }
+            }
+            old.retain(|id| !known.contains(&Some(*id)));
+        }
+    }
 }
 
 /// Only changes what the text says differently from how it would be written.
@@ -100,6 +138,7 @@ fn describe(sheet: &mut Sheet, id: TopicId, step: &Step, is_new: bool) {
     let same_title =
         |title: &str, content: &crate::Content| encode(title) == encode(content.caption().trim());
     let colors = step.colors;
+    let is_sequence = sheet.is_sequence();
     let has_rows = sheet.diagram.unwrap_or_default().kind.has_rows();
     sheet.edit(id, |content| {
         if !same_shape {
@@ -115,7 +154,8 @@ fn describe(sheet: &mut Sheet, id: TopicId, step: &Step, is_new: bool) {
             content.rows.clone_from(&step.rows);
             content.stereotype.clone_from(&step.stereotype);
         }
-        if Colors::of(content).css() != colors.css() {
+        // Mermaid has no colours for parts of a sequence.
+        if !is_sequence && Colors::of(content).css() != colors.css() {
             content.style.fill = colors.fill;
             content.style.text = colors.text;
             content.style.branch = colors.line;

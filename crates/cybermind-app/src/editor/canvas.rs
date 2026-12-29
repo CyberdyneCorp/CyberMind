@@ -258,7 +258,7 @@ impl Editor {
     fn overlay_dots(&self, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
         let background = self.theme().background;
         let dots = self.dotted().into_iter().flat_map(|id| self.dots(id));
-        for dot in dots {
+        for dot in dots.chain(self.lifeline_dot()) {
             items.push(Primitive::Rect {
                 rect: Rect::centered(dot, 9. * unit, 9. * unit),
                 radius: 4.5 * unit,
@@ -313,7 +313,10 @@ impl Editor {
                 let (dx, dy) = (at.x - center.x, at.y - center.y);
                 let across =
                     (rect.w / 2. / dx.abs().max(0.01)).min(rect.h / 2. / dy.abs().max(0.01));
-                let start = center.offset(dx * across.min(1.), dy * across.min(1.));
+                let start = match self.current().is_sequence() {
+                    true => pt(center.x, at.y.max(rect.bottom())),
+                    false => center.offset(dx * across.min(1.), dy * across.min(1.)),
+                };
                 items.push(Primitive::Path {
                     segments: vec![Segment::Move(start), Segment::Line(*at)],
                     fill: None,

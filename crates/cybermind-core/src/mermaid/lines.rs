@@ -82,17 +82,22 @@ pub struct Writer<'a> {
 impl<'a> Writer<'a> {
     pub fn new(name: &str, sheet: &'a Sheet, only: Option<HashSet<TopicId>>) -> Writer<'a> {
         let direction = sheet.diagram.unwrap_or_default().direction;
-        let mut writer = Writer {
-            sheet,
-            only,
-            out: format!("{name}\n"),
-        };
+        let mut writer = Writer::plain(name, sheet, only);
         // An empty class diagram is no valid text.
         if direction != Direction::Down || sheet.shapes().is_empty() {
             let code = direction_code(direction).replace("TD", "TB");
             writer.line(1, &format!("direction {code}"));
         }
         writer
+    }
+
+    /// Without the direction, which not every dialect has.
+    pub fn plain(name: &str, sheet: &'a Sheet, only: Option<HashSet<TopicId>>) -> Writer<'a> {
+        Writer {
+            sheet,
+            only,
+            out: format!("{name}\n"),
+        }
     }
 
     pub fn line(&mut self, depth: usize, text: &str) {

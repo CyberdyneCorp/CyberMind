@@ -129,6 +129,9 @@ impl Editor {
         if let Some(id) = self.layout.topic_at(at) {
             return self.press_topic(id, at, extend, event, window, cx);
         }
+        if let (Some((kind, from)), Some(to)) = (self.connecting, self.lifeline_at(at)) {
+            return self.connect_to(kind, from, to, window, cx);
+        }
         if let Some(index) = self.relationship_at(at) {
             self.select(Selection::Relationship(index), cx);
             if event.click_count == 2 {
@@ -233,6 +236,11 @@ impl Editor {
         }
         let at = self.camera.to_map(event.position, self.viewport.get());
         let hovered = self.layout.topic_at(at).or_else(|| self.handle_at(at));
+        let line = self.lifeline_at(at).map(|id| (id, at));
+        if line != self.lifeline {
+            self.lifeline = line;
+            cx.notify();
+        }
         // On the way to the dots around it.
         let hovered = hovered.or_else(|| self.hovered.filter(|id| self.is_around(*id, at)));
         if hovered != self.hovered {

@@ -18,6 +18,9 @@ mod pictures;
 mod rearrange;
 mod remote;
 mod rows;
+mod sequence;
+#[cfg(test)]
+mod sequence_tests;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -31,12 +34,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use cybermind_agent::Model;
-use cybermind_core::diagram::{Kind, Row};
+use cybermind_core::diagram::{Kind, Message, Part, Row, step};
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
-    Content, Document, History, Layout, Rect, Scene, Shape, Sheet, Theme, TopicId, TopicStyle,
-    TopicTree,
+    Content, Document, History, Layout, Point, Rect, Scene, Shape, Sheet, Theme, TopicId,
+    TopicStyle, TopicTree,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -146,6 +149,8 @@ pub struct Editor {
     connecting: Option<(Connect, TopicId)>,
     drag: Drag,
     hovered: Option<TopicId>,
+    /// The lifeline under the pointer, and where on it a message would begin.
+    lifeline: Option<(TopicId, Point)>,
     clipboard: Option<Copied>,
     style_clipboard: Option<TopicStyle>,
 
@@ -280,6 +285,7 @@ impl Editor {
             connecting: None,
             drag: Drag::None,
             hovered: None,
+            lifeline: None,
             clipboard: None,
             style_clipboard: None,
             layout: Rc::default(),
@@ -521,6 +527,12 @@ impl Editor {
             return;
         };
         let sheet = self.current();
+        if sheet.is_sequence() {
+            if let Some(id) = self.step_towards(from.id, dx, dy) {
+                self.reach(id, extend, cx);
+            }
+            return;
+        }
         let center = from.rect.center();
         let related = |id: TopicId| {
             if sheet.is_diagram() {
@@ -561,7 +573,13 @@ impl Editor {
                 Some((distance, node.id))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, id)) = closest else { return };
+        if let Some((_, id)) = closest {
+            self.reach(id, extend, cx);
+        }
+    }
+
+    /// Selects a topic, or adds it to the selection.
+    fn reach(&mut self, id: TopicId, extend: bool, cx: &mut Context<Self>) {
         if extend {
             let mut ids = self.topics().to_vec();
             ids.retain(|other| *other != id);
@@ -737,9 +755,10 @@ impl Editor {
             return;
         }
         let in_diagram = self.in_diagram();
+        let is_sequence = self.current().is_sequence();
         if !command.fits(self.kind()) {
             let here = self.kind().map_or("Mind Map", Kind::name);
-            let name = command.name(in_diagram);
+            let name = command.name(self.kind());
             return self.show_message(format!("“{name}” does nothing in a {here}"), cx);
         }
         if self.run_on_row(command, window, cx) {
@@ -782,6 +801,9 @@ impl Editor {
                 self.edit_selected(cx, |content| content.style = TopicStyle::default())
             }
 
+            Command::AddChild | Command::AddSibling | Command::AddFloating if is_sequence => {
+                self.add_to_sequence(command, window, cx)
+            }
             Command::AddChild | Command::AddSibling | Command::AddFloating if in_diagram => {
                 self.add_shape(command, window, cx)
             }
@@ -806,7 +828,17 @@ impl Editor {
             Command::OpenLink => self.open_link(cx),
             Command::ToggleTask => self.toggle_task(cx),
             Command::Relationship => self.connect(Connect::Line, window, cx),
+            Command::Boundary if is_sequence => self.add_fragment(window, cx),
             Command::Boundary if in_diagram => self.group_shapes(window, cx),
+            Command::AddRemark => self.add_remark(window, cx),
+            Command::AddActivation => self.add_activation(cx),
+            Command::AddBranch => self.add_branch(window, cx),
+            Command::MoveUp | Command::MoveDown if is_sequence => {
+                self.move_steps(command == Command::MoveDown, cx)
+            }
+            Command::MoveLeft | Command::MoveRight => {
+                self.move_aside(command == Command::MoveRight, cx)
+            }
             Command::AddLane => self.add_lane(window, cx),
             Command::AddRow => self.add_row(window, cx),
             Command::MoveUp | Command::MoveDown if in_diagram => {
@@ -982,11 +1014,7 @@ impl Editor {
             Selection::Topics(ids) => {
                 let ids = self.current().topmost(&ids);
                 let next = ids.first().and_then(|id| self.neighbour_after_delete(*id));
-                self.edit(cx, |sheet| {
-                    for id in &ids {
-                        sheet.remove(*id);
-                    }
-                });
+                self.edit(cx, |sheet| sheet.remove_all(&ids));
                 if let Some(next) = next.filter(|id| self.current().get(*id).is_some()) {
                     self.select_topic(next, cx);
                 }
@@ -997,6 +1025,9 @@ impl Editor {
     /// The topic to select once `id` is gone.
     fn neighbour_after_delete(&self, id: TopicId) -> Option<TopicId> {
         let sheet = self.current();
+        if sheet.is_sequence() {
+            return sheet.slot_after(id).before.or(self.previous_shape(id));
+        }
         let parent = sheet.topic(id).parent?;
         let siblings = &sheet.topic(parent).children;
         let neighbour = sheet.index_in_parent(id).and_then(|index| {
@@ -1183,6 +1214,17 @@ impl Editor {
     }
 }
 
+fn begun_sequence(mut sheet: Sheet) -> Sheet {
+    let [from, to] = ["Client", "Server"].map(|title| {
+        let root = sheet.root;
+        sheet.append(root, TopicTree::new(title))
+    });
+    let kind = Message::Call;
+    let call = Part::Message { kind, from, to };
+    sheet.append(sheet.root, step("Request", call));
+    sheet
+}
+
 /// A diagram with something to go on from.
 fn new_diagram(kind: Kind, number: usize) -> Sheet {
     let mut sheet = Sheet::new_diagram(format!("{} {number}", kind.name()), kind);
@@ -1192,13 +1234,14 @@ fn new_diagram(kind: Kind, number: usize) -> Sheet {
         Kind::State => "First State",
         Kind::Entity => "Entity",
         Kind::Class => "Class",
+        Kind::Sequence => return begun_sequence(sheet),
     };
     let mut tree = TopicTree::new(title);
     match kind {
         Kind::Flowchart => tree.content.style.shape = Some(Shape::Pill),
         Kind::Entity => tree.content.rows = vec![Row::parse(kind, "int id PK")],
         Kind::Class => tree.content.rows = vec![Row::parse(kind, "+int id")],
-        Kind::ConceptMap | Kind::State => {}
+        Kind::ConceptMap | Kind::State | Kind::Sequence => {}
     }
     if kind == Kind::State {
         let mut start = TopicTree::new("");

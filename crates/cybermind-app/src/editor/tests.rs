@@ -453,7 +453,7 @@ fn notes_are_edited_in_the_panel(cx: &mut TestAppContext) {
 fn relationships_connect_two_clicked_topics(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
     click(&editor, "A1", cx);
-    run(&editor, Command::Relationship, cx);
+    cx.simulate_keystrokes("alt-j");
     click(&editor, "B", cx);
     let ends = (find(&editor, "A1", cx), find(&editor, "B", cx));
     editor.read_with(cx, |editor, _| {
@@ -572,6 +572,18 @@ pub(super) fn run_every_command(
                 editor.document_changed(cx);
             });
             settle(editor, cx);
+        }
+    }
+}
+
+/// Only the last of two commands would ever run.
+#[test]
+fn no_two_commands_have_the_same_shortcut() {
+    let mut seen = std::collections::HashMap::new();
+    for entry in COMMANDS {
+        for keys in entry.keys {
+            let other = seen.insert(*keys, entry.command);
+            assert_eq!(other, None, "{keys} also means {:?}", entry.command);
         }
     }
 }

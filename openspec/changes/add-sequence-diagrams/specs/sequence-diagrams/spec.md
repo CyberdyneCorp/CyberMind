@@ -13,11 +13,19 @@ A sequence diagram SHALL show participants and actors from left to right and mes
 - **AND** one undo SHALL bring all of them back
 
 ### Requirement: Activations, notes and fragments
-The diagram SHALL support activations, notes beside or across participants, and fragments for loops, alternatives, options, parallel steps and breaks. Fragments SHALL be able to contain fragments.
+The diagram SHALL support activations, notes beside or across participants, and fragments for loops, alternatives, options, parallel steps and breaks. Fragments SHALL be able to contain fragments, at most 100 deep. No edit SHALL leave the end of an activation without its start, or make a diagram that cannot be opened again.
 
 #### Scenario: Alternative with two branches
 - **WHEN** a user adds an alternative with the branches "in stock" and "sold out"
 - **THEN** a frame SHALL surround the steps of both branches, with a line and a title for each
+
+#### Scenario: Move the end of an activation above its start
+- **WHEN** a user drags the end of an activation above the step where it starts
+- **THEN** the activation SHALL go from there to where it started before
+
+#### Scenario: Branches of two fragments
+- **WHEN** a user drags selected branches of two alternatives
+- **THEN** both SHALL stay in their own fragments
 
 ### Requirement: Mermaid sequence diagrams
 The app SHALL read and write `sequenceDiagram`. Writing and reading again SHALL give the same participants and steps. Statements that are not understood SHALL be listed and the rest imported.

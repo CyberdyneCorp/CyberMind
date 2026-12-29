@@ -1,7 +1,7 @@
 //! Everything around the map: toolbar, outline, sheet tabs, overview.
 
-use cybermind_core::diagram::Kind;
-use cybermind_core::{Rect, TopicId};
+use cybermind_core::diagram::{Kind, Part};
+use cybermind_core::{Rect, Sheet, TopicId};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, ExternalPaths, Focusable, FontWeight, MouseButton,
@@ -161,7 +161,7 @@ impl Editor {
     fn render_toolbar(&self, palette: Palette, cx: &Context<Self>) -> impl IntoElement + use<> {
         let in_diagram = self.in_diagram();
         let button = |icon: &str, command: Command, on: bool| {
-            let name = command.name(in_diagram);
+            let name = command.name(self.kind());
             icon_button(
                 name,
                 icon,
@@ -213,6 +213,7 @@ impl Editor {
             .child(button("square-dashed", Command::Boundary, false))
             .children(fitting("braces", Command::Summary, false))
             .children(fitting("columns-3", Command::AddLane, false))
+            .children(fitting("message-square-plus", Command::AddRemark, false))
             .children(fitting("wand-sparkles", Command::TidyUp, false))
             .child(button("square-check", Command::ToggleTask, false))
             .child(button("notebook-pen", Command::EditNote, false))
@@ -293,7 +294,10 @@ impl Editor {
                 OutlineRow {
                     id: *id,
                     depth: self.layout.nodes[id].depth,
-                    title: topic.content.caption().replace('\n', " "),
+                    title: match topic.content.part {
+                        Some(part) if topic.content.title.is_empty() => part.name().to_owned(),
+                        _ => topic.content.caption().replace('\n', " "),
+                    },
                     open: (!sheet.is_diagram() && !topic.children.is_empty())
                         .then_some(!topic.content.collapsed),
                     selected: self.is_selected(*id),
@@ -393,15 +397,10 @@ impl Editor {
             )
         };
         let sheet = self.current();
-        let (count, what) = if sheet.is_diagram() {
-            (sheet.topics.len() - 1, "shapes")
-        } else {
-            (sheet.topics.len(), "topics")
-        };
-        let tasks = sheet.task_progress(sheet.root);
-        let status = match tasks {
-            Some((done, all)) => format!("{done}/{all} done · {count} {what}"),
-            None => format!("{count} {what}"),
+        let size = how_many(sheet);
+        let status = match sheet.task_progress(sheet.root) {
+            Some((done, all)) => format!("{done}/{all} done · {size}"),
+            None => size,
         };
         div()
             .flex()
@@ -657,6 +656,9 @@ impl Editor {
                 Command::Summary,
                 Command::AddLane,
                 Command::AddRow,
+                Command::AddRemark,
+                Command::AddActivation,
+                Command::AddBranch,
                 Command::DeleteSingle,
             ],
             &[
@@ -686,6 +688,7 @@ impl Editor {
             Command::AddDiagram(Kind::State),
             Command::AddDiagram(Kind::Entity),
             Command::AddDiagram(Kind::Class),
+            Command::AddDiagram(Kind::Sequence),
         ]];
         const ON_MAP: &[&[Command]] = &[
             &[
@@ -709,7 +712,7 @@ impl Editor {
             (_, Selection::Row(..)) => ON_ROW,
             _ => ON_MAP,
         };
-        let (kind, in_diagram) = (self.kind(), self.in_diagram());
+        let kind = self.kind();
         let fitting = groups.iter().map(|group| {
             let commands = group.iter().copied();
             let commands = commands.filter(|command| command.fits(kind));
@@ -735,7 +738,7 @@ impl Editor {
                 menu = menu.child(div().h(px(1.)).my(px(4.)).bg(palette.border));
             }
             menu = menu.children(group.into_iter().map(|command| {
-                let name = command.name(in_diagram);
+                let name = command.name(kind);
                 let keys = shortcut(command, cx);
                 div()
                     .id(name)
@@ -758,6 +761,21 @@ impl Editor {
     }
 }
 
+/// How much there is on a sheet. In sequences that is the number of messages.
+pub(super) fn how_many(sheet: &Sheet) -> String {
+    let is_message = |id: &TopicId| matches!(sheet.part(*id), Some(Part::Message { .. }));
+    let (count, what) = if sheet.is_sequence() {
+        let steps = sheet.steps().into_iter();
+        (steps.filter(is_message).count(), "message")
+    } else if sheet.is_diagram() {
+        (sheet.topics.len() - 1, "shape")
+    } else {
+        (sheet.topics.len(), "topic")
+    };
+    let ending = if count == 1 { "" } else { "s" };
+    format!("{count} {what}{ending}")
+}
+
 fn kind_icon(kind: Kind) -> &'static str {
     match kind {
         Kind::Flowchart => "workflow",
@@ -765,6 +783,7 @@ fn kind_icon(kind: Kind) -> &'static str {
         Kind::State => "refresh-cw",
         Kind::Entity => "database",
         Kind::Class => "boxes",
+        Kind::Sequence => "arrow-right-left",
     }
 }
 
