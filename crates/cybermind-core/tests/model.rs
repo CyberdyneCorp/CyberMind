@@ -237,3 +237,42 @@ fn file_names_cannot_lead_elsewhere() {
         assert_eq!(file_name(path), name);
     }
 }
+
+#[test]
+fn ids_are_random_where_several_people_edit() {
+    let mut sheet = sheet();
+    sheet.ids = Ids::random(20, ids::Random::new(7));
+    let tree = TopicTree::new("new").with([TopicTree::new("below")]);
+    let root = sheet.root;
+    let new = sheet.append(root, tree);
+    let copy = sheet.paste(root, vec![sheet.tree(new)], &[])[0];
+    let below = sheet.topic(copy).children[0];
+    sheet.validate().unwrap();
+    for id in [new, copy, below] {
+        assert!(id.0 > 20 && id.0 < 1 << 52, "{id:?}");
+    }
+
+    // Sheets too, because links name them.
+    let mut document = Document::from_sheet(sheet.clone());
+    let chart = document.turn_into_flowchart(0, new);
+    assert!(document.sheets[chart].id > 1000);
+
+    // A file goes on counting, above all ids in use.
+    let json = Document::from_sheet(sheet).to_json().unwrap();
+    let mut read = Document::from_json(&json).unwrap();
+    let next = read.sheets[0].append(root, TopicTree::new("next"));
+    let highest = [new, copy, below].into_iter().max().unwrap();
+    assert!(next > highest);
+    let another = read.sheets[0].append(root, TopicTree::new("another"));
+    assert_eq!(another.0, next.0 + 1);
+}
+
+#[test]
+fn refuses_files_that_leave_no_ids() {
+    let mut json = Document::from_sheet(sheet()).to_json().unwrap();
+    let next = json.rfind("\"next_id\": ").unwrap();
+    let end = json[next..].find('\n').unwrap() + next;
+    json.replace_range(next..end, &format!("\"next_id\": {}", u64::MAX));
+    let refused = Document::from_json(&json).unwrap_err().to_string();
+    assert!(refused.contains("too large"), "{refused}");
+}
