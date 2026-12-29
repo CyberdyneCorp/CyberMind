@@ -3,6 +3,7 @@
 
 use cybermind_core::Shape;
 use cybermind_core::diagram::{Align, Kind};
+use cybermind_core::kanban::Grouping;
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, PlatformTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +67,10 @@ pub enum Command {
     ToggleInspector,
     ToggleMinimap,
     Timeline,
+    Board,
+    GroupCards(Grouping),
+    MoveCardLeft,
+    MoveCardRight,
     Assistant,
     Zen,
     Present,
@@ -348,6 +353,36 @@ pub static COMMANDS: &[Entry] = &[
         G::View,
         &["secondary-shift-g", "f10"],
     ),
+    global(
+        C::Board,
+        "Task Board",
+        G::View,
+        &["secondary-shift-k", "f3"],
+    ),
+    global(
+        C::GroupCards(Grouping::Progress),
+        "Task Board by Progress",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Person),
+        "Task Board by Person",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Priority),
+        "Task Board by Priority",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Label),
+        "Task Board by Label",
+        G::View,
+        &[],
+    ),
     global(C::Assistant, "Assistant", G::View, &["secondary-j"]),
     global(C::Zen, "Zen Mode", G::View, &["secondary-shift-f"]),
     global(C::Present, "Present", G::View, &["secondary-alt-p", "f5"]),
@@ -429,6 +464,18 @@ pub static COMMANDS: &[Entry] = &[
         "Extend Selection Down",
         G::Navigate,
         &["shift-down"],
+    ),
+    on_map(
+        C::MoveCardLeft,
+        "Move Card Left",
+        G::Navigate,
+        &["alt-left"],
+    ),
+    on_map(
+        C::MoveCardRight,
+        "Move Card Right",
+        G::Navigate,
+        &["alt-right"],
     ),
     on_map(C::GoToRoot, "Go to Central Topic", G::Navigate, &["home"]),
     global(C::Cancel, "Cancel", G::Navigate, &["escape"]),

@@ -12,6 +12,8 @@ The same code runs as a native desktop app and in the browser through WebAssembl
 - **Notes** with headings, lists, bold, code, links and equations, written as Markdown.
 - **Tasks**: start and due dates, people (labels that begin with `@`), and a timeline
   (<kbd>F10</kbd>) where you drag bars to plan.
+- **Task board** (<kbd>F3</kbd>): to-dos as cards in columns by progress, person, priority or label.
+  Moving a card changes the topic; see below.
 - **Themes**: ten built in, and your own for all maps.
 - **Assistant**: Claude expands, summarises and reorganises maps, or makes one from a PDF or web
   page; see below.
@@ -30,7 +32,7 @@ The same code runs as a native desktop app and in the browser through WebAssembl
 | | Formats |
 |---|---|
 | Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart, state, ER, class), OPML, FreeMind/Freeplane, plain text |
-| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
+| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), task board (PNG, PDF, Mermaid kanban), HTML, OPML, FreeMind, CSV, plain text |
 
 Indented text and Markdown lists can also be pasted straight into a map.
 
@@ -71,6 +73,20 @@ uses the whole map.
   concurrent regions of a state are not supported.
 - Diagrams export as pictures, PDF, web page, Word, PowerPoint, Mermaid and Markdown. In XMind files
   they are pictures, because XMind has no such diagrams.
+
+## Task board
+
+<kbd>F3</kbd> or <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> shows every topic of the sheet that is a to-do
+or has progress as a card. Nothing is stored twice: the cards are the topics.
+
+- Choose above the board what the columns stand for. With people and labels, a task is in the column of each.
+- Drag a card to another column, or choose one with the arrow keys and move it with <kbd>Alt</kbd>+<kbd>←</kbd>
+  and <kbd>→</kbd>. "Done" ticks the topic off; under a person's name, that person takes the place of the one
+  whose column the card came from; "Nobody" removes all people. Each move is one undo step.
+- Double-click a card to see the topic in the map.
+- Cards are in the order of the map. A focused branch shows only its own tasks.
+- Exports are grouped like the board on screen, and by progress if it is closed. Mermaid text has titles, due
+  dates, people and priority; it is not read back.
 
 ## Assistant
 
@@ -229,7 +245,7 @@ planned order is:
 1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions (done)
 2. `add-structured-diagrams`: state, database and class diagrams (done)
 3. `add-sequence-diagrams`
-4. `add-kanban-view`: the tasks of a map as a board
+4. `add-kanban-view`: the tasks of a sheet as a board (done)
 5. `add-cloud-storage`: "Connect to Cyberdyne", an optional sign-in to keep files in the cloud
 6. `add-collaboration-server`: sharing, comments and co-editing for connected users
 7. `add-embeds`: maps inside CyberArche and other sites

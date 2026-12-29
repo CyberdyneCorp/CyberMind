@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Result;
-use cybermind_core::export::{Format, export};
+use cybermind_core::export::{Format, board, export};
 use cybermind_core::{Document, History, Theme, import};
 use gpui::{AppContext, ClipboardItem, Context, Window};
 use serde::{Deserialize, Serialize};
@@ -213,9 +213,16 @@ impl Editor {
         }
     }
 
+    fn exported(&self, format: Format) -> Result<Vec<u8>> {
+        if format.is_board() {
+            return board(self.current(), self.focus, self.grouping(), format);
+        }
+        export(self.history.document(), self.sheet, self.focus, format)
+    }
+
     /// Writes any format to a place the user chooses.
     pub(super) fn save_as(&mut self, format: Format, cx: &mut Context<Self>) {
-        let bytes = export(self.history.document(), self.sheet, self.focus, format);
+        let bytes = self.exported(format);
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) => return self.show_message(format!("Export failed: {error:#}"), cx),
@@ -269,7 +276,8 @@ impl Editor {
     }
 
     pub(super) fn copy_export(&mut self, format: Format, cx: &mut Context<Self>) {
-        let text = export(self.history.document(), self.sheet, self.focus, format)
+        let text = self
+            .exported(format)
             .and_then(|bytes| Ok(String::from_utf8(bytes)?));
         match text {
             Ok(text) => {

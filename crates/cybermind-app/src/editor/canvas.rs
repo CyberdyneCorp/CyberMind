@@ -64,13 +64,9 @@ impl Editor {
     }
 
     fn canvas_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Pixels(delta) => delta,
-            ScrollDelta::Lines(lines) => gpui::point(px(lines.x * 40.), px(lines.y * 40.)),
-        };
+        let delta = scrolled(event);
         if event.modifiers.platform || event.modifiers.control {
-            let factor = (f32::from(delta.y) * 0.005).clamp(-0.5, 0.5).exp();
-            self.zoom_at(event.position, factor, cx);
+            self.zoom_at(event.position, zoom_factor(delta), cx);
         } else {
             self.pan(delta, cx);
         }
@@ -142,17 +138,22 @@ impl Editor {
         )
     }
 
+    /// The colour of what is selected.
+    pub(super) fn accent(&self) -> Color {
+        Color::hex(if self.theme().is_dark() {
+            0x7a9dff
+        } else {
+            0x3a63e0
+        })
+    }
+
     /// Selection, handles and drag feedback, in map coordinates.
     fn overlay(&self) -> Vec<Primitive> {
         let mut items = Vec::new();
         if self.slide.is_some() {
             return items;
         }
-        let accent = Color::hex(if self.theme().is_dark() {
-            0x7a9dff
-        } else {
-            0x3a63e0
-        });
+        let accent = self.accent();
         let unit = 1. / self.camera.zoom;
         let frame = |rect: Rect, by: f32, width: f32| Primitive::Rect {
             rect: rect.inflate(by * unit, by * unit),
@@ -391,7 +392,7 @@ impl Editor {
     }
 
     /// A label under the pointer naming what is being dragged.
-    fn drag_ghost(
+    pub(super) fn drag_ghost(
         &self,
         ids: &[cybermind_core::TopicId],
         at: Point,
@@ -435,6 +436,18 @@ impl Editor {
             width,
         }));
     }
+}
+
+pub(super) fn scrolled(event: &ScrollEvent) -> gpui::Point<Pixels> {
+    match event.delta {
+        ScrollDelta::Pixels(delta) => delta,
+        ScrollDelta::Lines(lines) => gpui::point(px(lines.x * 40.), px(lines.y * 40.)),
+    }
+}
+
+/// The change of scale for scrolling with Cmd or Ctrl.
+pub(super) fn zoom_factor(delta: gpui::Point<Pixels>) -> f32 {
+    (f32::from(delta.y) * 0.005).clamp(-0.5, 0.5).exp()
 }
 
 fn has_formula(title: &str) -> bool {
