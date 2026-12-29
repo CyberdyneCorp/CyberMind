@@ -142,8 +142,9 @@ impl Picture {
         let largest = (SIDES.1 / long).max(1.);
         let smallest = (SIDES.0 / short).min(1.);
         let factor = factor.clamp(smallest, largest);
-        self.width *= factor;
-        self.height *= factor;
+        // Rounding can end just outside, and files with that do not open.
+        self.width = (self.width * factor).clamp(SIDES.0, SIDES.1);
+        self.height = (self.height * factor).clamp(SIDES.0, SIDES.1);
     }
 
     /// For embedding in SVG and HTML. Not every reader follows the rotation

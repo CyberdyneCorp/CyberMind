@@ -657,6 +657,47 @@ fn pasting_an_image_fills_the_topic_and_then_adds_subtopics(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn dragging_its_corner_resizes_an_image(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    paste_png(&editor, cx);
+    settle(&editor, cx);
+    let b = find(&editor, "B", cx);
+    let size = |editor: &Editor| {
+        let image = editor.current().content(b).image.as_ref().unwrap();
+        (image.width, image.height)
+    };
+    let (corner, zoom) = editor.read_with(cx, |editor, _| {
+        let (_, corner) = editor.image_corner().expect("a corner");
+        let screen = editor.camera.to_screen(corner, editor.viewport.get());
+        (screen, editor.camera.zoom)
+    });
+    let to = corner + point(px(60. * zoom), px(40. * zoom));
+    let drag = |cx: &mut VisualTestContext| {
+        cx.simulate_mouse_down(corner, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    };
+    drag(cx);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(size(editor), (120., 80.), "not before the release");
+        let shown = editor.layout.boxes[&b].image_area(editor.layout.nodes[&b].rect);
+        assert!((shown.unwrap().w - 180.).abs() < 0.5, "{shown:?}");
+    });
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    editor.read_with(cx, |editor, _| {
+        let (width, height) = size(editor);
+        assert!((width - 180.).abs() < 0.5 && (height - 120.).abs() < 0.5);
+    });
+    run(&editor, Command::Undo, cx);
+    editor.read_with(cx, |editor, _| assert_eq!(size(editor), (120., 80.)));
+
+    drag(cx);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    editor.read_with(cx, |editor, _| assert_eq!(size(editor), (120., 80.)));
+}
+
+#[gpui::test]
 fn a_file_that_is_no_image_changes_nothing(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
     let b = find(&editor, "B", cx);
