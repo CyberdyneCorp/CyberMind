@@ -29,11 +29,12 @@ impl Render for Editor {
         self.style_fields(palette, cx);
         self.update_window_title(window);
         let plain = self.zen || self.slide.is_some();
-        let map = match &self.timeline {
-            Some(timeline) => self.render_timeline(timeline, cx).into_any_element(),
-            None => self.render_canvas(cx).into_any_element(),
+        let map = match (&self.timeline, &self.board) {
+            (Some(timeline), _) => self.render_timeline(timeline, cx).into_any_element(),
+            (_, Some(board)) => self.render_board(board, cx).into_any_element(),
+            _ => self.render_canvas(cx).into_any_element(),
         };
-        let show_minimap = self.show_minimap && self.timeline.is_none();
+        let show_minimap = self.show_minimap && self.timeline.is_none() && self.board.is_none();
         let map = div()
             .relative()
             .flex_1()
@@ -226,6 +227,11 @@ impl Editor {
                 "chart-gantt",
                 Command::Timeline,
                 self.timeline.is_some(),
+            ))
+            .child(button(
+                "square-kanban",
+                Command::Board,
+                self.board.is_some(),
             ))
             .child(button("sparkles", Command::Assistant, self.assistant.open))
             .child(button("search", Command::Find, false))
@@ -439,7 +445,7 @@ impl Editor {
                     .w(px(44.))
                     .text_center()
                     .cursor_pointer()
-                    .child(format!("{:.0}%", self.camera.zoom * 100.))
+                    .child(format!("{:.0}%", self.zoom_shown() * 100.))
                     .on_click(run(Command::ZoomReset)),
             )
             .child(icon_button(

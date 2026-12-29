@@ -74,6 +74,7 @@ icons!(
     "square",
     "square-check",
     "square-dashed",
+    "square-kanban",
     "star",
     "strikethrough",
     "trash",

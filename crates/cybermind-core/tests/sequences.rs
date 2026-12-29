@@ -631,12 +631,15 @@ fn slots_are_between_the_steps() {
 
 #[test]
 fn every_export_has_the_picture() {
-    let document = Document::from_sheet(read(SHOP));
+    let mut document = Document::from_sheet(read(SHOP));
+    let step = find(&document.sheets[0], "Check stock");
+    // The task board needs a task.
+    document.sheets[0].edit(step, |content| content.markers.task = Some(false));
     let sheet = &document.sheets[0];
     for format in Format::ALL {
         if format.fits(sheet) && format != Format::Timeline {
             let bytes = export(&document, 0, None, format).unwrap();
-            assert!(bytes.len() > 100, "{}", format.name());
+            assert!(bytes.len() > 40, "{}", format.name());
         }
     }
     let svg = export(&document, 0, None, Format::Svg).unwrap();

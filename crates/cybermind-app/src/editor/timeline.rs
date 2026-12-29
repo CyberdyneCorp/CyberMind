@@ -9,12 +9,12 @@ use cybermind_core::scene::Stroke;
 use cybermind_core::{Content, Date, Gantt, Point, Primitive, TopicId};
 use gpui::prelude::*;
 use gpui::{
-    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollDelta, ScrollEvent,
-    Window, canvas, div, fill, px,
+    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent, Window,
+    canvas, div, fill,
 };
 
 use super::camera::Camera;
-use super::canvas::paint_items;
+use super::canvas::{paint_items, scrolled, zoom_factor};
 use super::{Editor, Selection};
 use crate::commands::Command;
 use crate::platform;
@@ -118,6 +118,7 @@ impl Editor {
         if self.timeline.take().is_none() {
             let first = self.gantt(DAY_WIDTH).first();
             self.timeline = Some(Timeline::new(first));
+            self.board = None;
         }
         cx.notify();
     }
@@ -306,13 +307,9 @@ impl Editor {
         let Some(timeline) = &mut self.timeline else {
             return;
         };
-        let delta = match event.delta {
-            ScrollDelta::Pixels(delta) => delta,
-            ScrollDelta::Lines(lines) => gpui::point(px(lines.x * 40.), px(lines.y * 40.)),
-        };
+        let delta = scrolled(event);
         if event.modifiers.platform || event.modifiers.control {
-            let factor = (f32::from(delta.y) * 0.005).clamp(-0.5, 0.5).exp();
-            timeline.zoom(factor, event.position.x);
+            timeline.zoom(zoom_factor(delta), event.position.x);
         } else {
             timeline.left -= f32::from(delta.x) / timeline.day_width;
             timeline.top -= f32::from(delta.y);
@@ -331,12 +328,7 @@ impl Editor {
         let mut gantt = self.gantt(timeline.day_width);
         let empty = gantt.rows.is_empty();
         let palette = self.palette();
-        let accent = if self.theme().is_dark() {
-            0x7a9dff
-        } else {
-            0x3a63e0
-        };
-        let accent = cybermind_core::Color::hex(accent);
+        let accent = self.accent();
         for row in &gantt.rows {
             if self.is_selected(row.id) {
                 gantt.items.push(Primitive::Rect {

@@ -8,6 +8,7 @@ mod outline;
 use anyhow::Result;
 
 use crate::gantt::Gantt;
+use crate::kanban::{Board, Grouping};
 use crate::layout::Layout;
 use crate::mermaid;
 use crate::model::{Content, Document, Sheet, TopicId};
@@ -37,6 +38,9 @@ pub enum Format {
     Word,
     PowerPoint,
     Timeline,
+    BoardPng,
+    BoardPdf,
+    MermaidKanban,
     Html,
     Opml,
     FreeMind,
@@ -45,7 +49,7 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 18] = [
+    pub const ALL: [Format; 21] = [
         Format::CyberMind,
         Format::XMind,
         Format::Markdown,
@@ -59,6 +63,9 @@ impl Format {
         Format::Word,
         Format::PowerPoint,
         Format::Timeline,
+        Format::BoardPng,
+        Format::BoardPdf,
+        Format::MermaidKanban,
         Format::Html,
         Format::Opml,
         Format::FreeMind,
@@ -81,6 +88,9 @@ impl Format {
             Format::Word => "Word document",
             Format::PowerPoint => "PowerPoint slides",
             Format::Timeline => "Task timeline (PDF)",
+            Format::BoardPng => "Task board (PNG)",
+            Format::BoardPdf => "Task board (PDF)",
+            Format::MermaidKanban => "Mermaid kanban",
             Format::Html => "Web page",
             Format::Opml => "OPML outline",
             Format::FreeMind => "FreeMind / Freeplane",
@@ -94,12 +104,12 @@ impl Format {
             Format::CyberMind => "cybermind",
             Format::XMind => "xmind",
             Format::Markdown => "md",
-            Format::MermaidMindmap | Format::MermaidFlowchart => "mmd",
+            Format::MermaidMindmap | Format::MermaidFlowchart | Format::MermaidKanban => "mmd",
             Format::PlantUml => "puml",
             Format::Graphviz => "dot",
             Format::Svg => "svg",
-            Format::Png => "png",
-            Format::Pdf | Format::Timeline => "pdf",
+            Format::Png | Format::BoardPng => "png",
+            Format::Pdf | Format::Timeline | Format::BoardPdf => "pdf",
             Format::Word => "docx",
             Format::PowerPoint => "pptx",
             Format::Html => "html",
@@ -116,6 +126,9 @@ impl Format {
             Format::MermaidMindmap => "mermaid",
             Format::MermaidFlowchart => "mermaid-flowchart",
             Format::Timeline => "timeline",
+            Format::BoardPng => "board",
+            Format::BoardPdf => "board-pdf",
+            Format::MermaidKanban => "mermaid-kanban",
             other => other.extension(),
         }
     }
@@ -126,7 +139,16 @@ impl Format {
 
     pub fn is_text(self) -> bool {
         use Format::*;
-        !matches!(self, XMind | Png | Pdf | Word | PowerPoint | Timeline)
+        !matches!(
+            self,
+            XMind | Png | Pdf | Word | PowerPoint | Timeline | BoardPng | BoardPdf
+        )
+    }
+
+    /// Whether it shows the board of tasks, see [`board`].
+    pub fn is_board(self) -> bool {
+        use Format::*;
+        matches!(self, BoardPng | BoardPdf | MermaidKanban)
     }
 
     /// Whether images inside topics are part of the format.
@@ -213,6 +235,9 @@ pub fn export(
             anyhow::ensure!(!gantt.rows.is_empty(), "no topic has a start or due date");
             return pdf(&gantt.scene(sheet.look()));
         }
+        Format::BoardPng | Format::BoardPdf | Format::MermaidKanban => {
+            return board(sheet, focus, Grouping::default(), format);
+        }
         Format::Html => html(sheet, root),
         Format::Opml => opml(sheet, root),
         Format::FreeMind => freemind(sheet, root),
@@ -220,6 +245,24 @@ pub fn export(
         Format::Text => plain_text(sheet, root),
     };
     Ok(text.into_bytes())
+}
+
+/// Exports the tasks of a sheet with these columns, in one of the formats for
+/// boards.
+pub fn board(
+    sheet: &Sheet,
+    focus: Option<TopicId>,
+    by: Grouping,
+    format: Format,
+) -> Result<Vec<u8>> {
+    let board = Board::new(sheet, focus, by, &[], 0.);
+    anyhow::ensure!(!board.is_empty(), "no topic is a to-do or has progress");
+    match format {
+        Format::MermaidKanban => Ok(mermaid::kanban(sheet, &board)?.into_bytes()),
+        Format::BoardPng => png(&board.scene(sheet.look()), 2.),
+        Format::BoardPdf => pdf(&board.scene(sheet.look())),
+        other => anyhow::bail!("a board cannot be exported as {}", other.name()),
+    }
 }
 
 /// The hidden root of a diagram carries the title in formats with text.

@@ -105,6 +105,8 @@ See [Desktop](#desktop) for installers and [Web](#web) for the version that runs
 - **Notes** with headings, lists, bold, code, links and equations, written as Markdown.
 - **Tasks**: start and due dates, people (labels that begin with `@`), and a timeline
   (<kbd>F10</kbd>) where you drag bars to plan.
+- **Task board** (<kbd>F3</kbd>): to-dos as cards in columns by progress, person, priority or label.
+  Moving a card changes the topic; see below.
 - **Themes**: ten built in, and your own for all maps.
 - **Assistant**: Claude expands, summarises and reorganises maps, or makes one from a PDF or web
   page; see below.
@@ -123,7 +125,7 @@ See [Desktop](#desktop) for installers and [Web](#web) for the version that runs
 | | Formats |
 |---|---|
 | Open | CyberMind, XMind (current and legacy), Markdown, Mermaid (mindmap, flowchart, state, ER, class, sequence), OPML, FreeMind/Freeplane, plain text |
-| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class, sequence), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), HTML, OPML, FreeMind, CSV, plain text |
+| Export | CyberMind, XMind, Markdown, Mermaid (mindmap, flowchart, state, ER, class, sequence), PlantUML, Graphviz, SVG, PNG, PDF, Word, PowerPoint, timeline (PDF), task board (PNG, PDF, Mermaid kanban), HTML, OPML, FreeMind, CSV, plain text |
 
 Indented text and Markdown lists can also be pasted straight into a map.
 
@@ -202,6 +204,20 @@ uses the whole map.
   concurrent regions of a state are not supported.
 - Diagrams export as pictures, PDF, web page, Word, PowerPoint, Mermaid and Markdown. In XMind files
   they are pictures, because XMind has no such diagrams.
+
+## Task board
+
+<kbd>F3</kbd> or <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> shows every topic of the sheet that is a to-do
+or has progress as a card. Nothing is stored twice: the cards are the topics.
+
+- Choose above the board what the columns stand for. With people and labels, a task is in the column of each.
+- Drag a card to another column, or choose one with the arrow keys and move it with <kbd>Alt</kbd>+<kbd>←</kbd>
+  and <kbd>→</kbd>. "Done" ticks the topic off; under a person's name, that person takes the place of the one
+  whose column the card came from; "Nobody" removes all people. Each move is one undo step.
+- Double-click a card to see the topic in the map.
+- Cards are in the order of the map. A focused branch shows only its own tasks.
+- Exports are grouped like the board on screen, and by progress if it is closed. Mermaid text has titles, due
+  dates, people and priority; it is not read back.
 
 ## Assistant
 
@@ -373,7 +389,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 2 | Flowcharts, swimlanes and concept maps | Done |
 | 3 | State, database and class diagrams | Done |
 | 4 | Sequence diagrams | Done |
-| 5 | Tasks of a map as a kanban board (`add-kanban-view`) | In progress |
+| 5 | Tasks of a map as a kanban board | Done |
 | 6 | Project site with documentation, a presentation and the web app | In progress |
 | 7 | First release with signed installers | Planned |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
@@ -384,7 +400,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 flowchart LR
   maps["Mind maps"]:::done --> flow["Flowcharts"]:::done --> structured["State, database,<br/>class diagrams"]:::done
   structured --> sequence["Sequence diagrams"]:::done
-  maps --> kanban["Kanban board"]:::now
+  maps --> kanban["Kanban board"]:::done
   structured --> site["Project site"]:::now
   structured --> merge["Merging of edits"]:::now
   cloud["Cloud files"]:::next --> server["Sharing, comments,<br/>co-editing"]:::next

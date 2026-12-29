@@ -196,7 +196,7 @@ impl Files {
             replace(&path, &bytes)?;
             return Ok(text(format!("Wrote {}", path.display())));
         }
-        if format == Format::Png {
+        if format.extension() == "png" {
             let data = BASE64_STANDARD.encode(bytes);
             return Ok(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
         }

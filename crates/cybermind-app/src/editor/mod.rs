@@ -11,6 +11,9 @@ mod dialogs;
 mod drag;
 mod files;
 mod inspector;
+mod kanban;
+#[cfg(test)]
+mod kanban_tests;
 mod links;
 mod notes;
 mod panels;
@@ -58,6 +61,7 @@ use dialogs::Dialog;
 use drag::Drag;
 pub use files::Session;
 use inspector::Tab;
+use kanban::BoardView;
 use pictures::Images;
 use remote::Pending;
 use timeline::Timeline;
@@ -176,6 +180,8 @@ pub struct Editor {
     tab: Tab,
     /// Shown instead of the map.
     timeline: Option<Timeline>,
+    /// Also instead of the map; never together with the timeline.
+    board: Option<BoardView>,
     /// Themes the user made, for all maps.
     themes: Vec<Theme>,
     theme_part: themes::Part,
@@ -303,6 +309,7 @@ impl Editor {
             renaming_sheet: None,
             tab: Tab::Style,
             timeline: None,
+            board: None,
             themes: session.themes,
             theme_part: themes::Part::default(),
             show_outline: false,
@@ -605,8 +612,6 @@ impl Editor {
         if sheet.get(id).is_none() || is_sign {
             return;
         }
-        // Titles are edited on the map.
-        self.timeline = None;
         let original = self.current().content(id).title.clone();
         let input = cx.new(|cx| {
             let mut input = TextInput::new(Mode::Title, "Topic", cx);
@@ -618,6 +623,13 @@ impl Editor {
         window.request_virtual_keyboard();
         let events = cx.subscribe_in(&input, window, Self::title_event);
         let merge_key = merge_key.unwrap_or_else(|| format!("title:{}", input.entity_id()));
+        // Titles are edited on the map, where the topic can be in a closed branch.
+        if self.show_map() {
+            self.edit_merged(&merge_key, cx, |sheet| sheet.reveal(id));
+            self.relayout(true);
+            self.select_topic(id, cx);
+            self.center_on(id, cx);
+        }
         self.title_edit = Some(TitleEdit {
             id,
             input,
@@ -751,7 +763,7 @@ impl Editor {
         if self.slide.is_some() && self.run_while_presenting(command, window, cx) {
             return;
         }
-        if self.run_in_timeline(command, cx) {
+        if self.run_in_timeline(command, cx) || self.run_in_board(command, cx) {
             return;
         }
         let in_diagram = self.in_diagram();
@@ -836,7 +848,7 @@ impl Editor {
             Command::MoveUp | Command::MoveDown if is_sequence => {
                 self.move_steps(command == Command::MoveDown, cx)
             }
-            Command::MoveLeft | Command::MoveRight => {
+            Command::MoveLeft | Command::MoveRight if is_sequence => {
                 self.move_aside(command == Command::MoveRight, cx)
             }
             Command::AddLane => self.add_lane(window, cx),
@@ -891,6 +903,11 @@ impl Editor {
             Command::ToggleInspector => self.show_inspector = !self.show_inspector,
             Command::ToggleMinimap => self.show_minimap = !self.show_minimap,
             Command::Timeline => self.toggle_timeline(cx),
+            Command::Board => self.toggle_board(cx),
+            Command::GroupCards(by) => self.group_cards(by, cx),
+            Command::MoveLeft | Command::MoveRight => {
+                self.show_message("Cards are on the task board", cx)
+            }
             Command::Assistant => self.toggle_assistant(window, cx),
             Command::Zen => self.zen = !self.zen,
             Command::Present => self.present(cx),
@@ -1103,6 +1120,11 @@ impl Editor {
         self.select(Selection::Boundary(parent, index), cx);
     }
 
+    /// Leaves the timeline or the board. Returns whether one was open.
+    fn show_map(&mut self) -> bool {
+        self.timeline.take().is_some() | self.board.take().is_some()
+    }
+
     fn focus_on(&mut self, target: Option<TopicId>, cx: &mut Context<Self>) {
         self.focus = target;
         self.relayout(true);
@@ -1181,7 +1203,7 @@ impl Editor {
         self.title_edit = None;
         self.renaming_sheet = None;
         self.connecting = None;
-        self.timeline = None;
+        self.show_map();
         self.shown.clear();
         self.relayout(false);
         let sheet = self.current();
