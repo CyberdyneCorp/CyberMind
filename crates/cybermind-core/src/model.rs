@@ -598,7 +598,7 @@ impl Document {
         for sheet in &mut document.sheets {
             sheet.validate()?;
             if sheet.is_sequence() {
-                sheet.pair_activations();
+                sheet.pair_activations(std::mem::swap);
             }
         }
         document.version = FORMAT_VERSION;
@@ -1027,7 +1027,7 @@ impl Sheet {
         self.forget_all(&[id]);
     }
 
-    fn forget_all(&mut self, ids: &[TopicId]) {
+    pub(crate) fn forget_all(&mut self, ids: &[TopicId]) {
         let known = ids.iter().filter(|id| self.get(**id).is_some());
         let gone: HashSet<TopicId> = known.flat_map(|id| self.subtree(*id)).collect();
         self.topics.retain(|id, _| !gone.contains(id));
@@ -1063,7 +1063,7 @@ impl Sheet {
         }
         let is_sequence = self.is_sequence();
         if is_sequence {
-            ids.extend(self.release(&ids));
+            ids.extend(self.lone_ends(&ids));
         }
         self.discard(&ids);
         if is_sequence {

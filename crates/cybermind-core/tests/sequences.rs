@@ -972,3 +972,85 @@ fn many_steps_change_and_go_at_once() {
     assert_eq!(sheet.steps().len(), 7_500);
     sheet.validate().unwrap();
 }
+
+/// Whatever several people make of a sequence together, all of it becomes sound.
+#[test]
+fn anything_can_be_mended() {
+    let mut seed = 3_u64;
+    let mut random = |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % below.max(1)
+    };
+    for round in 0..500 {
+        let mut sheet = Sheet::new_diagram("Any", Kind::Sequence);
+        let mut ids = vec![sheet.root];
+        // Now and then a long chain.
+        let far = if round % 5 == 0 { 3 } else { 1_000 };
+        for _ in 0..random(300) {
+            let near = ids.len().saturating_sub(far);
+            let parent = ids[near + random(ids.len() - near)];
+            ids.push(sheet.append(parent, TopicTree::new("")));
+        }
+        for id in ids.iter().skip(1) {
+            let mut one = || ids[random(ids.len())];
+            let (from, to, who) = (one(), one(), one());
+            let part = match random(9) {
+                0..3 => None,
+                3 => Some(call(from, to)),
+                4 => Some(Part::Note {
+                    side: Side::Over,
+                    from,
+                    to,
+                }),
+                5 => Some(Part::Activate { who }),
+                6 => Some(Part::Deactivate { who }),
+                7 => Some(Part::Fragment {
+                    kind: Fragment::ALL[random(5)],
+                }),
+                _ => Some(Part::Branch),
+            };
+            sheet.edit(*id, |content| content.part = part);
+        }
+        let before = sheet.clone();
+        sheet.mend();
+        in_short(&sheet);
+        // Nothing that makes sense goes.
+        let kept = |id: &&TopicId| {
+            let part = before.part(**id);
+            part.is_none() || matches!(part, Some(Part::Fragment { .. } | Part::Activate { .. }))
+        };
+        for id in ids.iter().filter(kept) {
+            let ends = before.part(*id).and_then(|part| part.ends());
+            let is_there =
+                ends.is_none_or(|(who, _)| who != before.root && before.part(who).is_none());
+            assert_eq!(sheet.get(*id).is_some(), is_there);
+        }
+        let once = sheet.clone();
+        sheet.mend();
+        assert_eq!(sheet, once);
+    }
+}
+
+/// Someone may do this on purpose.
+#[test]
+fn mending_takes_linear_time() {
+    let mut sheet = Sheet::new_diagram("Large", Kind::Sequence);
+    let fragment = step(
+        "",
+        Part::Fragment {
+            kind: Fragment::Loop,
+        },
+    );
+    let inside = (0..100_000).map(|number| match number % 3 {
+        0 => TopicTree::new("participant"),
+        1 => step("", call(TopicId(99_999_999), TopicId(2))),
+        _ => step("", Part::Deactivate { who: TopicId(3) }),
+    });
+    sheet.append(sheet.root, fragment.with(inside));
+    let begin = std::time::Instant::now();
+    sheet.mend();
+    let time = begin.elapsed();
+    assert_eq!(sheet.participants().len(), 33_334);
+    assert_eq!(sheet.steps().len(), 1);
+    assert!(time.as_secs() < 5, "{time:?}");
+}
