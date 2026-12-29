@@ -1,0 +1,5 @@
+flowchart LR
+  a[Process] --> b(Step) --> c([Start / End]) --> d{Decision}
+  e[/Input or output/] --> f[(Database)] --> g[[Subprocess]] --> h{{Preparation}}
+  i((Connection)) --> j(((Stop))) --> k[\Output\] --> l>Flag]
+  m[/Manual input\] --> n[\Manual work/] --> o@{ shape: doc, label: "Document" } --> p@{ shape: comment, label: "Note" }

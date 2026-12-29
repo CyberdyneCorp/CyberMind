@@ -1,0 +1,17 @@
+erDiagram
+  direction LR
+  Author {
+    int id PK
+    string name
+  }
+  Book {
+    int id PK
+    int author_id FK
+    string isbn UK "as printed on the back"
+  }
+  Loan {
+    int book_id FK
+    date due
+  }
+  Author ||--|{ Book : writes
+  Book ||--o{ Loan : "is lent in"

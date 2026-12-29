@@ -1,0 +1,26 @@
+classDiagram
+  class Sensor {
+    <<interface>>
+    +read() Reading
+  }
+  class Thermometer {
+    -float offset
+    +read() Reading
+  }
+  class RainGauge {
+    -int tips
+    +read() Reading
+    +empty()
+  }
+  class Station {
+    +String name
+    +poll()
+  }
+  class Reading {
+    +float value
+    +Time taken_at
+  }
+  Thermometer ..|> Sensor
+  RainGauge ..|> Sensor
+  Station "1" o-- "*" Sensor : polls
+  Station "1" *-- "*" Reading : keeps

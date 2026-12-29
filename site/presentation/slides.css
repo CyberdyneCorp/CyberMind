@@ -1,0 +1,355 @@
+/* The slides themselves: used by the plain page, the deck and the PDF. Sizes are in em, so each of the
+   three only sets one font size. */
+
+[hidden] {
+  display: none !important;
+}
+
+.slide {
+  padding: var(--space-6) var(--gutter);
+  border-bottom: 1px solid var(--rule);
+}
+
+.content {
+  max-width: 76em;
+  margin-inline: auto;
+}
+
+.slide :is(p, li) {
+  max-width: 32em;
+}
+
+.slide h2 {
+  margin-bottom: 0.4em;
+  font-size: 2.5em;
+}
+
+.slide h1 {
+  max-width: 7em;
+  margin-bottom: 0.25em;
+  font-size: 5em;
+}
+
+.slide .lead {
+  font-size: 1.2em;
+}
+
+.slide :is(picture, figure) {
+  min-width: 0;
+  margin: 0;
+}
+
+.slide img {
+  width: 100%;
+  border-radius: var(--corner);
+}
+
+.slide figcaption {
+  margin-top: 0.5em;
+  color: var(--quiet);
+}
+
+.slide pre {
+  margin: 0 0 1em;
+  padding: 1em 1.2em;
+  font-size: 0.82em;
+}
+
+.slide .button {
+  min-height: 2.6em;
+  font: inherit;
+  font-weight: 600;
+}
+
+.slide ul,
+.slide ol {
+  padding-left: 1.2em;
+}
+
+.slide li + li {
+  margin-top: 0.35em;
+}
+
+/* The map of the talk: in the deck three.js draws it instead. */
+
+.title .content {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+  gap: 0 3em;
+}
+
+.title h1 {
+  align-self: end;
+}
+
+.title .talk {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+}
+
+/* Text beside a picture or list */
+
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 2em 3em;
+  align-items: center;
+}
+
+.wide-right {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+  gap: 2em;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 1.5em;
+  align-items: end;
+  margin-bottom: 1em;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2em;
+  align-items: end;
+  margin-bottom: 1em;
+}
+
+.slide .columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5em 2em;
+  margin: 1.5em 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.columns b {
+  display: block;
+}
+
+.slide .columns li {
+  margin: 0;
+}
+
+.screen img {
+  outline: 1px solid var(--rule);
+}
+
+/* Slide 2: a question, the drawing that answers it, and that drawing */
+
+.drawings {
+  display: grid;
+  gap: 1em;
+  margin: 0;
+}
+
+/* With scripts: one drawing at a time */
+@media screen {
+  .deck .unchosen {
+    display: none !important;
+  }
+}
+
+.drawings > div {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1em;
+}
+
+.drawings dt {
+  align-self: end;
+  font-weight: 600;
+}
+
+.drawings dd {
+  display: contents;
+}
+
+.drawings dd span {
+  align-self: start;
+  color: var(--quiet);
+}
+
+.drawings picture {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.drawings img {
+  width: 100%;
+  height: 5.1em;
+  object-fit: contain;
+}
+
+/* Lists that carry a slide */
+
+.slide .facts,
+.slide .planned {
+  margin: 0;
+  padding: 0 0 0 1.4em;
+  border-left: 0.2em solid var(--branch-2);
+  list-style: none;
+  font-size: 1.15em;
+}
+
+.slide .facts li + li {
+  margin-top: 0.8em;
+}
+
+/* Planned things have an open, dashed line: they are not connected yet. */
+.slide .planned {
+  padding-left: 2.8em;
+  border-left: 0.2em dashed var(--branch-5);
+  list-style: decimal;
+}
+
+.slide .planned li + li {
+  margin-top: 0.7em;
+}
+
+.formats {
+  margin: 0;
+}
+
+.formats dt {
+  font-weight: 600;
+}
+
+.formats dd {
+  margin: 0 0 1em;
+  font-size: 1.1em;
+}
+
+.address {
+  font-weight: 600;
+}
+
+/* Slides 2, 3 and 6 with scripts */
+
+/* Wide and low pictures keep their height, so the title stays close to them. */
+.natural h2 + * {
+  margin-top: 1.6em;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-block: 0.8em;
+}
+
+.choices button {
+  min-height: 2.4em;
+  padding: 0.2em 0.9em;
+  border: var(--line) solid var(--rule);
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.choices button[aria-pressed="true"] {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.form-map {
+  width: 100%;
+  font-family: var(--sans);
+}
+
+.form-map rect {
+  fill: color-mix(in srgb, var(--color) var(--strength), var(--ground));
+}
+
+.form-map path {
+  fill: none;
+  stroke: var(--color);
+}
+
+.form-map text {
+  dominant-baseline: central;
+  fill: var(--ink);
+  text-anchor: middle;
+}
+
+.form-map .solid text {
+  fill: var(--ground);
+  font-weight: 600;
+}
+
+.form-map [data-branch="null"] { --color: var(--ink); }
+.form-map [data-branch="0"] { --color: var(--branch-1); }
+.form-map [data-branch="1"] { --color: var(--branch-2); }
+.form-map [data-branch="2"] { --color: var(--branch-3); }
+.form-map [data-branch="3"] { --color: var(--branch-4); }
+.form-map [data-branch="4"] { --color: var(--branch-5); }
+
+/* Slide 9 with the editor */
+
+.demo-place iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+}
+
+.notes {
+  max-width: 76em;
+  margin: var(--space-4) auto 0;
+}
+
+.notes summary {
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.notes p {
+  margin-top: var(--space-2);
+}
+
+@media screen and (max-width: 48rem) {
+  .side,
+  .pair,
+  .slide .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .title .content {
+    display: block;
+  }
+
+  .slide h1 {
+    font-size: 3.4em;
+  }
+
+  .slide h2 {
+    font-size: 2em;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2em;
+  }
+
+  .row img {
+    max-height: 60vw;
+    object-fit: contain;
+    object-position: left;
+  }
+
+  .drawings > div {
+    display: block;
+  }
+
+  .drawings img {
+    height: auto;
+    max-height: 7em;
+  }
+}

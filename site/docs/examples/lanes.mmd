@@ -1,0 +1,11 @@
+flowchart LR
+  subgraph shop["Shop"]
+    a[Takes the order]
+    d[Hands it over]
+  end
+  subgraph kitchen["Kitchen"]
+    b[Bakes the bread] --> c[Lets it cool]
+  end
+  a --> b
+  c --> d
+  class shop,kitchen lane

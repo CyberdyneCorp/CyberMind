@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>Source of the social preview picture</title>
+    <!-- Serve site/shared, open social/ in a window of 1200 x 630 and save a screenshot as social.png. -->
+    <link rel="stylesheet" href="../tokens.css" />
+    <link rel="stylesheet" href="../base.css" />
+    <style>
+      body {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      header {
+        position: absolute;
+        top: 64px;
+        left: 72px;
+        width: 500px;
+      }
+      .name {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 44px;
+        font: 700 40px/1 var(--display);
+      }
+      h1 {
+        margin-bottom: 24px;
+        font-size: 96px;
+        line-height: 0.95;
+      }
+      .lead {
+        font-size: 27px;
+        line-height: 1.35;
+      }
+      svg {
+        position: absolute;
+        max-width: none;
+      }
+      #map {
+        top: 22px;
+        left: 566px;
+        width: 650px;
+      }
+    </style>
+  </head>
+  <body class="stage">
+    <header>
+      <p class="name"><img src="../logo/mark-white.svg" alt="" width="60" height="60" />CyberMind</p>
+      <h1>One map, many forms</h1>
+      <p class="lead">An open source mind map and diagram editor. Try it in your browser.</p>
+    </header>
+    <svg id="map"></svg>
+    <script type="module" src="social.js"></script>
+  </body>
+</html>

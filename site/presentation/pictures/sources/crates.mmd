@@ -1,0 +1,7 @@
+flowchart TD
+  app["cybermind-app"] --> agent["cybermind-agent"]
+  app --> mcp["cybermind-mcp"]
+  app --> update["cybermind-update"]
+  app --> core["cybermind-core"]
+  agent --> core
+  mcp --> core

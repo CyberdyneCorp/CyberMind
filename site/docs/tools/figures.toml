@@ -1,0 +1,96 @@
+# The pictures of the pages, as {{#include generated/figure-NAME.md}}.
+# `file` is the address in the built book without "-light.svg" and "-dark.svg".
+
+[crates]
+file = "../presentation/pictures/crates"
+alt = "The crate cybermind-app uses agent, mcp, update and core. The crates agent and mcp use core too"
+caption = "Drawn with CyberMind"
+
+[window]
+file = "pictures/app/window"
+type = "webp"
+alt = "The CyberMind window: toolbar on top, a mind map about restoring a lighthouse in the middle, the format panel with shapes and colours on the right, sheet tabs and zoom at the bottom"
+
+[markers]
+file = "pictures/app/markers"
+type = "webp"
+alt = "The Markers tab for the topic Choose a frequency: a to-do from 1 to 4 March 2027, with priority, progress, flags, star and stickers to choose from"
+
+[rows]
+file = "pictures/app/rows"
+type = "webp"
+alt = "A database diagram with Author, Book and Loan. The attribute author_id is selected, and the panel on the right shows its text and the keys Primary key, Foreign key and Unique"
+
+[export]
+file = "pictures/app/export"
+type = "webp"
+alt = "The Export dialog for a mind map with eighteen formats. Text formats have a button that copies instead of saving"
+
+[assistant]
+file = "pictures/app/assistant"
+type = "webp"
+alt = "The Assistant panel before the first use. It says what is sent to Anthropic and asks for an API key"
+
+[timeline]
+file = "../shared/pictures/app/timeline"
+type = "webp"
+alt = "The task timeline of a map about a community radio, with one bar for each topic that has dates"
+
+[commands]
+file = "../shared/pictures/app/commands"
+type = "webp"
+alt = "The command palette, a list of commands with their shortcuts and a field to search them"
+
+[reef]
+file = "../shared/pictures/maps/reef"
+alt = "Mind map of a coral reef survey with stickers, to-dos, a frame around two topics, a summary, a formula and a dashed relationship"
+caption = "A frame, a summary, a relationship, to-dos, stickers and a formula in one map."
+
+[bridges]
+file = "../shared/pictures/maps/bridges"
+alt = "Matrix that compares four kinds of bridge. Each bridge is a row and each label a column"
+caption = "A matrix: subtopics of the centre are the rows, labels are the columns."
+
+[waves]
+file = "../shared/pictures/maps/waves"
+alt = "Logic chart of wave formulas, typeset from LaTeX"
+
+[repair]
+file = "../shared/pictures/diagrams/repair-swimlanes"
+alt = "Swimlanes of a radio repair: visitor, front desk and workshop, with arrows that cross from lane to lane"
+
+[order]
+file = "pictures/order"
+alt = "Flowchart: an order arrives, a decision asks if it is in stock, then the parcel is packed, a label printed and the parcel handed over"
+
+[shapes]
+file = "pictures/shapes"
+alt = "Sixteen flowchart shapes with their names, from Process to Note"
+
+[lanes]
+file = "pictures/lanes"
+alt = "Two swimlanes, Shop and Kitchen. The shop takes the order, the kitchen bakes and cools the bread, the shop hands it over"
+
+[concept]
+file = "pictures/concept"
+alt = "Concept map: bees visit flowers, flowers give nectar, nectar becomes honey, bees make honey, flowers grow into fruit"
+
+[door]
+file = "pictures/door"
+alt = "State diagram of a door: closed, open and locked, with two states inside Locked and a note at Open"
+
+[library]
+file = "pictures/library"
+alt = "Database diagram: an author writes one or more books, a book is lent in zero or more loans"
+
+[drawing]
+file = "pictures/drawing"
+alt = "Class diagram: Circle inherits from the abstract class Shape, a Drawing aggregates shapes, and a note at Drawing"
+
+[trip]
+file = "pictures/trip"
+alt = "Mind map of a trip to the coast, made from the Markdown text above"
+
+[minimal]
+file = "pictures/minimal"
+alt = "Logic chart: Garden leads to Beds with Beans, due 20 May, and to the to-do Compost, which has a relationship to Beans"

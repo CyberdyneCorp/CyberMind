@@ -1,0 +1,429 @@
+/* Makes mdBook look like the rest of the site. The colours and fonts are those of ../../shared,
+   mdBook's own theme names stay: "light" is light and "navy" is dark. */
+@import url("../../shared/tokens.css");
+/* In a layer, so that it only adds what mdBook does not style itself. */
+@import url("../../shared/base.css") layer(site);
+
+/* mdBook has its own colours for pages without scripts. */
+:root,
+html:not(.js) {
+  --bg: var(--ground);
+  --fg: var(--ink);
+  --sidebar-bg: var(--raised);
+  --sidebar-fg: var(--ink);
+  --sidebar-non-existant: var(--quiet);
+  --sidebar-active: var(--link);
+  --sidebar-spacer: var(--rule);
+  --sidebar-header-border-color: var(--branch-3);
+  --scrollbar: var(--quiet);
+  --icons: var(--quiet);
+  --icons-hover: var(--ink);
+  --links: var(--link);
+  --inline-code-color: var(--ink);
+  --theme-popup-bg: var(--raised);
+  --theme-popup-border: var(--rule);
+  --theme-hover: var(--rule);
+  --quote-bg: var(--raised);
+  --quote-border: var(--rule);
+  --warning-border: var(--branch-3);
+  --table-border-color: var(--rule);
+  --table-header-bg: var(--ground);
+  --table-alternate-bg: var(--ground);
+  --searchbar-border-color: var(--quiet);
+  --searchbar-bg: var(--ground);
+  --searchbar-fg: var(--ink);
+  --searchbar-shadow-color: var(--link);
+  --searchresults-header-fg: var(--quiet);
+  --searchresults-border-color: var(--rule);
+  --searchresults-li-bg: var(--raised);
+  --search-mark-bg: light-dark(#ffd9a8, #6b4a1e);
+  --overlay-bg: rgb(0 0 0 / 40%);
+  --mono-font: var(--mono);
+  --content-max-width: 46rem;
+  --sidebar-target-width: 18rem;
+  font-size: 100%;
+}
+
+/* mdBook puts the name of its theme on <html>. The variables must win over its own files. */
+html.light,
+html.navy {
+  --color-scheme: light;
+  --copy-button-filter: none;
+  --copy-button-filter-hover: none;
+  --blockquote-note-color: var(--branch-5);
+  --blockquote-tip-color: var(--branch-2);
+  --blockquote-important-color: var(--branch-1);
+  --blockquote-warning-color: var(--branch-3);
+  --blockquote-caution-color: var(--branch-4);
+}
+
+html.navy {
+  --color-scheme: dark;
+}
+
+:root {
+  color-scheme: var(--color-scheme);
+  font-family: var(--sans);
+  scroll-behavior: auto;
+}
+
+body {
+  font-size: var(--text);
+}
+
+/* Without scripts there is no theme to choose, so the system decides. */
+html:not(.js) {
+  --color-scheme: light dark;
+}
+
+/* Text */
+
+.content {
+  padding-bottom: var(--space-5);
+}
+
+.content p,
+.content ul,
+.content ol {
+  max-width: none;
+  line-height: 1.6;
+}
+
+.content li + li {
+  margin-top: var(--space-1);
+}
+
+.content h1 {
+  margin: var(--space-4) 0 var(--space-3);
+  font-size: clamp(2.25rem, 1.8rem + 1.8vw, 3.25rem);
+}
+
+.content h2 {
+  margin: var(--space-5) 0 var(--space-3);
+  font-size: 1.75rem;
+  line-height: 1.15;
+}
+
+.content h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 1.25rem;
+}
+
+.content :is(h1, h2, h3):target::before {
+  content: none;
+}
+
+.content :is(h1, h2, h3):target {
+  text-decoration: underline;
+  text-decoration-color: var(--branch-3);
+  text-underline-offset: 0.25em;
+}
+
+.content p a,
+.content li a,
+.content td a {
+  text-decoration: underline;
+}
+
+.content :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.content pre > code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.content pre {
+  padding: var(--space-3);
+}
+
+.content kbd {
+  padding: 0.1em 0.45em;
+  border-bottom-width: 2px;
+  background: var(--raised);
+  box-shadow: none;
+  line-height: 1.4;
+}
+
+/* Colours of code that can be read on --raised in both modes. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--quiet);
+}
+
+.hljs-keyword,
+.hljs-built_in,
+.hljs-attr,
+.hljs-section,
+.hljs-literal {
+  color: var(--link);
+}
+
+.hljs-string,
+.hljs-number {
+  color: light-dark(#0a6b60, #7fd1ae);
+}
+
+.content table {
+  width: 100%;
+  margin: var(--space-3) 0;
+}
+
+.content :is(th, td) {
+  padding: 0.5rem 1.25rem 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.content thead tr {
+  border: 0;
+}
+
+.content td:first-child {
+  min-width: 9rem;
+}
+
+.content blockquote:not(.blockquote-tag) {
+  border: 0;
+  border-radius: var(--corner);
+}
+
+.blockquote-tag-title {
+  color: var(--ink) !important;
+}
+
+/* Pictures. There is one for each mode, and a click opens it in full size. */
+
+.picture {
+  margin: var(--space-4) 0;
+}
+
+.picture a {
+  display: block;
+}
+
+.picture img {
+  margin-inline: auto;
+  border-radius: var(--corner);
+}
+
+/* The app has the colour of the page, so a line shows where the window ends. */
+.window img {
+  border: 1px solid var(--rule);
+}
+
+.keys {
+  white-space: nowrap;
+}
+
+.picture figcaption {
+  margin-top: var(--space-2);
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.gallery figure {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  margin: 0;
+}
+
+.gallery figcaption {
+  margin-top: var(--space-2);
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+
+.gallery img {
+  max-height: 15rem;
+  margin-inline: auto;
+  border-radius: var(--corner);
+  object-fit: contain;
+}
+
+.picture .for-dark,
+html.navy .picture .for-light {
+  display: none;
+}
+
+html.navy .picture .for-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.js) .picture .for-light {
+    display: none;
+  }
+
+  html:not(.js) .picture .for-dark {
+    display: block;
+  }
+}
+
+/* The bars around the text */
+
+.page {
+  margin-top: 0;
+}
+
+.site-header .wrap {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+}
+
+.site-header img {
+  max-width: none;
+}
+
+#mdbook-menu-bar-hover-placeholder {
+  display: none;
+}
+
+#mdbook-menu-bar {
+  border-block: 1px solid var(--rule);
+}
+
+.menu-title {
+  font: 600 var(--text) / var(--menu-bar-height) var(--sans);
+  letter-spacing: 0;
+}
+
+.icon-button,
+.right-buttons a {
+  min-width: 2.75rem;
+}
+
+/* A link is as large as its icon otherwise, which is hard to hit. */
+.right-buttons a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--menu-bar-height);
+}
+
+.fa-svg svg {
+  display: inline;
+}
+
+.theme-popup {
+  font-size: 1rem;
+}
+
+.theme-popup .theme {
+  padding: var(--space-2) var(--space-3);
+  outline-offset: -3px;
+}
+
+/* Themes that would not match the site. */
+#mdbook-theme-rust,
+#mdbook-theme-coal,
+#mdbook-theme-ayu {
+  display: none;
+}
+
+.sidebar {
+  font-size: 1rem;
+}
+
+.chapter {
+  line-height: 1.4;
+}
+
+/* mdBook and base.css use this class for different things. */
+.sidebar .section {
+  margin: 0;
+  padding-block: 0;
+}
+
+.chapter li.part-title {
+  margin-top: var(--space-3);
+}
+
+.nav-chapters {
+  min-width: 4.5rem;
+}
+
+@media (max-width: 40rem) {
+  /* One row, because the bar with the tools follows below it. The rest is in the footer of the landing page. */
+  .site-header .wrap {
+    flex-wrap: nowrap;
+  }
+
+  .site-links {
+    display: none;
+  }
+
+  /* The keys of both systems stand side by side below the command. */
+  .content table:has(.keys) tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .content table:has(.keys) :is(th, td) {
+    padding: 0.25rem 0.5rem 0.5rem 0;
+    border: 0;
+  }
+
+  .content table:has(.keys) :is(th, td):first-child {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+
+  .content table:has(.keys) th:first-child {
+    display: none;
+  }
+
+  .menu-title {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media print {
+  html,
+  html.navy {
+    --color-scheme: light;
+  }
+
+  html .picture .for-light,
+  html.navy .picture .for-light {
+    display: block !important;
+  }
+
+  html .picture .for-dark,
+  html.navy .picture .for-dark {
+    display: none !important;
+  }
+
+  .picture {
+    break-inside: avoid;
+  }
+
+  .content a {
+    color: inherit;
+  }
+}

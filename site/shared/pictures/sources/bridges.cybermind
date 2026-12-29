@@ -1,0 +1,194 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Bridges",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      6,
+      10,
+      14
+     ],
+     "title": "Bridges",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3,
+      4,
+      5
+     ],
+     "title": "Beam",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "Short spans",
+     "labels": [
+      "Good for"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 2,
+     "title": "Bending",
+     "labels": [
+      "Carries load by"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 2,
+     "title": "Motorway overpass",
+     "labels": [
+      "Seen as"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 1,
+     "children": [
+      7,
+      8,
+      9
+     ],
+     "title": "Arch",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 6,
+     "title": "Valleys with firm sides",
+     "labels": [
+      "Good for"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 6,
+     "title": "Compression",
+     "labels": [
+      "Carries load by"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 9,
+     "parent": 6,
+     "title": "Stone aqueduct",
+     "labels": [
+      "Seen as"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 10,
+     "parent": 1,
+     "children": [
+      11,
+      12,
+      13
+     ],
+     "title": "Suspension",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 11,
+     "parent": 10,
+     "title": "Very long spans",
+     "labels": [
+      "Good for"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 12,
+     "parent": 10,
+     "title": "Tension in cables",
+     "labels": [
+      "Carries load by"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 13,
+     "parent": 10,
+     "title": "Strait crossing",
+     "labels": [
+      "Seen as"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 14,
+     "parent": 1,
+     "children": [
+      15,
+      16,
+      17
+     ],
+     "title": "Cable-stayed",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 15,
+     "parent": 14,
+     "title": "Long spans",
+     "labels": [
+      "Good for"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 16,
+     "parent": 14,
+     "title": "Cables straight to towers",
+     "labels": [
+      "Carries load by"
+     ],
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 17,
+     "parent": 14,
+     "title": "River crossing",
+     "labels": [
+      "Seen as"
+     ],
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "matrix",
+   "theme": "ocean",
+   "next_id": 18
+  }
+ ]
+}

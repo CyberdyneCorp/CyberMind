@@ -1,0 +1,75 @@
+/* A bar above the editor, on the project site only. build.py adds it to the page of the app. */
+
+:root {
+  --bar: 2rem;
+}
+
+/* The canvas of the app fills the body, so it starts below the bar and nothing is covered. */
+body {
+  position: fixed;
+  inset: var(--bar) 0 0;
+  width: auto;
+  height: auto;
+}
+
+#site-bar {
+  /* The editor opens with a light map, also on a dark system. */
+  color-scheme: light;
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--bar);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.875rem;
+  border-bottom: 1px solid light-dark(#d5d9e6, #343a4e);
+  background: light-dark(#fbfbfd, #14161f);
+  font-size: 0.8125rem;
+}
+
+#site-bar a {
+  /* As high as the bar, to be easy to hit. */
+  line-height: var(--bar);
+  color: light-dark(#2c49c4, #9db4ff);
+  text-decoration: none;
+}
+
+#site-bar a:hover {
+  text-decoration: underline;
+}
+
+#site-bar a:focus-visible {
+  outline: 2px solid light-dark(#e5702a, #f6b26b);
+  outline-offset: -3px;
+}
+
+.framed {
+  --bar: 0rem;
+}
+
+.framed #site-bar {
+  display: none;
+}
+
+.small-screen {
+  display: none;
+}
+
+/* The app needs a window of 640 pixels to show the map beside its panels. */
+@media (max-width: 40rem) {
+  .small-screen {
+    display: inline;
+  }
+}
+
+/* In very low windows, such as a phone on its side, the editor needs the room more. */
+@media (max-height: 25rem) {
+  :root {
+    --bar: 0rem;
+  }
+
+  #site-bar {
+    display: none;
+  }
+}

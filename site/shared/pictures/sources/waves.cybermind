@@ -1,0 +1,84 @@
+{
+ "version": 4,
+ "sheets": [
+  {
+   "title": "Waves",
+   "root": 1,
+   "topics": [
+    {
+     "id": 1,
+     "children": [
+      2,
+      4,
+      6
+     ],
+     "title": "Waves",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 2,
+     "parent": 1,
+     "children": [
+      3
+     ],
+     "title": "Speed",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 3,
+     "parent": 2,
+     "title": "$$v = f\\lambda$$",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 4,
+     "parent": 1,
+     "children": [
+      5
+     ],
+     "title": "String",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 5,
+     "parent": 4,
+     "title": "$$f_n = \\frac{n}{2L}\\sqrt{\\frac{T}{\\mu}}$$",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 6,
+     "parent": 1,
+     "children": [
+      7,
+      8
+     ],
+     "title": "Light",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 7,
+     "parent": 6,
+     "title": "$$E = hf$$",
+     "markers": {},
+     "style": {}
+    },
+    {
+     "id": 8,
+     "parent": 6,
+     "title": "$$n_1 \\sin\\theta_1 = n_2 \\sin\\theta_2$$",
+     "markers": {},
+     "style": {}
+    }
+   ],
+   "structure": "logic-right",
+   "theme": "aurora",
+   "next_id": 9
+  }
+ ]
+}

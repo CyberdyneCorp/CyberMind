@@ -1,0 +1,27 @@
+erDiagram
+  Member {
+    int id PK
+    string name
+    date joined
+  }
+  Loan {
+    int id PK
+    int member_id FK
+    int packet_id FK
+    date taken_on
+  }
+  Packet {
+    int id PK
+    int variety_id FK
+    int seeds
+    date harvested
+  }
+  Variety {
+    int id PK
+    string name UK
+    string species
+    int days_to_harvest "from sowing"
+  }
+  Member ||--o{ Loan : takes
+  Packet ||--o{ Loan : "goes out in"
+  Variety ||--o{ Packet : "is kept as"
