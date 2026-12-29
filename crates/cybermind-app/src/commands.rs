@@ -236,7 +236,7 @@ pub static COMMANDS: &[Entry] = &[
         C::Relationship,
         "Add Relationship",
         G::Topic,
-        &["secondary-shift-r", "alt-r"],
+        &["secondary-shift-r", "alt-j"],
     ),
     on_map(
         C::Boundary,
