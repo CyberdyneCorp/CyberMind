@@ -15,7 +15,7 @@ your own key and ask it something.
 which takes about five minutes.
 
 There are no ready-made installers yet. To use CyberMind as a desktop program,
-[build it from the source code](building.md).
+[build it from the source code](building.md). [Installing](install.md) says what the installers will be like.
 
 ## What it does
 

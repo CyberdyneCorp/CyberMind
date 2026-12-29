@@ -4,7 +4,7 @@ Both are the same app with the same features. These are the differences:
 
 | | Web | Desktop |
 |---|---|---|
-| To start | [Open the app](../app/) | [Build it](building.md); there are no installers yet |
+| To start | [Open the app](../app/) | [Build it](building.md); [packages](install.md) are not published yet |
 | Save | Downloads a file each time | Writes the file you chose |
 | Restore after closing | From the browser's storage (IndexedDB) | From a file in your user folder |
 | Drop files on the map | Not possible, use Open or Add Image | Images, maps and other files |

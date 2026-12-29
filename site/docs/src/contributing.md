@@ -27,7 +27,8 @@ Then try it, on the desktop and in a browser. Both use the same code, but fonts,
 | `crates/cybermind-mcp/tests/` | The MCP server |
 | `crates/cybermind-sync/tests/` | Merging the changes of several people |
 | `crates/cybermind-server/tests/` | The server. Most need PostgreSQL and are ignored without it, see the README of the crate |
-| `crates/cybermind-update/tests/` | Finding and checking updates |
+| `crates/cybermind-update/tests/` | Finding, checking and installing updates |
+| `packaging/tests.py` | Collecting the licences |
 
 To see how a diagram is drawn without starting the app:
 

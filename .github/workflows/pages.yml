@@ -13,7 +13,8 @@ on:
       - "assets/**"
       - "crates/**"
       - "!crates/cybermind-server/**"
-      - "packaging/icon.svg"
+      - "packaging/**"
+      - "!packaging/server/**"
       - "rust-toolchain.toml"
       - "site/**"
   pull_request:
@@ -88,6 +89,10 @@ jobs:
       # Lists such as the shortcuts are made from the source code.
       - name: Check that the lists of the documentation are up to date
         run: python3 site/docs/tools/generate.py --check
+
+      # For all systems, so that a new library is noticed before the next packages are built.
+      - name: Check the licences of all libraries
+        run: python3 packaging/tests.py && python3 packaging/licences.py check
 
       - name: Build the site
         run: python3 site/build.py

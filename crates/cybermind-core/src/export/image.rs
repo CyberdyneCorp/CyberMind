@@ -251,11 +251,52 @@ fn rasterize(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>> {
 }
 
 pub fn pdf(scene: &Scene) -> Result<Vec<u8>> {
-    let tree = parse(scene)?;
-    svg2pdf::to_pdf(
-        &tree,
-        svg2pdf::ConversionOptions::default(),
-        svg2pdf::PageOptions::default(),
-    )
-    .map_err(|error| anyhow::anyhow!("the PDF could not be written: {error}"))
+    pdf_of(&parse(scene)?).map_err(|error| anyhow::anyhow!("the PDF could not be written: {error}"))
+}
+
+fn pdf_of(tree: &usvg::Tree) -> Result<Vec<u8>, svg2pdf::ConversionError> {
+    use svg2pdf::ConversionError::{InvalidFont, SubsetError};
+    let convert = |embed_text| {
+        let options = svg2pdf::ConversionOptions {
+            embed_text,
+            ..Default::default()
+        };
+        svg2pdf::to_pdf(tree, options, svg2pdf::PageOptions::default())
+    };
+    match convert(true) {
+        // Fonts of pictures, such as the emoji of most Linux systems, cannot
+        // be embedded. Drawing the text looks the same but cannot be searched.
+        Err(SubsetError(_) | InvalidFont(_)) => convert(false),
+        done => done,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lacks one of the tables that are needed to embed a font. The emoji font
+    /// of most Linux systems lacks others.
+    fn incomplete_font() -> Vec<u8> {
+        let mut data = font::ALL[0].to_vec();
+        let tag = data.windows(4).position(|tag| tag == b"hmtx").unwrap();
+        data[tag..tag + 4].copy_from_slice(b"none");
+        data
+    }
+
+    #[test]
+    fn a_font_that_cannot_be_embedded_does_not_stop_the_pdf() {
+        let mut fonts = usvg::fontdb::Database::new();
+        fonts.load_font_data(incomplete_font());
+        let options = usvg::Options {
+            fontdb: Arc::new(fonts),
+            ..Default::default()
+        };
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='90' height='30'>\
+                   <text y='20' font-family='IBM Plex Sans'>Hi</text></svg>";
+        let tree = usvg::Tree::from_str(svg, &options).unwrap();
+        let plain = svg2pdf::to_pdf(&tree, Default::default(), Default::default());
+        assert!(plain.is_err(), "the font has to be one that fails");
+        assert!(pdf_of(&tree).unwrap().starts_with(b"%PDF"));
+    }
 }
