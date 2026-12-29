@@ -239,6 +239,10 @@ html:not(.live) :is(.story canvas, .forms) {
   margin-top: var(--space-3);
 }
 
+.thought fieldset {
+  display: contents;
+}
+
 .thought :is(input, select) {
   min-height: 2.75rem;
   padding: 0.25rem 0.75rem;
