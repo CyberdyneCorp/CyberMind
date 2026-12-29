@@ -634,7 +634,8 @@ fn every_export_has_the_picture() {
     let document = Document::from_sheet(read(SHOP));
     let sheet = &document.sheets[0];
     for format in Format::ALL {
-        if format.fits(sheet) && format != Format::Timeline {
+        let needs_tasks = [Format::Timeline, Format::MermaidKanban].contains(&format);
+        if format.fits(sheet) && !needs_tasks {
             let bytes = export(&document, 0, None, format).unwrap();
             assert!(bytes.len() > 100, "{}", format.name());
         }
