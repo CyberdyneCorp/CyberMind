@@ -210,3 +210,20 @@ fn undo_shares_image_data() {
     history.undo();
     assert_eq!(key(&history), before);
 }
+
+/// Rounding must not end outside the limits, or the file would not open again.
+#[test]
+fn a_map_opens_after_any_resizing() {
+    let small = Picture::new(encoded(&two_colors(40, 20), ImageFormat::Png)).unwrap();
+    let mut document = Document::from_sheet(Sheet::from_tree("Test", TopicTree::new("Root")));
+    let root = document.sheets[0].root;
+    for (side, factor) in (13..600).flat_map(|side| [(side, 1e9), (side, 1e-9)]) {
+        let mut picture = small.clone();
+        (picture.width, picture.height) = (side as f32 * 1.3, side as f32);
+        picture.scale(factor);
+        document.sheets[0].edit(root, |content| content.image = Some(picture));
+        let json = document.to_json().unwrap();
+        let opened = Document::from_json(&json);
+        assert!(opened.is_ok(), "{side} {factor}: {:?}", opened.err());
+    }
+}

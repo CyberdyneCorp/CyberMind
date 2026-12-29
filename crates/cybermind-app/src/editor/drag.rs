@@ -1,6 +1,5 @@
 //! Mouse interaction with the map: selecting, panning and rearranging topics.
 
-use cybermind_core::layout::Link;
 use cybermind_core::scene::{bezier, relationship_curve};
 use cybermind_core::topic_box::Icon;
 use cybermind_core::{Point, Rect, TopicId, TopicTree};
@@ -8,6 +7,8 @@ use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window}
 
 use super::diagram::Shapes;
 use super::inspector::Tab;
+use super::pictures::Stretch;
+use super::rearrange::Carried;
 use super::{Editor, Menu, Selection};
 
 /// Pointer travel in pixels before a press becomes a drag.
@@ -26,13 +27,7 @@ pub enum Drag {
         end: Point,
         keep: Vec<TopicId>,
     },
-    Topics {
-        ids: Vec<TopicId>,
-        start: gpui::Point<Pixels>,
-        /// Pointer in map coordinates, once the drag has really begun.
-        at: Option<Point>,
-        target: DropTarget,
-    },
+    Topics(Carried),
     /// Shapes of a diagram.
     Shapes(Box<Shapes>),
     /// A new connector from a shape to the pointer.
@@ -48,23 +43,8 @@ pub enum Drag {
         center: Point,
         size: Option<(f32, f32)>,
     },
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum DropTarget {
-    /// Empty space: the topics become floating.
-    #[default]
-    Free,
-    /// Last child of a topic.
-    Into(TopicId),
-    /// Child of `parent` at `index`; `line` marks the gap.
-    Between {
-        parent: TopicId,
-        index: usize,
-        line: Rect,
-    },
-    /// Dropping here would change nothing or is not possible.
-    Nowhere,
+    /// The size of the image in a topic.
+    Image(Stretch),
 }
 
 /// Whether the pointer has moved enough for a drag.
@@ -131,6 +111,9 @@ impl Editor {
         }
         if let Some(id) = self.handle_at(at) {
             return self.toggle_collapsed(id, cx);
+        }
+        if self.connecting.is_none() && self.press_image_corner(at) {
+            return cx.notify();
         }
         if self.connecting.is_none() && self.press_handle(at, event.click_count, cx) {
             return cx.notify();
@@ -242,12 +225,8 @@ impl Editor {
                 moved: None,
             }))
         } else {
-            Drag::Topics {
-                ids: self.current().topmost(self.topics()),
-                start: event.position,
-                at: None,
-                target: DropTarget::Nowhere,
-            }
+            let ids = self.current().topmost(self.topics());
+            Drag::Topics(Carried::new(ids, event.position))
         };
     }
 
@@ -319,24 +298,16 @@ impl Editor {
                 let (id, center) = (*id, *center);
                 return self.resized(id, center, at, cx);
             }
-            Drag::Topics {
-                ids,
-                start,
-                at: moved,
-                ..
-            } => {
-                if moved.is_none() && !is_far(*start, position) {
-                    return;
+            Drag::Image(stretch) => {
+                let stretch = *stretch;
+                return self.image_stretched(stretch, at, cx);
+            }
+            Drag::Topics(carried) => {
+                if carried.at.is_some() || is_far(carried.start, position) {
+                    let carried = carried.clone();
+                    self.topics_dragged(carried, at, cx);
                 }
-                let ids = ids.clone();
-                let found = self.drop_target(&ids, at);
-                if let Drag::Topics {
-                    at: moved, target, ..
-                } = &mut self.drag
-                {
-                    *moved = Some(at);
-                    *target = found;
-                }
+                return;
             }
         }
         cx.notify();
@@ -346,101 +317,22 @@ impl Editor {
         let drag = std::mem::take(&mut self.drag);
         cx.notify();
         match &drag {
-            Drag::Shapes(shapes) => return self.shapes_dropped(shapes, cx),
+            Drag::Shapes(shapes) => self.shapes_dropped(shapes, cx),
+            Drag::Topics(carried) => self.topics_dropped(carried, cx),
+            Drag::Image(stretch) => self.edit(cx, |sheet| stretch.apply(sheet)),
             Drag::Connector { from, at, to } => {
-                return self.connector_dropped(*from, *to, *at, window, cx);
+                self.connector_dropped(*from, *to, *at, window, cx);
             }
             Drag::Resize {
                 id,
                 size: Some(size),
                 ..
             } => {
-                return self.edit(cx, |sheet| {
+                self.edit(cx, |sheet| {
                     sheet.edit(*id, |content| content.style.size = Some(*size));
                 });
             }
             _ => {}
-        }
-        let Drag::Topics {
-            ids,
-            at: Some(at),
-            target,
-            ..
-        } = drag
-        else {
-            return;
-        };
-        self.edit(cx, |sheet| match target {
-            DropTarget::Nowhere => {}
-            DropTarget::Into(parent) => {
-                for id in &ids {
-                    sheet.move_to(*id, parent, usize::MAX);
-                }
-            }
-            DropTarget::Between { parent, index, .. } => {
-                // Each topic goes right after the one before it.
-                let mut index = index;
-                for id in &ids {
-                    if sheet.move_to(*id, parent, index) {
-                        index = sheet.index_in_parent(*id).unwrap_or(index) + 1;
-                    }
-                }
-            }
-            DropTarget::Free => {
-                for (n, id) in ids.iter().enumerate() {
-                    sheet.move_floating(*id, (at.x, at.y + n as f32 * 60.));
-                }
-            }
-        });
-    }
-
-    fn drop_target(&self, dragged: &[TopicId], at: Point) -> DropTarget {
-        let sheet = self.current();
-        let hit = self
-            .layout
-            .iter()
-            .filter(|node| node.rect.inflate(10., 6.).contains(at))
-            .min_by(|a, b| {
-                let distance = |n: &cybermind_core::Node| n.rect.center().distance(at);
-                distance(a).total_cmp(&distance(b))
-            });
-        let Some(node) = hit else {
-            return DropTarget::Free;
-        };
-        let inside = |id: &TopicId| *id == node.id || sheet.is_ancestor(*id, node.id);
-        if dragged.iter().any(inside) {
-            return DropTarget::Nowhere;
-        }
-        let (Some(parent), Some(index)) = (node.parent, sheet.index_in_parent(node.id)) else {
-            return DropTarget::Into(node.id);
-        };
-        // Near the edge facing the next or previous sibling means "between".
-        let rect = node.rect;
-        let stacked = match node.link {
-            Link::Side(dir) => dir.is_horizontal(),
-            Link::Axis | Link::Bone => false,
-            _ => true,
-        };
-        let across = if stacked {
-            (at.y - rect.y) / rect.h
-        } else {
-            (at.x - rect.x) / rect.w
-        };
-        let (index, after) = match across {
-            a if a < 0.28 => (index, false),
-            a if a > 0.72 => (index + 1, true),
-            _ => return DropTarget::Into(node.id),
-        };
-        let line = match (stacked, after) {
-            (true, false) => Rect::new(rect.x, rect.y - 6., rect.w, 3.),
-            (true, true) => Rect::new(rect.x, rect.bottom() + 3., rect.w, 3.),
-            (false, false) => Rect::new(rect.x - 7., rect.y, 3., rect.h),
-            (false, true) => Rect::new(rect.right() + 4., rect.y, 3., rect.h),
-        };
-        DropTarget::Between {
-            parent,
-            index,
-            line,
         }
     }
 

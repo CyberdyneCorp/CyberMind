@@ -16,7 +16,7 @@ use crate::commands::Command;
 const GAP: f32 = 56.;
 /// How far outside of a shape the dots for new connectors are, in pixels.
 const DOT_DISTANCE: f32 = 13.;
-const DOT_REACH: f32 = 10.;
+pub(super) const DOT_REACH: f32 = 10.;
 /// Shapes snap to the middle of others within this many pixels.
 const SNAP: f32 = 6.;
 const SMALLEST: f32 = 24.;

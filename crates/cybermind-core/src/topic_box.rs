@@ -334,6 +334,14 @@ impl TopicBox {
         Rect::new(rect.x, top, rect.w, height)
     }
 
+    /// Where the image is.
+    pub fn image_area(&self, rect: Rect) -> Option<Rect> {
+        self.place(rect).into_iter().find_map(|piece| match piece {
+            Placed::Image(_, area) => Some(area),
+            _ => None,
+        })
+    }
+
     /// Lays the content out inside `rect`, the topic's current outline.
     pub fn place(&self, rect: Rect) -> Vec<Placed<'_>> {
         let rect = self.room(rect);
