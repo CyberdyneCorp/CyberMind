@@ -9,3 +9,4 @@
 /site/tests/test-results
 /site/tests/playwright-report
 __pycache__
+/packaging/server/.env

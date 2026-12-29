@@ -12,6 +12,7 @@ on:
       - "Cargo.toml"
       - "assets/**"
       - "crates/**"
+      - "!crates/cybermind-server/**"
       - "packaging/icon.svg"
       - "rust-toolchain.toml"
       - "site/**"

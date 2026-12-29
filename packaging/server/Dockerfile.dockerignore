@@ -1,0 +1,9 @@
+# Only what the server is built from.
+*
+!Cargo.lock
+!Cargo.toml
+!LICENSE
+!assets
+!crates
+**/target
+**/dist
