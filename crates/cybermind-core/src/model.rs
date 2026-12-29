@@ -1007,7 +1007,8 @@ impl Sheet {
             || id == parent
             || self.get(id).is_none()
             || self.get(parent).is_none()
-            || self.is_ancestor(id, parent);
+            || self.is_ancestor(id, parent)
+            || self.is_in_summary_of(parent, id);
         if invalid {
             return false;
         }
@@ -1020,6 +1021,17 @@ impl Sheet {
         self.detach(id);
         self.attach(id, parent, index);
         true
+    }
+
+    /// Whether `topic` belongs to a summary that covers only `covered`, and so
+    /// goes away together with it.
+    fn is_in_summary_of(&self, topic: TopicId, covered: TopicId) -> bool {
+        let parent = self.get(covered).and_then(|topic| topic.parent);
+        let summaries = parent.map_or(&[][..], |parent| &self.topic(parent).summaries);
+        summaries.iter().any(|summary| {
+            let only = (summary.first, summary.last) == (covered, covered);
+            only && (summary.topic == topic || self.is_ancestor(summary.topic, topic))
+        })
     }
 
     /// Turns a topic into a floating one at `position`, or moves a floating one.
@@ -1153,7 +1165,10 @@ impl Sheet {
     /// hostile file is rejected instead of hanging or crashing the editor.
     pub fn validate(&self) -> Result<()> {
         ensure!(self.get(self.root).is_some(), "the root topic is missing");
-        ensure!(self.ids.are_sound(), "the topics have ids that are too large");
+        ensure!(
+            self.ids.are_sound(),
+            "the topics have ids that are too large"
+        );
         self.look().validate()?;
         let mut seen = HashSet::new();
         let roots = std::iter::once(self.root).chain(self.floating.iter().copied());

@@ -276,3 +276,22 @@ fn refuses_files_that_leave_no_ids() {
     let refused = Document::from_json(&json).unwrap_err().to_string();
     assert!(refused.contains("too large"), "{refused}");
 }
+
+#[test]
+fn refuses_to_move_a_topic_into_its_own_summary() {
+    let mut sheet = sheet();
+    let [a, b] = ["a", "b"].map(|title| find(&sheet, title));
+    let summary = sheet.add_summary(&[a], "sum").unwrap();
+    let below = sheet.append(summary, TopicTree::new("below"));
+    let before = sheet.clone();
+    // The summary would go away, and the topic with it.
+    assert!(!sheet.move_to(a, summary, 0));
+    assert!(!sheet.move_to(a, below, 0));
+    assert_eq!(sheet, before);
+
+    // One over several topics stays.
+    sheet.topic_mut(sheet.root).unwrap().summaries[0].last = b;
+    assert!(sheet.move_to(a, below, 0));
+    assert_eq!(titles(&sheet, "below"), ["a"]);
+    sheet.validate().unwrap();
+}
