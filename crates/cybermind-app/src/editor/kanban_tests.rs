@@ -1,8 +1,10 @@
 //! The task board in the real editor: keys, mouse, undo and exports.
 
+use std::rc::Rc;
+
 use cybermind_core::export::Format;
 use cybermind_core::kanban::Grouping;
-use cybermind_core::{Date, Markers, Sheet, TopicTree};
+use cybermind_core::{Date, Markers, Primitive, Sheet, TopicTree};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
 };
@@ -219,6 +221,53 @@ fn a_title_in_a_closed_branch_is_edited_where_it_can_be_seen(cx: &mut TestAppCon
         find(&editor, "Hidden", cx);
         assert!(!editor.read_with(cx, |e, _| e.layout.nodes.contains_key(&hidden)));
     }
+}
+
+/// All selected cards had the same frame, although one of them moves.
+#[gpui::test]
+fn the_card_that_moves_has_a_frame_of_its_own(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    run(&editor, Command::GroupCards(Grouping::Person), cx);
+    let frames = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            let view = editor.board.as_ref().unwrap();
+            let marks = editor.board_marks(view, &editor.board_of(view));
+            let strong = |mark: &&Primitive| {
+                matches!(mark, Primitive::Rect { stroke: Some(stroke), .. }
+                    if stroke.color == editor.accent())
+            };
+            (marks.iter().filter(strong).count(), marks.len())
+        })
+    };
+    run(&editor, Command::SelectAll, cx);
+    assert_eq!(frames(cx), (1, 4));
+    // One topic with two cards.
+    let at = card(&editor, "Ben", "Shared", cx).center();
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(frames(cx), (1, 2));
+}
+
+#[gpui::test]
+fn the_board_is_computed_only_after_a_change(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    run(&editor, Command::Board, cx);
+    let board = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            editor.board_of(editor.board.as_ref().unwrap())
+        })
+    };
+    let first = board(cx);
+    let at = card(&editor, "Done", "Hidden", cx).center();
+    cx.simulate_keystrokes("down");
+    cx.simulate_click(at, Modifiers::none());
+    assert!(Rc::ptr_eq(&first, &board(cx)));
+    let closed = find(&editor, "Closed", cx);
+    editor.update(cx, |editor, cx| editor.focus_on(Some(closed), cx));
+    assert_eq!(cards(&editor, cx), ["Done: Hidden"]);
+    editor.update(cx, |editor, cx| editor.focus_on(None, cx));
+    assert_eq!(cards(&editor, cx).len(), 3);
+    run(&editor, Command::GroupCards(Grouping::Label), cx);
+    assert_eq!(cards(&editor, cx)[0], "text: Shared");
 }
 
 #[gpui::test]

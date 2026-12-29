@@ -1,12 +1,12 @@
 //! Tasks as cards in columns, shown instead of the map.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use cybermind_core::geometry::pt;
 use cybermind_core::kanban::{Group, Grouping, HEADER, move_card};
 use cybermind_core::scene::Stroke;
-use cybermind_core::{Board, Point, Primitive, Rect, TopicId};
+use cybermind_core::{Board, Layout, Point, Primitive, Rect, TopicId};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent,
@@ -39,6 +39,15 @@ pub struct BoardView {
     zoom: f32,
     viewport: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<Drag>,
+    computed: RefCell<Option<Computed>>,
+}
+
+/// The board as it was last computed, which takes long for thousands of tasks.
+struct Computed {
+    board: Rc<Board>,
+    /// A new one is made after every change of the sheet or the focus.
+    layout: Rc<Layout>,
+    height: f32,
 }
 
 enum Drag {
@@ -63,7 +72,14 @@ impl BoardView {
             zoom: 1.,
             viewport: Rc::default(),
             drag: None,
+            computed: RefCell::default(),
         }
+    }
+
+    /// Shows these columns even if they become empty.
+    fn keep(&mut self, columns: Vec<Group>) {
+        self.kept = columns;
+        self.computed.take();
     }
 
     /// Width and height of the visible part.
@@ -130,9 +146,23 @@ impl BoardView {
 }
 
 impl Editor {
-    fn board_of(&self, view: &BoardView) -> Board {
+    pub(super) fn board_of(&self, view: &BoardView) -> Rc<Board> {
         let (_, height) = view.size();
-        Board::new(self.current(), self.focus, view.by, &view.kept, height)
+        let mut computed = view.computed.borrow_mut();
+        let current = computed
+            .as_ref()
+            .filter(|old| Rc::ptr_eq(&old.layout, &self.layout) && old.height == height);
+        if let Some(current) = current {
+            return current.board.clone();
+        }
+        let board = Board::new(self.current(), self.focus, view.by, &view.kept, height);
+        let board = Rc::new(board);
+        *computed = Some(Computed {
+            board: board.clone(),
+            layout: self.layout.clone(),
+            height,
+        });
+        board
     }
 
     /// What the columns of an exported board stand for.
@@ -312,7 +342,7 @@ impl Editor {
             sheet.edit(id, |content| move_card(content, from, to));
         });
         let Some(view) = &mut self.board else { return };
-        view.kept = board.columns.iter().map(|c| c.group.clone()).collect();
+        view.keep(board.columns.iter().map(|c| c.group.clone()).collect());
         let after = self.board.as_ref().map(|view| self.board_of(view));
         if let Some((after, place)) = after.and_then(|b| Some((b.find(id, Some(to))?, b))) {
             self.choose_card(&place, after, cx);
@@ -499,7 +529,7 @@ impl Editor {
             .into_any_element()
     }
 
-    fn board_body(&self, view: &BoardView, board: Board, cx: &Context<Self>) -> AnyElement {
+    fn board_body(&self, view: &BoardView, board: Rc<Board>, cx: &Context<Self>) -> AnyElement {
         let marks = self.board_marks(view, &board);
         let ghost = self.board_ghost(view);
         let viewport = view.viewport.clone();
@@ -550,7 +580,7 @@ impl Editor {
     }
 
     /// Frames around selected cards, and where a dragged one would go.
-    fn board_marks(&self, view: &BoardView, board: &Board) -> Vec<Primitive> {
+    pub(super) fn board_marks(&self, view: &BoardView, board: &Board) -> Vec<Primitive> {
         let accent = self.accent();
         let mut marks = Vec::new();
         if let Some(target) = view.target(board) {
@@ -565,9 +595,8 @@ impl Editor {
         for (index, column) in board.columns.iter().enumerate() {
             let cards = column.cards.iter().enumerate();
             for (row, card) in cards.filter(|(_, card)| self.is_selected(card.id)) {
-                // Other cards of the same topic get a lighter frame.
-                let is_chosen = self.topics().len() > 1 || chosen == Some((index, row));
-                let color = if is_chosen {
+                // Only the card that the keyboard moves gets the full colour.
+                let color = if chosen == Some((index, row)) {
                     accent
                 } else {
                     accent.alpha(0.45)
