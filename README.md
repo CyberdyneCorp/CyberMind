@@ -1,9 +1,102 @@
 # CyberMind
 
-A mind map and diagram editor written in Rust with [GPUI](https://github.com/zed-industries/gpui).
-The same code runs as a native desktop app and in the browser through WebAssembly.
+**Mind maps and diagrams in one file, on your own computer.** CyberMind is written in Rust with
+[GPUI](https://github.com/zed-industries/gpui). The same code runs as a native app on Mac, Windows and
+Linux, and in the browser through WebAssembly.
+
+Free, open source ([MIT](LICENSE)), and complete without an account or a server.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/app/structures-dark.webp">
+  <img src="site/shared/pictures/app/structures-light.webp" alt="The CyberMind editor with a mind map, and the panel to choose its structure and theme" width="100%">
+</picture>
+
+[Try it](#try-it) · [Features](#features) · [Diagrams](#diagrams) · [Assistant](#assistant) ·
+[MCP server](#other-ai-assistants-mcp) · [Roadmap](#roadmap) · [Code](#code)
+
+## Try it
+
+There are no installers to download yet. With [Rust](https://rustup.rs) you can run it from the source:
+
+```sh
+git clone https://github.com/CyberdyneCorp/CyberMind.git
+cd CyberMind
+cargo run --release -p cybermind-app
+```
+
+It is developed and tested on a Mac and in Chrome. The Windows and Linux builds are set up but not tested yet.
+See [Desktop](#desktop) for installers and [Web](#web) for the version that runs in a browser.
 
 ## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/editor-mind-map-dark.webp">
+  <img src="site/shared/pictures/editor-mind-map-light.webp" alt="A mind map with stickers, tasks, a formula, a summary and a relationship" width="100%">
+</picture>
+
+**Mind maps** with tasks, stickers, formulas, callouts, summaries and relationships
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/editor-flowchart-dark.webp">
+  <img src="site/shared/pictures/editor-flowchart-light.webp" alt="A flowchart in the editor" width="100%">
+</picture>
+
+**Flowcharts** and swimlanes that arrange themselves
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/editor-database-dark.webp">
+  <img src="site/shared/pictures/editor-database-light.webp" alt="A database diagram with four entities" width="100%">
+</picture>
+
+**Database diagrams** with keys and crow's foot marks
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/app/timeline-dark.webp">
+  <img src="site/shared/pictures/app/timeline-light.webp" alt="Tasks of a map as bars on a timeline" width="100%">
+</picture>
+
+**Timeline** of the tasks in a map
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/maps/ferry-dark.svg">
+  <img src="site/shared/pictures/maps/ferry-light.svg" alt="A fishbone diagram" width="100%">
+</picture>
+
+**Eleven structures** for the same topics, such as this fishbone
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/diagrams/weather-class-dark.svg">
+  <img src="site/shared/pictures/diagrams/weather-class-light.svg" alt="A class diagram" width="100%">
+</picture>
+
+**Class diagrams** with members, relations and multiplicities
+
+</td>
+</tr>
+</table>
 
 - **Eleven structures**: mind map, logic chart (right and left), brace map, org chart (down and up),
   tree chart, timeline, fishbone, table and matrix. Any branch can have its own structure.
@@ -46,6 +139,32 @@ Mermaid flowcharts contain the LaTeX; the other text formats show it as typed.
 Press <kbd>F1</kbd> in the app for all shortcuts, <kbd>Cmd/Ctrl</kbd>+<kbd>K</kbd> for the command palette.
 
 ## Diagrams
+
+Diagrams and [Mermaid](https://mermaid.js.org) text turn into each other. This text, which GitHub draws
+with Mermaid itself:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Heating : switch on
+  state Heating {
+    [*] --> Warming
+    Warming --> Boiling : 100 degrees
+  }
+  state check <<choice>>
+  Heating --> check : steam sensor
+  check --> KeepWarm : keep warm is set
+  check --> Idle : otherwise
+  KeepWarm --> Idle : 20 minutes
+  Idle --> [*] : unplug
+```
+
+looks like this after you paste it into CyberMind, where you can go on editing it:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/diagrams/kettle-state-dark.svg">
+  <img src="site/shared/pictures/diagrams/kettle-state-light.svg" alt="The same state diagram drawn by CyberMind" width="340">
+</picture>
 
 The + next to the sheet tabs adds a mind map or a diagram: flowchart, concept map, state, database or
 class diagram. "Turn Into Flowchart" makes a flowchart from a branch, and "Turn Map Into Concept Map"
@@ -175,6 +294,26 @@ cargo run -p cybermind-core --example convert -- map.xmind map.md
 
 ## Code
 
+```mermaid
+flowchart TD
+  app["cybermind-app<br/>editor for desktop and web"]
+  agent["cybermind-agent<br/>conversation with Claude"]
+  mcp["cybermind-mcp<br/>server for other assistants"]
+  update["cybermind-update<br/>new versions"]
+  subgraph core ["cybermind-core, without any user interface"]
+    files["Open files"] --> model["Document and undo"]
+    model --> layout["Layout"] --> scene["Scene"]
+    model --> text["Text formats"]
+    tools["Tools for assistants"] --> model
+  end
+  app --> core
+  app --> agent
+  app --> update
+  mcp --> tools
+  agent --> tools
+  scene --> pictures["Screen, SVG, PNG, PDF"]
+```
+
 - `crates/cybermind-core`: document model, undo, layout, import and export. Knows nothing of the UI.
   Layout produces a `Scene`, one list of shapes that the canvas, SVG, PNG and PDF all draw, so
   exports look like the screen.
@@ -195,6 +334,43 @@ To add an export format, extend `export::Format`. To add a command, extend `Comm
 cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
+
+## Roadmap
+
+State of 29 December 2026. CyberMind is version 0.1.0 and has no public release yet. The specifications
+are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
+
+| | Step | State |
+|---|---|---|
+| 1 | Mind maps, tasks and timeline, XMind files, exports, assistant, MCP server | Done |
+| 2 | Flowcharts, swimlanes and concept maps | Done |
+| 3 | State, database and class diagrams | Done |
+| 4 | Sequence diagrams (`add-sequence-diagrams`) | In progress |
+| 5 | Tasks of a map as a kanban board (`add-kanban-view`) | In progress |
+| 6 | Project site with documentation, a presentation and the web app | In progress |
+| 7 | First release with signed installers | Planned |
+| 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
+| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits in progress, server planned |
+| 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
+
+```mermaid
+flowchart LR
+  maps["Mind maps"]:::done --> flow["Flowcharts"]:::done --> structured["State, database,<br/>class diagrams"]:::done
+  structured --> sequence["Sequence diagrams"]:::now
+  maps --> kanban["Kanban board"]:::now
+  structured --> site["Project site"]:::now
+  structured --> merge["Merging of edits"]:::now
+  cloud["Cloud files"]:::next --> server["Sharing, comments,<br/>co-editing"]:::next
+  merge --> server --> embeds["Embeds"]:::next
+  classDef done fill:#2f9e63,color:#ffffff,stroke:#1f7a4a
+  classDef now fill:#f2b84b,color:#23262f,stroke:#b9811b
+  classDef next fill:#dfe3ee,color:#23262f,stroke:#8b93a7
+```
+
+Green is done, yellow is in progress, grey is planned.
+
+Nobody will need the cloud steps: CyberMind stays usable in full without an account or a server
+([`local-first`](openspec/specs/local-first/spec.md)).
 
 ## Limits
 
@@ -220,18 +396,3 @@ CyberMind is free to use, change and share under the [MIT License](LICENSE).
 ## Bundled assets
 
 Fonts: IBM Plex Sans (OFL), and the KaTeX fonts (OFL) through the RaTeX crates (MIT). Icons: Lucide (ISC). Their licences are next to the files.
-
-## Plans
-
-Specifications live in `openspec/`: what holds today in `specs/`, what is planned in `changes/`. The
-planned order is:
-
-1. `add-flowchart-sheets`: flowcharts, swimlanes and concept maps, with Mermaid in both directions (done)
-2. `add-structured-diagrams`: state, database and class diagrams (done)
-3. `add-sequence-diagrams`
-4. `add-kanban-view`: the tasks of a map as a board
-5. `add-cloud-storage`: "Connect to Cyberdyne", an optional sign-in to keep files in the cloud
-6. `add-collaboration-server`: sharing, comments and co-editing for connected users
-7. `add-embeds`: maps inside CyberArche and other sites
-
-CyberMind stays usable in full without an account or a server (`specs/local-first`).
