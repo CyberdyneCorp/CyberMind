@@ -11,7 +11,7 @@
 | `set_sheet` | Changes the title, structure or theme of a sheet. | yes |
 | `add_sheet` | Adds a sheet with a new map or diagram to the document. | yes |
 | `read_diagram` | Shows a diagram sheet as Mermaid text. Every shape is called n and its number. Notes and other details follow after the diagram. | no |
-| `write_diagram` | Replaces the contents of a diagram sheet with a whole Mermaid text. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes. In state, ER and class diagrams, use names such as n7 with titles: `state "Title" as n7`, `n7["Title"]`, `class n7["Title"]`. | yes |
+| `write_diagram` | Replaces the contents of a diagram sheet with a whole Mermaid text. Shapes that keep their names from read_diagram, such as n7, keep their notes, pictures and positions; use new names for new shapes. Shapes that are left out are deleted. Subgraphs are groups, and subgraphs of the class `lane` are swimlanes. In state, ER and class diagrams, use names such as n7 with titles: `state "Title" as n7`, `n7["Title"]`, `class n7["Title"]`. In sequence diagrams, use `participant n7 as Title` or `actor n7 as Title` before the messages; steps that stay the same keep their notes. | yes |
 
 With folders, there are three more:
 

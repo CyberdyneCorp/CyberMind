@@ -394,7 +394,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 6 | Project site with documentation, a presentation and the web app | In progress |
 | 7 | First release with signed installers | Planned |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
-| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits in progress, server planned |
+| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits done, server planned |
 | 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
 
 ```mermaid
@@ -403,7 +403,7 @@ flowchart LR
   structured --> sequence["Sequence diagrams"]:::done
   maps --> kanban["Kanban board"]:::done
   structured --> site["Project site"]:::now
-  structured --> merge["Merging of edits"]:::now
+  structured --> merge["Merging of edits"]:::done
   cloud["Cloud files"]:::next --> server["Sharing, comments,<br/>co-editing"]:::next
   merge --> server --> embeds["Embeds"]:::next
   classDef done fill:#2f9e63,color:#ffffff,stroke:#1f7a4a

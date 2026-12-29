@@ -31,6 +31,16 @@ file = "pictures/app/assistant"
 type = "webp"
 alt = "The Assistant panel before the first use. It says what is sent to Anthropic and asks for an API key"
 
+[checkout]
+file = "pictures/checkout"
+alt = "Sequence diagram of a visitor who buys two tickets. The ticket shop asks the bank, and a frame shows what follows if the card is valid or refused"
+
+[board]
+file = "pictures/board"
+type = "webp"
+alt = "Four tasks as cards in the columns To do, In progress and Done, with due dates, progress and priority"
+caption = "The task board of a map about a community radio."
+
 [timeline]
 file = "../shared/pictures/app/timeline"
 type = "webp"

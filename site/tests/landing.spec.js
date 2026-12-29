@@ -43,6 +43,21 @@ test("adds a thought to the map", async ({ page, browserName }) => {
   await expect(text).not.toContainText("Fog signal");
 });
 
+test("takes no thought before the map is there", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium" && Boolean(process.env.CI), "may have no WebGL without a screen");
+  let load;
+  const loading = new Promise((resolve) => (load = resolve));
+  await page.route("**/landing/scene/editing.js", async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await page.goto("./#your-turn", { waitUntil: "commit" });
+  const thought = page.getByLabel("Your thought");
+  await expect(thought).toBeDisabled();
+  load();
+  await expect(thought).toBeEnabled();
+});
+
 test("never rests between two forms", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium" && Boolean(process.env.CI), "may have no WebGL without a screen");
   await page.goto("./");

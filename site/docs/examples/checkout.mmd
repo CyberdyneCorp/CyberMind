@@ -1,0 +1,17 @@
+sequenceDiagram
+  autonumber
+  participant v as Visitor
+  participant s as Ticket shop
+  participant b as Bank
+  v->>s: Two tickets
+  activate s
+  s->>b: Reserve 30 euros
+  alt Card is valid
+    b-->>s: Reserved
+    s-->>v: Tickets
+  else Card is refused
+    b-->>s: Refused
+    s-->>v: Another card, please
+  end
+  deactivate s
+  Note over v,s: The visitor can now enter

@@ -29,6 +29,7 @@ export class Editing {
     this.undoButton.addEventListener("click", () => this.#travel("undo", "Undone."));
     this.redoButton.addEventListener("click", () => this.#travel("redo", "Done again."));
     this.#refresh();
+    find(".thought fieldset").disabled = false;
   }
 
   get #draft() {

@@ -22,6 +22,6 @@ In a **matrix**, the subtopics of the central topic are the rows. The columns co
 
 ## Templates
 
-**New Map** (<kbd>Cmd/Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd>) offers fourteen documents to start from:
+**New Map** (<kbd>Cmd/Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd>) offers fifteen documents to start from:
 
 {{#include generated/templates.md}}

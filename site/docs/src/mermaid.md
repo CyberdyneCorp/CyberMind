@@ -16,9 +16,10 @@ CyberMind reads and writes it, without using the Mermaid program itself.
 | `stateDiagram-v2` or `stateDiagram` | [State diagram](state-diagrams.md) |
 | `erDiagram` | [Database diagram](database-diagrams.md) |
 | `classDiagram` | [Class diagram](class-diagrams.md) |
+| `sequenceDiagram` | [Sequence diagram](sequence-diagrams.md) |
 | `mindmap` | Mind map |
 
-Other kinds, such as sequence diagrams and Gantt charts, cannot be read yet.
+Other kinds, such as Gantt and pie charts, cannot be read yet.
 
 If the text has a mistake, CyberMind names the line and creates nothing. Lines that are correct but not supported are left
 out, and a dialog lists them.
@@ -28,6 +29,8 @@ out, and a dialog lists them.
 - **Export** a sheet as Mermaid or as Markdown with a Mermaid block. In the Export dialog, the button beside a text format
   copies it instead.
 - **Copy** shapes, and paste them into any other program as Mermaid text.
+
+The [task board](tasks.md#the-task-board) can be written as `kanban`, which cannot be read back.
 
 Mind maps can be written as `mindmap`, or as `flowchart`, which also has relationships, colours and formulas.
 
@@ -58,8 +61,8 @@ Not supported and listed when you open the text: `click`, `linkStyle`, `directio
 
 ## Other diagrams
 
-The pages about [state](state-diagrams.md#typing-notation), [database](database-diagrams.md#attributes) and
-[class diagrams](class-diagrams.md#members) show their notation. Left out and listed:
+The pages about [state](state-diagrams.md#typing-notation), [database](database-diagrams.md#attributes),
+[class](class-diagrams.md#members) and [sequence diagrams](sequence-diagrams.md#typing-notation) show their notation. Left out and listed:
 
 - in state diagrams: concurrent regions, `hide`, `scale`, `click` and `direction` within a state
 - in class diagrams: `click`, `callback` and `link`

@@ -127,13 +127,16 @@
                   <div class="turn live-only">
                     <p class="lead">Type a thought and watch it grow. Drag any topic, or drop a small one on another branch. With a finger, hold it for a moment first. For a whole map of your own, <a href="./app/">open the app</a>.</p>
                     <form class="thought">
-                      <label for="thought-text">Your thought</label>
-                      <input id="thought-text" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Fog horn">
-                      <label class="under" for="thought-parent">goes under</label>
-                      <select id="thought-parent"></select>
-                      <button class="button" type="submit">Add</button>
-                      <button class="button outline undo" type="button">Undo</button>
-                      <button class="button outline redo" type="button">Redo</button>
+                      <!-- Off until the map is there: before that, Enter would load the page again. -->
+                      <fieldset disabled>
+                        <label for="thought-text">Your thought</label>
+                        <input id="thought-text" type="text" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="Fog horn">
+                        <label class="under" for="thought-parent">goes under</label>
+                        <select id="thought-parent"></select>
+                        <button class="button" type="submit">Add</button>
+                        <button class="button outline undo" type="button">Undo</button>
+                        <button class="button outline redo" type="button">Redo</button>
+                      </fieldset>
                     </form>
                     <p class="status" role="status"></p>
                   </div>
@@ -428,10 +431,9 @@ trunk serve</code></pre>
           <ul>
             <li>Working on a map together, sharing and comments</li>
             <li>Optional storage in the cloud</li>
-            <li>Sequence diagrams</li>
-            <li>Tasks as a kanban board</li>
+            <li>Live maps inside other sites</li>
           </ul>
-          <p class="quiet">All four are planned. The app will stay complete without an account.</p>
+          <p class="quiet">All three are planned. The app will stay complete without an account.</p>
         </div>
       </section>
     </main>

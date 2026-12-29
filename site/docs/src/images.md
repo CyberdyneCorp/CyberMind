@@ -10,6 +10,8 @@ you can also drop image files on the map.
 - Images with a side longer than 2048 pixels are made smaller, so that files stay manageable.
 - Animated images stand still.
 
+Drag the handle at the corner of the image in a selected topic to change its size. The proportions stay the same.
+
 The **Style** tab has buttons that make the image smaller or larger, and one that removes it.
 
 ## Equations

@@ -14,3 +14,4 @@
 | State Diagram | What something can be, and what changes it | diagram |
 | Database Diagram | Entities, their attributes and relationships | diagram |
 | Class Diagram | Classes, their members and relations | diagram |
+| Sequence Diagram | Who sends what to whom, in order | diagram |

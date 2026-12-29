@@ -118,7 +118,10 @@ def without_overridden(found: list[dict]) -> list[dict]:
 
 def shortcuts() -> str:
     text = source(CRATES / "cybermind-app" / "src" / "commands.rs")
-    names = dict(re.findall(rf"C::(\w+) if in_diagram => {STRING}", text))
+    in_diagrams = dict(re.findall(rf"\(C::(\w+), _\) => {STRING}", text))
+    in_sequences = dict(re.findall(rf"C::(\w+) => {STRING}", part(text, "fn name_in_sequence(self)", "\n    }\n")))
+    if not (in_diagrams and in_sequences):
+        sys.exit("The names of commands in diagrams are written in another way now. Change generate.py.")
     taken = re.findall(STRING, part(text, "TAKEN_BY_BROWSERS: [&str; ", ";"))
     only_maps = set(re.findall(r"C::(\w+)", part(text, "let only_map = matches!(", ");")))
     result = []
@@ -126,8 +129,9 @@ def shortcuts() -> str:
         rows = []
         for command in (c for c in commands(text) if c["group"] == group):
             name = command["name"]
-            if command["id"] in names:
-                name += f"<br>in diagrams: {names[command['id']]}"
+            for place, names in (("diagrams", in_diagrams), ("sequence diagrams", in_sequences)):
+                if command["id"] in names:
+                    name += f"<br>in {place}: {names[command['id']]}"
             if command["id"] in only_maps:
                 name += "<br>only in maps"
             rows.append([name, *(shown_keys(command["keys"], system, taken) for system in (MAC, OTHER))])

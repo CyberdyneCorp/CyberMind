@@ -37,7 +37,8 @@ Colours, markers and most other settings change all selected topics together.
 
 ## Move
 
-Drag a topic to one of these places. A marker shows what will happen.
+Drag a topic to one of these places. After a moment the map shows how it will be; let go to keep it, or press
+<kbd>Esc</kbd> to leave everything as it was.
 
 - The middle of another topic: it becomes a subtopic there.
 - The edge of another topic: it goes before or after it.

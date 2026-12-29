@@ -20,10 +20,10 @@ There are no ready-made installers yet. To use CyberMind as a desktop program,
 ## What it does
 
 - **Maps** in [eleven structures](structures.md), from mind map to fishbone and matrix, with notes, images,
-  [equations](images.md#equations), [to-dos and dates](tasks.md).
-- **[Diagrams](diagrams.md)** beside the maps: flowcharts, swimlanes, concept maps, state, database and class
-  diagrams. They read and write [Mermaid](mermaid.md) text.
-- **[Files](formats.md)**: opens XMind, Markdown, Mermaid, OPML, FreeMind and plain text, and exports eighteen formats.
+  [equations](images.md#equations), [to-dos, dates and a task board](tasks.md).
+- **[Diagrams](diagrams.md)** beside the maps: flowcharts, swimlanes, concept maps, state, database, class and
+  sequence diagrams. They read and write [Mermaid](mermaid.md) text.
+- **[Files](formats.md)**: opens XMind, Markdown, Mermaid, OPML, FreeMind and plain text, and exports 21 formats.
 - **[Assistants](assistant.md)**: one inside the app, and an [MCP server](mcp.md) for others.
 
 ## What it does not do
