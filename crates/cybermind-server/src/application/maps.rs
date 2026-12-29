@@ -1,78 +1,99 @@
 //! Sharing, opening, changing and deleting maps, and their files.
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
 use cybermind_sync::Shared;
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc::{Receiver, channel};
+use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 use super::messages::{Message, News, Welcome};
+use super::outbox::{Closing, Inbox, outbox};
+use super::ports::Maps;
 use super::room::{Change, Command, Visitor, no_files, refusal_of};
 use super::{Server, rooms::Rooms};
 use crate::domain::MapId;
 use crate::domain::comment::is_selectable;
-use crate::domain::limits::{MAX_AUTHORS, MAX_FILES, MAX_MAPS_PER_PERSON, MAX_SELECTION};
-use crate::domain::person::Person;
+use crate::domain::limits::{MAX_AUTHORS, MAX_SELECTION, MAX_WAIT};
+use crate::domain::person::{Person, UserId};
 use crate::domain::refusal::{Outage, Refusal};
 use crate::domain::role::Role;
-
-/// Messages that wait for a slow connection before it is dropped.
-const OUTBOX: usize = 512;
 
 impl Server {
     /// Begins to share a map. Only its owner has access at first.
     pub async fn share(&self, person: &Person, state: Bytes) -> Result<MapId, Refusal> {
-        let owner = &person.member.user;
-        if self.ports.maps.count(owner).await? >= MAX_MAPS_PER_PERSON {
-            return Err(Refusal::TooMany);
+        for map in self.ports.maps.abandoned().await? {
+            self.discard(map).await?;
         }
         let check = tokio::task::spawn_blocking(move || check_state(&state));
         let gone = |_| Outage::new("map check", "it did not finish");
         let (state, clients) = check.await.map_err(gone)??;
         let map = MapId::random();
         self.ports.people.remember(person).await?;
-        self.ports.maps.create(map, owner, &state, &clients).await?;
-        if let Err(outage) = self.ports.relations.own(map, owner).await {
-            // Without an owner nobody could delete it. The outage is told anyway.
-            let _ = self.ports.maps.delete(map).await;
+        let owner = &person.member.user;
+        let storage = self.capacity.storage_per_person;
+        let maps = &self.ports.maps;
+        maps.create(map, owner, &state, &clients, storage).await?;
+        if let Err(outage) = self.settle(map, owner).await {
+            // If this fails too, the map is found among the abandoned ones.
+            let _ = self.discard(map).await;
             return Err(outage.into());
         }
         Ok(map)
     }
 
+    async fn settle(&self, map: MapId, owner: &UserId) -> Result<(), Outage> {
+        self.ports.own(map, owner).await?;
+        self.ports.maps.set_ready(map).await
+    }
+
+    /// Removes a map that never got an owner, so that nobody could delete it.
+    async fn discard(&self, map: MapId) -> Result<(), Outage> {
+        self.ports.maps.delete(map).await?;
+        // The id is never used again, so what may be left there does no harm.
+        let _ = timeout(MAX_WAIT, self.ports.relations.forget(map)).await;
+        Ok(())
+    }
+
     /// Ends all access but that of the owner, whose app can then save the last
     /// state and delete the map.
     pub async fn stop_sharing(&self, person: &Person, map: MapId) -> Result<(), Refusal> {
-        self.require(map, person, Role::Owner).await?;
-        self.ports.invitations.withdraw_all(map).await?;
-        self.ports.relations.withdraw_others(map).await?;
-        self.ports.maps.publish(map, News::Stopped).await?;
-        Ok(())
+        self.in_turn(map, async {
+            self.require(map, person, Role::Owner).await?;
+            self.ports.invitations.withdraw_all(map).await?;
+            self.ports.relations.withdraw_others(map).await?;
+            Ok(self.ports.maps.publish(map, News::Stopped).await?)
+        })
+        .await
     }
 
     /// Can be repeated if it was not finished, because the owner is forgotten
     /// last.
     pub async fn delete_map(&self, person: &Person, map: MapId) -> Result<(), Refusal> {
-        self.require(map, person, Role::Owner).await?;
-        self.ports.maps.delete(map).await?;
-        self.ports.maps.publish(map, News::Deleted).await?;
-        self.ports.relations.forget(map).await?;
-        Ok(())
+        self.in_turn(map, async {
+            self.require(map, person, Role::Owner).await?;
+            self.ports.maps.delete(map).await?;
+            Ok(self.ports.relations.forget(map).await?)
+        })
+        .await
     }
 
-    /// Opens a map. `version` says what the app has already.
+    /// Opens a map. `version` says what the app has already. The connection must
+    /// end when `Closing` says so, whatever it is doing.
     pub async fn open(
         &self,
         person: Person,
         map: MapId,
         version: Option<Vec<u8>>,
-    ) -> Result<(Visit, Welcome), Refusal> {
+    ) -> Result<(Visit, Welcome, Closing), Refusal> {
         let role = self.require(map, &person, Role::Viewer).await?;
         self.ports.people.remember(&person).await?;
         let connection = Uuid::new_v4();
-        let (outbox, inbox) = channel(OUTBOX);
+        let (outbox, inbox, closing) = outbox();
+        let user = person.member.user.clone();
+        sleep(self.quotas.rest(&user)).await;
         let visit = Visit {
             rooms: self.rooms.clone(),
             map,
@@ -84,6 +105,7 @@ impl Server {
             connection,
             person,
             role,
+            selection: Vec::new(),
             outbox,
         };
         let join = |reply| Command::Join {
@@ -91,14 +113,19 @@ impl Server {
             version,
             reply,
         };
-        let welcome = self.rooms.ask(map, join).await?;
-        Ok((visit, welcome))
+        let welcome = self.rooms.ask(map, &user, join).await?;
+        Ok((visit, welcome, closing))
     }
 
     /// Changes a map without a connection to it, for changes that are too large
     /// for one.
     pub async fn change(&self, person: &Person, map: MapId, update: Bytes) -> Result<(), Refusal> {
         self.require(map, person, Role::Editor).await?;
+        // Nothing to do, so the map need not be opened for it.
+        if Shared::is_empty(&update).map_err(|_| Refusal::Invalid)? {
+            return Ok(());
+        }
+        sleep(self.rest(person)).await;
         send_change(&self.rooms, map, None, person, update).await
     }
 
@@ -115,21 +142,15 @@ impl Server {
         data: Bytes,
     ) -> Result<(), Refusal> {
         self.require(map, person, Role::Editor).await?;
-        let size = data.len();
         let hash = tokio::task::spawn_blocking(move || (Sha256::digest(&data), data));
         let gone = |_| Outage::new("file check", "it did not finish");
         let (hash, data) = hash.await.map_err(gone)?;
         if hash[..] != digest {
             return Err(Refusal::Invalid);
         }
-        let (stored, is_there) = self.ports.maps.files(map, digest).await?;
-        if is_there {
-            return Ok(());
-        }
-        if stored as usize + size > MAX_FILES {
-            return Err(Refusal::TooLarge);
-        }
-        Ok(self.ports.maps.put_file(map, digest, &data).await?)
+        let storage = self.capacity.storage_per_person;
+        let maps = &self.ports.maps;
+        maps.put_file(map, digest, &data, storage).await
     }
 
     pub async fn file(
@@ -137,10 +158,34 @@ impl Server {
         person: &Person,
         map: MapId,
         digest: [u8; 32],
-    ) -> Result<Vec<u8>, Refusal> {
+    ) -> Result<StoredFile, Refusal> {
         self.require(map, person, Role::Viewer).await?;
-        let file = self.ports.maps.file(map, digest).await?;
-        file.ok_or(Refusal::Unknown)
+        let maps = self.ports.maps.clone();
+        let size = maps.file_size(map, digest).await?;
+        Ok(StoredFile {
+            size: size.ok_or(Refusal::Unknown)? as usize,
+            maps,
+            map,
+            digest,
+        })
+    }
+}
+
+/// A file that is read bit by bit, because many people may do so slowly.
+pub struct StoredFile {
+    pub size: usize,
+    maps: Arc<dyn Maps>,
+    map: MapId,
+    digest: [u8; 32],
+}
+
+impl StoredFile {
+    /// What comes after the first `start` bytes, or some of it.
+    pub async fn piece(&self, start: usize) -> Result<Bytes, Outage> {
+        let piece = self.maps.file_piece(self.map, self.digest, start).await?;
+        let piece = piece.filter(|piece| !piece.is_empty());
+        let gone = || Outage::new("file", "it was deleted");
+        piece.map(Bytes::from).ok_or_else(gone)
     }
 }
 
@@ -173,22 +218,22 @@ async fn send_change(
             reply,
         })
     };
-    rooms.ask(map, change).await
+    rooms.ask(map, &person.member.user, change).await
 }
 
 /// An open map. It is left when this is dropped.
 pub struct Visit {
-    rooms: std::sync::Arc<Rooms>,
+    rooms: Arc<Rooms>,
     map: MapId,
     connection: Uuid,
     person: Person,
-    inbox: Receiver<Message>,
+    inbox: Inbox,
 }
 
 impl Visit {
     /// What others do. `None` if the connection was too slow.
     pub async fn next(&mut self) -> Option<Message> {
-        self.inbox.recv().await
+        self.inbox.next().await
     }
 
     /// Returns once the change is stored.

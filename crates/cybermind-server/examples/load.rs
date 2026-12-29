@@ -343,6 +343,10 @@ async fn check(plan: &Plan, maps: &[String], reports: &[(usize, Report)]) -> Res
             .count();
     }
     ensure!(lost == 0, "{lost} confirmed changes are lost");
-    println!("Every confirmed change is there.");
+    let confirmed: usize = reports.iter().map(|(_, r)| r.titles.len()).sum();
+    println!("All {confirmed} confirmed changes are there.");
+    let people = plan.maps * plan.people + plan.crowd;
+    let stopped = people - reports.len();
+    ensure!(stopped == 0, "{stopped} of {people} people did not get to the end");
     Ok(())
 }

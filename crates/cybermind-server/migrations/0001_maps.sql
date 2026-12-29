@@ -9,9 +9,14 @@ CREATE TABLE maps (
     snapshot bytea NOT NULL,
     snapshot_number bigint NOT NULL DEFAULT 0,
     -- Bytes of the changes after the snapshot.
-    log_size bigint NOT NULL DEFAULT 0
+    log_size bigint NOT NULL DEFAULT 0,
+    -- Bytes of all files.
+    files_size bigint NOT NULL DEFAULT 0,
+    -- Whether it has an owner. If that failed, it is deleted after a while.
+    is_ready boolean NOT NULL DEFAULT false
 );
 CREATE INDEX maps_created_by ON maps (created_by);
+CREATE INDEX maps_not_ready ON maps (created_at) WHERE NOT is_ready;
 
 CREATE TABLE changes (
     map_id uuid NOT NULL REFERENCES maps ON DELETE CASCADE,
@@ -34,6 +39,8 @@ CREATE TABLE files (
     data bytea NOT NULL,
     PRIMARY KEY (map_id, digest)
 );
+-- Not compressed, so that a part can be read without the rest.
+ALTER TABLE files ALTER COLUMN data SET STORAGE EXTERNAL;
 
 -- What tokens said about people.
 CREATE TABLE people (

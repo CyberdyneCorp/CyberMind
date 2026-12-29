@@ -5,6 +5,10 @@
 //! what other servers added meanwhile, merges, stores, and only then confirms
 //! and passes on. So all servers decide alike which change is one too many.
 //! When anything goes wrong in between, the room ends and is read anew.
+//!
+//! Work is measured and counted for whoever causes it, see [`Quotas`].
+//!
+//! [`Quotas`]: super::quotas::Quotas
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Weak;
@@ -14,16 +18,18 @@ use bytes::Bytes;
 use cybermind_core::Blob;
 use cybermind_sync::{Digest, Files, Relayed, Shared, TooLarge};
 use futures_util::future::join_all;
-use tokio::sync::mpsc::{Sender, UnboundedReceiver};
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot;
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout};
 use uuid::Uuid;
 
-use super::messages::{Message, News, Reason, Welcome};
+use super::budget::Share;
+use super::messages::{Event, Message, News, Reason, Welcome};
+use super::outbox::Outbox;
 use super::ports::{Entry, Log, Ports};
-use super::rooms::Rooms;
+use super::rooms::{House, Rooms};
 use crate::domain::MapId;
-use crate::domain::limits::{CHECK_EVERY, KEEP_OPEN, MAX_AUTHORS, MAX_VISITORS};
+use crate::domain::limits::{CHECK_EVERY, KEEP_OPEN, MAX_AUTHORS, MAX_STEP, MAX_VISITORS};
 use crate::domain::person::{Member, Person, Presence, UserId};
 use crate::domain::refusal::{Outage, Refusal};
 use crate::domain::role::Role;
@@ -40,7 +46,19 @@ pub(super) struct Visitor {
     pub connection: Uuid,
     pub person: Person,
     pub role: Role,
-    pub outbox: Sender<Message>,
+    pub selection: Vec<String>,
+    pub outbox: Outbox,
+}
+
+impl Visitor {
+    fn presence(&self) -> Presence {
+        Presence {
+            connection: self.connection,
+            user: self.person.member.user.clone(),
+            name: self.person.name.clone(),
+            selection: self.selection.clone(),
+        }
+    }
 }
 
 pub(super) struct Change {
@@ -90,6 +108,8 @@ enum Ending {
     Idle,
     Deleted,
     Reconnect,
+    /// There are too many open maps already.
+    Full,
     Outage(Outage),
 }
 
@@ -102,7 +122,7 @@ impl From<Outage> for Ending {
 impl Ending {
     fn reason(&self) -> Reason {
         match self {
-            Ending::Idle | Ending::Reconnect => Reason::Reconnect,
+            Ending::Idle | Ending::Reconnect | Ending::Full => Reason::Reconnect,
             Ending::Deleted => Reason::Deleted,
             Ending::Outage(_) => Reason::Unavailable,
         }
@@ -111,6 +131,7 @@ impl Ending {
     fn refusal(self) -> Refusal {
         match self {
             Ending::Deleted => Refusal::Unknown,
+            Ending::Full => Refusal::TooMany,
             Ending::Idle | Ending::Reconnect => Outage::new("room", "it was closed").into(),
             Ending::Outage(outage) => outage.into(),
         }
@@ -133,12 +154,14 @@ pub(super) fn no_files() -> Box<dyn Files> {
 }
 
 pub(super) async fn run(
-    ports: Ports,
-    rooms: Weak<Rooms>,
+    house: House,
     map: MapId,
+    user: UserId,
     mut commands: UnboundedReceiver<Command>,
 ) {
-    let ending = match Room::open(ports, map).await {
+    let rooms = house.rooms.clone();
+    let opened = in_time(Room::open(house, map, &user)).await;
+    let ending = match opened {
         Ok(mut room) => {
             let ending = room.live(&rooms, &mut commands).await;
             room.close(&ending).await;
@@ -161,9 +184,21 @@ pub(super) async fn run(
     }
 }
 
+/// Whatever a room does needs the database. If that says nothing at all, for
+/// example because the line is cut, the room ends too.
+async fn in_time<R>(step: impl Future<Output = Result<R, Ending>>) -> Result<R, Ending> {
+    let done = timeout(MAX_STEP, step).await;
+    done.unwrap_or_else(|_| Err(Outage::new("database", "no answer in time").into()))
+}
+
 struct Room {
     map: MapId,
+    house: House,
     ports: Ports,
+    /// What the map uses of the memory for all.
+    share: Share,
+    /// Work since it was counted for someone.
+    worked: Duration,
     shared: Shared,
     /// The number of the last change in `shared`.
     number: i64,
@@ -177,14 +212,23 @@ struct Room {
 }
 
 impl Room {
-    async fn open(ports: Ports, map: MapId) -> Result<Room, Ending> {
+    async fn open(house: House, map: MapId, user: &UserId) -> Result<Room, Ending> {
+        let ports = house.ports.clone();
+        let size = ports.maps.size(map).await?.ok_or(Ending::Deleted)?;
+        let share = house.budget.take(user, size as usize);
+        let share = share.ok_or(Ending::Full)?;
         let entries = ports.maps.changes(map, -1).await?;
         let number = entries.last().ok_or(Ending::Deleted)?.number;
         let log: Vec<Vec<u8>> = entries.into_iter().map(|entry| entry.update).collect();
+        let start = Instant::now();
         let shared = Shared::open_log(&log, no_files()).map_err(|_| unreadable())?;
+        house.quotas.work(user, start.elapsed());
         Ok(Room {
             map,
+            house,
             ports,
+            share,
+            worked: Duration::ZERO,
             shared,
             number,
             authors: HashMap::new(),
@@ -208,16 +252,17 @@ impl Room {
             let done = tokio::select! {
                 count = commands.recv_many(&mut taken, BATCH) => match count {
                     0 => Err(Ending::Idle),
-                    _ => self.handle(std::mem::take(&mut taken)).await,
+                    _ => in_time(self.handle(std::mem::take(&mut taken))).await,
                 },
-                _ = check.tick() => self.check().await,
+                _ = check.tick() => in_time(self.check()).await,
                 () = sleep_until(show_people_at), if self.show_people_at.is_some() => {
-                    self.show_people().await
+                    in_time(self.show_people()).await
                 }
             };
             if let Err(ending) = done {
                 return ending;
             }
+            self.share.resize(self.shared.size());
             let retire = |rooms: std::sync::Arc<Rooms>| rooms.retire(self.map, commands);
             if self.is_idle() && rooms.upgrade().is_none_or(retire) {
                 return Ending::Idle;
@@ -246,7 +291,10 @@ impl Room {
     /// news from other servers arrive. The order does not matter: nobody sends
     /// a change before the answer to `Join`, and `merge` checks the access.
     async fn handle(&mut self, commands: Vec<Command>) -> Result<(), Ending> {
-        self.last_used = Instant::now();
+        // What happens on other servers does not keep the map open on this one.
+        if !commands.iter().all(|c| matches!(c, Command::News(_))) {
+            self.last_used = Instant::now();
+        }
         let mut changes = Vec::new();
         let mut others = Vec::new();
         for command in commands {
@@ -303,19 +351,25 @@ impl Room {
                 let at = Instant::now() + PEOPLE_DELAY;
                 self.show_people_at.get_or_insert(at);
             }
-            News::Thread { thread } => {
-                let found = self.ports.comments.thread(self.map, thread).await?;
-                let message = match found {
-                    Some(thread) => Message::Thread { thread },
-                    None => Message::ThreadDeleted { id: thread },
-                };
-                self.tell_all(&message, None);
-            }
+            News::Thread { thread, comment } => self.show_thread(thread, comment).await?,
             News::Access => self.check_access(Reason::NoAccess).await,
             News::Stopped => self.check_access(Reason::Stopped).await,
             News::Deleted => return Err(Ending::Deleted),
             News::Reconnect => return Err(Ending::Reconnect),
         }
+        Ok(())
+    }
+
+    async fn show_thread(&mut self, id: Uuid, comment: Option<Uuid>) -> Result<(), Ending> {
+        let found = self.ports.comments.thread(self.map, id, comment).await?;
+        self.announce(&match found {
+            Some(thread) => {
+                let is_gone = thread.comments.is_empty();
+                let gone = comment.into_iter().filter(|_| is_gone).collect();
+                Event::Thread { thread, gone }
+            }
+            None => Event::ThreadDeleted { id },
+        });
         Ok(())
     }
 
@@ -329,19 +383,15 @@ impl Room {
         if self.visitors.len() >= MAX_VISITORS {
             return Ok(Err(Refusal::TooMany));
         }
-        let update = match version {
-            None => Ok(self.shared.state()),
-            Some(version) => self.shared.changes_since(&version),
-        };
+        let update = self.measure(|shared| match version {
+            None => Ok(shared.state()),
+            Some(version) => shared.changes_since(&version),
+        });
+        self.count_work(&[&visitor.person.member.user]);
         let Ok(update) = update else {
             return Ok(Err(Refusal::Invalid));
         };
-        let presence = Presence {
-            connection: visitor.connection,
-            user: visitor.person.member.user.clone(),
-            name: visitor.person.name.clone(),
-            selection: Vec::new(),
-        };
+        let presence = visitor.presence();
         self.ports.people.visit(self.map, &presence.user).await?;
         self.ports.people.show(self.map, &presence).await?;
         // The others hear of the visitor, who gets the whole list.
@@ -358,15 +408,11 @@ impl Room {
     }
 
     async fn select(&mut self, connection: Uuid, selection: Vec<String>) -> Result<(), Ending> {
-        let Some(visitor) = self.visitors.get(&connection) else {
+        let Some(visitor) = self.visitors.get_mut(&connection) else {
             return Ok(());
         };
-        let presence = Presence {
-            connection,
-            user: visitor.person.member.user.clone(),
-            name: visitor.person.name.clone(),
-            selection,
-        };
+        visitor.selection = selection;
+        let presence = visitor.presence();
         self.ports.people.show(self.map, &presence).await?;
         Ok(())
     }
@@ -382,7 +428,7 @@ impl Room {
         let gone: Vec<Uuid> = old.filter(|id| !now.contains_key(id)).collect();
         self.people = now;
         if !here.is_empty() || !gone.is_empty() {
-            self.tell_all(&Message::People { here, gone }, None);
+            self.announce(&Event::People { here, gone });
         }
         Ok(())
     }
@@ -390,10 +436,13 @@ impl Room {
     /// What has to be done from time to time, also if no news arrive.
     async fn check(&mut self) -> Result<(), Ending> {
         self.check_access(Reason::NoAccess).await;
-        let missed = self.ports.maps.changes(self.map, self.number).await?;
-        self.catch_up(missed)?;
-        let connections: Vec<Uuid> = self.visitors.keys().copied().collect();
-        self.ports.people.stay(self.map, &connections).await?;
+        let number = self.ports.maps.number(self.map).await?;
+        if self.is_behind(number.ok_or(Ending::Deleted)?)? {
+            let missed = self.ports.maps.changes(self.map, self.number).await?;
+            self.catch_up(missed)?;
+        }
+        let people: Vec<Presence> = self.visitors.values().map(Visitor::presence).collect();
+        self.ports.people.stay(self.map, &people).await?;
         self.show_people().await
     }
 
@@ -432,8 +481,14 @@ impl Room {
     /// The connection then says `Leave`.
     fn dismiss(&mut self, connection: Uuid, reason: Reason) {
         if let Some(visitor) = self.visitors.remove(&connection) {
-            // If this does not fit, the connection ends without a reason.
-            let _ = visitor.outbox.try_send(Message::Closed { reason });
+            visitor.outbox.close(reason);
+        }
+    }
+
+    fn announce(&mut self, event: &Event) {
+        // It has only texts and numbers, so this cannot fail.
+        if let Ok(text) = serde_json::to_string(event) {
+            self.tell_all(&Message::Text(text.into()), None);
         }
     }
 
@@ -441,7 +496,7 @@ impl Room {
     /// connect again.
     fn tell_all(&mut self, message: &Message, except: Option<Uuid>) {
         self.visitors.retain(|connection, visitor| {
-            Some(*connection) == except || visitor.outbox.try_send(message.clone()).is_ok()
+            Some(*connection) == except || visitor.outbox.send(message.clone())
         });
     }
 
@@ -461,21 +516,49 @@ impl Room {
                 Err(refusal) => drop(change.reply.send(Err(refusal))),
             }
         }
-        if allowed.is_empty() {
-            return Ok(());
+        let senders: Vec<UserId> = allowed.iter().map(|c| c.member.user.clone()).collect();
+        let new = self.answer_known(allowed);
+        if !new.is_empty() {
+            self.store(new).await?;
         }
+        self.count_work(&senders.iter().collect::<Vec<_>>());
+        Ok(())
+    }
+
+    /// Confirms changes that are stored already, for which nobody has to wait.
+    /// Returns the others.
+    fn answer_known(&mut self, changes: Vec<Change>) -> Vec<Change> {
+        let mut new = Vec::new();
+        for change in changes {
+            match self.measure(|shared| shared.has(&change.update)) {
+                Ok(true) => drop(change.reply.send(Ok(()))),
+                Ok(false) => new.push(change),
+                Err(_) => drop(change.reply.send(Err(Refusal::Invalid))),
+            }
+        }
+        new
+    }
+
+    async fn store(&mut self, changes: Vec<Change>) -> Result<(), Ending> {
         let log = self.ports.maps.write(self.map).await?;
         let mut log = log.ok_or(Ending::Deleted)?;
-        if log.number() > self.number {
+        if self.is_behind(log.number())? {
             let missed = log.changes(self.number).await?;
             self.catch_up(missed)?;
         }
-        let results = self.add_all(&mut *log, &allowed).await?;
+        if log.stored() as usize > self.house.capacity.storage_per_person {
+            for change in changes {
+                let _ = change.reply.send(Err(Refusal::TooLarge));
+            }
+            return Ok(());
+        }
+        let results = self.add_all(&mut *log, &changes).await?;
         if log.is_long() {
-            log.compact(&self.shared.state()).await?;
+            let state = self.measure(|shared| shared.state());
+            log.compact(&state).await?;
         }
         log.commit().await?;
-        for (change, result) in allowed.into_iter().zip(results) {
+        for (change, result) in changes.into_iter().zip(results) {
             if let Ok(Some(news)) = &result {
                 self.tell_all(&Message::Update(news.clone()), change.connection);
             }
@@ -483,6 +566,33 @@ impl Room {
             let _ = change.reply.send(result.map(drop));
         }
         Ok(())
+    }
+
+    /// Whether the database has changes that are not here. If it has fewer, it is
+    /// an older copy. What is here must not be mixed with it, or changes would
+    /// be stored without those that they build on.
+    fn is_behind(&self, stored: i64) -> Result<bool, Ending> {
+        if stored < self.number {
+            tracing::warn!(map = %self.map, "the database has gone back to an earlier state");
+            return Err(Ending::Reconnect);
+        }
+        Ok(stored > self.number)
+    }
+
+    /// Does something that needs the processor.
+    fn measure<R>(&mut self, work: impl FnOnce(&mut Shared) -> R) -> R {
+        let start = Instant::now();
+        let result = work(&mut self.shared);
+        self.worked += start.elapsed();
+        result
+    }
+
+    /// Everyone counts as often as they are named.
+    fn count_work(&mut self, users: &[&UserId]) {
+        let worked = std::mem::take(&mut self.worked);
+        for user in users {
+            self.house.quotas.work(user, worked / users.len() as u32);
+        }
     }
 
     /// Merges changes and stores what is new in them, for the others.
@@ -522,7 +632,7 @@ impl Room {
     /// Merges all updates at once, which takes about as long as one. If that is
     /// not possible, both halves are tried, down to those that are refused.
     fn relay(&mut self, updates: &[Bytes]) -> Vec<Result<Option<Bytes>, Refusal>> {
-        match (self.shared.relay(updates), updates) {
+        match (self.measure(|shared| shared.relay(updates)), updates) {
             (Ok(Relayed::Merged(news)), _) => {
                 let news = news.into_iter();
                 news.map(|news| Ok(news.map(Bytes::from))).collect()
@@ -572,6 +682,7 @@ impl Room {
         };
         let number = last.number;
         let updates: Vec<Vec<u8>> = entries.into_iter().map(|entry| entry.update).collect();
+        // This work was counted where it was done first.
         let Ok(Relayed::Merged(news)) = self.shared.relay(&updates) else {
             return Err(unreadable().into());
         };

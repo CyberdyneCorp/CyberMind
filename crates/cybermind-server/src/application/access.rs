@@ -67,24 +67,27 @@ impl Server {
         subject: Subject,
         role: Role,
     ) -> Result<(), Refusal> {
-        self.require(map, person, Role::Owner).await?;
-        if role == Role::Owner {
-            return Err(Refusal::NotAllowed);
-        }
-        let grants = self.ports.relations.grants(map).await?;
-        let earlier = grants.iter().find(|grant| grant.subject == subject);
-        if earlier.is_some_and(|grant| grant.role == Role::Owner) {
-            // There must be an owner, so they can only hand the map over.
-            return Err(Refusal::NotAllowed);
-        }
-        if earlier.is_none() {
-            if grants.len() >= MAX_GRANTS {
-                return Err(Refusal::TooMany);
+        self.in_turn(map, async {
+            self.require(map, person, Role::Owner).await?;
+            if role == Role::Owner {
+                return Err(Refusal::NotAllowed);
             }
-            self.check_colleague(person, &subject).await?;
-        }
-        self.ports.relations.grant(map, &subject, role).await?;
-        Ok(self.ports.maps.publish(map, News::Access).await?)
+            let grants = self.ports.relations.grants(map).await?;
+            let earlier = grants.iter().find(|grant| grant.subject == subject);
+            if earlier.is_some_and(|grant| grant.role == Role::Owner) {
+                // There must be an owner, so they can only hand the map over.
+                return Err(Refusal::NotAllowed);
+            }
+            if earlier.is_none() {
+                if grants.len() >= MAX_GRANTS {
+                    return Err(Refusal::TooMany);
+                }
+                self.check_colleague(person, &subject).await?;
+            }
+            self.ports.relations.grant(map, &subject, role).await?;
+            Ok(self.ports.maps.publish(map, News::Access).await?)
+        })
+        .await
     }
 
     async fn check_colleague(&self, owner: &Person, subject: &Subject) -> Result<(), Refusal> {
@@ -103,28 +106,38 @@ impl Server {
         map: MapId,
         subject: Subject,
     ) -> Result<(), Refusal> {
-        self.require(map, person, Role::Owner).await?;
-        if subject == Subject::User(person.member.user.clone()) {
-            return Err(Refusal::NotAllowed);
-        }
-        self.ports.relations.withdraw(map, &subject).await?;
-        Ok(self.ports.maps.publish(map, News::Access).await?)
+        self.in_turn(map, async {
+            self.require(map, person, Role::Owner).await?;
+            if subject == Subject::User(person.member.user.clone()) {
+                return Err(Refusal::NotAllowed);
+            }
+            if let Subject::User(user) = &subject {
+                // One that was not quite accepted would bring the access back.
+                self.ports.invitations.withdraw_claimed(map, user).await?;
+            }
+            self.ports.relations.withdraw(map, &subject).await?;
+            Ok(self.ports.maps.publish(map, News::Access).await?)
+        })
+        .await
     }
 
     /// Makes someone else with access the owner.
     pub async fn hand_over(&self, person: &Person, map: MapId, to: &UserId) -> Result<(), Refusal> {
-        self.require(map, person, Role::Owner).await?;
-        let from = &person.member.user;
-        if to == from {
-            return Ok(());
-        }
-        if !self.reachable(map).await?.contains(to) {
-            return Err(Refusal::UnknownPerson);
-        }
-        if !self.ports.relations.hand_over(map, from, to).await? {
-            return Err(Refusal::NotAllowed);
-        }
-        Ok(self.ports.maps.publish(map, News::Access).await?)
+        self.in_turn(map, async {
+            self.require(map, person, Role::Owner).await?;
+            let from = &person.member.user;
+            if to == from {
+                return Ok(());
+            }
+            if !self.reachable(map).await?.contains(to) {
+                return Err(Refusal::UnknownPerson);
+            }
+            if !self.ports.relations.hand_over(map, from, to).await? {
+                return Err(Refusal::NotAllowed);
+            }
+            Ok(self.ports.maps.publish(map, News::Access).await?)
+        })
+        .await
     }
 
     /// The people that others can mention. Members of an organization with

@@ -120,7 +120,26 @@ A message can have 1 MiB. Larger changes, after offline work, are uploaded with 
 A room is a task on one server that holds the map as `Shared` and does one thing after the other. For changes it checks access, locks the row of the map in PostgreSQL, takes over what other servers stored, merges, stores, commits, and only then confirms and passes on. So all servers have one order of changes and decide alike about limits. If anything fails after merging, the room is thrown away and read anew, and everyone connects again.
 Changes that arrive while others are stored are merged and stored together. Reading the document is what costs time, and this way 50 people cost little more than one.
 A snapshot replaces the log after 1000 changes, or when the log has more than 1 MiB and half the size of the snapshot.
+Every 8 seconds a room compares its number with that in the database. If the map is gone, the room closes, also when the news of it was lost. If the database has gone back, for example after a failover, the room is read anew instead of storing changes that build on ones that are gone.
+PostgreSQL ends locks, statements and idle transactions after some seconds, so one server that hangs does not hold up the others.
+Access is checked right before the lock, not while holding it: that would need a second connection for each change. So a change that was sent before access was withdrawn can still be stored if it waits for the lock at that moment, which takes 5 seconds at most.
 *Rejected:* one server that owns each map. Requests would have to find it, and someone would have to decide when it is gone.
+
+### D14. One change of access at a time
+Accepting an invitation, changing or withdrawing access, handing over, stopping and deleting have several steps, and the relationships can be in another service. So they cannot be one transaction. Instead each takes a lock for the map in PostgreSQL, checks again, does its steps and lets go. An invitation is removed last: if something fails before, the same person can try again. Withdrawing someone's access also withdraws an invitation that they have half accepted.
+Every request runs in a task that goes on when the client hangs up. A new map is marked as ready once it has an owner. Maps that are not ready after 10 minutes, because a server crashed, are deleted when someone shares the next one.
+*Rejected:* undoing the grant when the invitation turns out to be gone. The undo step cannot know what others did meanwhile, and gave access back or took it away.
+*Consequence:* whoever holds the lock needs a second connection to the database, so only a fourth of them may be used for locks.
+
+### D15. Limits for each person
+Whoever is signed in can do harm by asking for much and reading nothing, so all that is held in memory for a client has a limit:
+- What waits for a connection has at most 512 messages and 4 MiB. The end of access has a way of its own and overtakes all that waits.
+- About a thread, others hear only the comment that has changed. The first version sent the whole thread each time.
+- Files are read from the database in pieces of 1 MiB as the client takes them. One person has at most 4 downloads.
+- Open maps have a limit for the whole server, and one person can use a fourth of it. The map counts for whoever opened it.
+- The server measures how long it works on the changes of a person. Above half a processor in the long run they have to wait. What is stored already is confirmed without locking or reading the map.
+- What one person shares is limited in bytes. It is counted under a lock, so uploads at the same time cannot get past it.
+*Rejected:* limits by the number of messages alone. One message can cost a thousand times as much as another.
 
 ### D11. Comments are kept beside the map, not in it
 A thread names the topic, shape or connector it belongs to. Threads live in their own tables, and new ones reach open apps through the same connection. They are not part of the CRDT, so a third role can comment without the right to edit, and a map file that is passed on does not carry a private discussion.
@@ -134,7 +153,7 @@ The list of people to mention holds those who can open the map. For access throu
 
 - The operator can read shared maps → said plainly in the share dialog and the README; encrypted disks and backups are the operator's task.
 - Several server processes → they tell each other through PostgreSQL notifications that there is something new, and read it from the tables, so no other service is needed. PostgreSQL commits transactions with notifications one after the other: in a measurement, 450 instead of 2900 per second. So notifications about changes and people are collected and sent after the commit. One can get lost if a server crashes in between, so every room also looks by itself every 8 seconds. Measure before adding Redis.
-- Memory → an open map is held in memory, twice and together with its fields, on every server where someone has it open. The largest maps need several hundred MB.
+- Memory → an open map is held in memory, twice and together with its fields, on every server where someone has it open. That was measured as 7 to 25 times the stored size, so the largest maps can need more than 1 GB. There is a limit for all together (D15).
 - Growth of the update log → compaction, with a test that the compacted map equals the original.
 - A hostile client sends a broken tree → the server applies each update to a copy and checks it with the core before passing it on.
 

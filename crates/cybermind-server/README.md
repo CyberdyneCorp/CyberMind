@@ -21,6 +21,9 @@ A room is a task that does one thing after the other. To add a change it locks t
 servers have added, merges with `cybermind-sync`, stores, and only then confirms and passes on. So several servers with one
 database need nothing else to work together. If anything fails in between, the room ends and is read anew.
 
+Changes of access take a lock of their own for each map, so none of them comes between the steps of another. All requests run
+in a task that goes on when the client hangs up.
+
 ## Settings
 
 All come from the environment. The server does not start without the first three, and says what is wrong.
@@ -33,7 +36,9 @@ All come from the environment. The server does not start without the first three
 | `CYBERMIND_ORGANIZATION_CLAIM` | Field of the token with the id of the organization | `org_id` |
 | `CYBERMIND_WEB_ORIGINS` | Pages that may use the server, separated by commas, such as `https://maps.example.org` | none |
 | `CYBERMIND_LISTEN` | Address and port | `127.0.0.1:8080` |
-| `CYBERMIND_DATABASE_CONNECTIONS` | For each server. One is always in use | `20` |
+| `CYBERMIND_DATABASE_CONNECTIONS` | For each server, at least 5. One is always in use | `20` |
+| `CYBERMIND_STORAGE_PER_PERSON_MB` | All maps that one person has shared, with their files. Comments are not counted, a map can have 16 MB of them | `2048` |
+| `CYBERMIND_OPEN_MAPS_MB` | All maps that are open at the same time on one server, at least 256. Each counts 0.25 or more, and one person can open a fourth of it. See [Memory](#memory) | `256` |
 | `CYBERMIND_LOG` | `error`, `warn`, `info`, `debug` or `trace` | `info` |
 
 Tokens must be signed with RS256, PS256, ES256 or EdDSA by a key with an id (`kid`). Invitations need the claims `email` and
@@ -60,8 +65,29 @@ The image has no shell and runs without root. Only this computer reaches the ser
 HTTPS, pass WebSockets on, and allow bodies of 64 MiB. It must not write the header `Sec-WebSocket-Protocol` into its log:
 that is where browsers put the token.
 
+The server ends connections that send half a request or read nothing for 30 seconds, and has limits for each person who is
+signed in. It does not know who sends requests without a token, so the web server in front should limit connections and
+requests for each address. Give the container a memory limit that fits `CYBERMIND_OPEN_MAPS_MB`.
+
+PostgreSQL ends what waits for a lock for 5 seconds, takes 30, or stops in the middle for 15. So a server that hangs does not
+hold up the others.
+
 To update, get the new source and run `docker compose up --detach --build` again. Open apps connect again by themselves.
 Update the server before the apps.
+
+### Memory
+
+An open map needs much more memory than its stored form. Measured on 29 December 2026:
+
+| Map | Stored | In memory |
+|---|---|---|
+| 200 topics of 20 letters | 0.05 MB | 1.2 MB |
+| 2000 topics of 2000 letters | 4.3 MB | 31 MB |
+| 20 000 topics of 20 letters | 5.2 MB | 103 MB |
+
+So with the default of 256 MB, the server can need up to 6 GB if people open as many large maps as they can, and one person can
+cause a fourth of that. Usual maps are small: 200 of them need a few hundred MB. Maps over the limit are not opened
+(`too-many`) until others are closed.
 
 ### Backup and restore
 
@@ -130,20 +156,21 @@ sending a change until the answer that it is stored, or until it arrives at some
 
 | | | Median | 95 % | 99 % | Longest |
 |---|---|---|---|---|---|
-| One server, 200 maps | stored | 6–11 ms | 145–390 ms | 297–793 ms | 1.3 s |
-| | at the others | 8–13 ms | 161–460 ms | 373–919 ms | 1.3 s |
-| One server, 50 people in one map | stored | 11–18 ms | 165–512 ms | 349–1229 ms | 1.7 s |
-| | at the others | 12–19 ms | 167–570 ms | 361–1486 ms | 2.3 s |
-| Two servers, 200 maps | stored | 7–8 ms | 20–45 ms | 53–106 ms | 0.3 s |
-| | at the others | 10–11 ms | 25–63 ms | 52–134 ms | 0.3 s |
-| Two servers, 50 people in one map | stored | 14–16 ms | 57–88 ms | 99–168 ms | 0.3 s |
-| | at the others | 20 ms | 60–105 ms | 107–198 ms | 0.5 s |
+| One server, 200 maps | stored | 19–25 ms | 136–1622 ms | 225–2416 ms | 4.4 s |
+| | at the others | 25–29 ms | 153–1834 ms | 272–2773 ms | 5.4 s |
+| One server, 50 people in one map | stored | 33–37 ms | 172–1717 ms | 290–2689 ms | 3.2 s |
+| | at the others | 36–39 ms | 178–2202 ms | 293–3232 ms | 4.2 s |
+| Two servers, 200 maps | stored | 7–8 ms | 13–53 ms | 24–127 ms | 0.5 s |
+| | at the others | 11 ms | 17–72 ms | 28–158 ms | 0.6 s |
+| Two servers, 50 people in one map | stored | 14–19 ms | 45–151 ms | 65–300 ms | 0.5 s |
+| | at the others | 19–23 ms | 52–174 ms | 72–324 ms | 0.7 s |
 
-No connection was lost, and no confirmed change. One server used about half a processor core on average and up to 640 MB
+No connection was lost, and no confirmed change. One server used about half a processor core on average and up to 620 MB
 of memory for the 201 open maps.
 
 How to read this: servers, PostgreSQL 18 (in Docker, with default settings) and all 650 people shared one laptop, an Apple
 M3 Pro with 12 cores, which also did other work. So there was no network, and the differences between runs come more from
-the laptop than from the number of servers. In earlier runs, while compilers kept the same laptop overloaded (a load average
-of 50 to 140), answers took many seconds and in some runs nearly all people lost their connection. The confirmed changes
-were there in every run that got as far as the check. Measure on your own hardware before you rely on these numbers.
+the laptop than from the number of servers. In other runs, large builds kept the same laptop overloaded, with a load average
+above 100. Then answers took many seconds, and in some runs nobody got to the end, so there was nothing left to check. When
+the database stood still for 3 seconds in the middle of a run, everyone got to the end.
+Measure on your own hardware before you rely on these numbers.

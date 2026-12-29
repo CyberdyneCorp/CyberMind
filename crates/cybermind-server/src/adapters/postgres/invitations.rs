@@ -103,6 +103,12 @@ impl Invitations for Postgres {
         done.map(drop).map_err(outage)
     }
 
+    async fn withdraw_claimed(&self, map: MapId, user: &UserId) -> Result<(), Outage> {
+        let query = sqlx::query("DELETE FROM invitations WHERE map_id = $1 AND claimed_by = $2");
+        let done = query.bind(map.0).bind(&user.0).execute(&self.pool).await;
+        done.map(drop).map_err(outage)
+    }
+
     async fn claim(
         &self,
         secret: &Secret,
@@ -131,9 +137,8 @@ impl Invitations for Postgres {
         }))
     }
 
-    async fn finish(&self, id: Uuid) -> Result<bool, Outage> {
+    async fn finish(&self, id: Uuid) -> Result<(), Outage> {
         let query = sqlx::query("DELETE FROM invitations WHERE id = $1").bind(id);
-        let done = query.execute(&self.pool).await.map_err(outage)?;
-        Ok(done.rows_affected() > 0)
+        query.execute(&self.pool).await.map(drop).map_err(outage)
     }
 }

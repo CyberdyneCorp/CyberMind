@@ -15,12 +15,12 @@ use yrs::block::ClientID;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Doc, GetString, Map, Options, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef,
-    Transact, TransactionMut, Update, WriteTxn,
+    Any, Doc, GetString, ID, IdSet, Map, Options, Out, ReadTxn, StateVector, Text, TextPrelim,
+    TextRef, Transact, TransactionMut, Update, WriteTxn,
 };
 
 use crate::files::{Digest, Files, Shelf};
-use crate::guard::{Outline, ROOT, inspect, inspect_version};
+use crate::guard::{Outline, ROOT, Run, inspect, inspect_version};
 use crate::item::{Item, key, parse_key};
 use crate::parts::NOTE;
 use crate::read::{Reading, Records};
@@ -454,6 +454,39 @@ impl Shared {
     pub fn authors(&self, update: &[u8]) -> Result<BTreeSet<u64>> {
         let version = self.doc.transact().state_vector();
         authors(update, |client| version.get(&ClientID::new(client)))
+    }
+
+    /// Whether an update has nothing new, neither changes nor deletions. This is
+    /// much cheaper than merging it.
+    pub fn has(&self, update: &[u8]) -> Result<bool> {
+        let outline = inspect(update)?;
+        let txn = self.doc.transact();
+        let version = txn.state_vector();
+        let is_known = |run: &Run| run.end <= version.get(&ClientID::new(run.client));
+        if !outline.runs.iter().chain(&outline.deleted).all(is_known) {
+            return Ok(false);
+        }
+        if outline.deleted.is_empty() {
+            return Ok(true);
+        }
+        let mut deleted = IdSet::new();
+        for run in &outline.deleted {
+            let first = ID::new(ClientID::new(run.client), run.start);
+            deleted.insert(first, run.end - run.start);
+        }
+        deleted.diff_with(&txn.snapshot().delete_set);
+        Ok(deleted.is_empty())
+    }
+
+    /// Whether an update has nothing at all, whatever the document.
+    pub fn is_empty(update: &[u8]) -> Result<bool> {
+        let outline = inspect(update)?;
+        Ok(outline.runs.is_empty() && outline.deleted.is_empty())
+    }
+
+    /// Bytes of the document with its history, or a few more.
+    pub fn size(&self) -> usize {
+        self.size
     }
 
     /// The client ids of all changes in an update.

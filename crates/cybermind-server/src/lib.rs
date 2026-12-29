@@ -16,6 +16,7 @@ use std::sync::Arc;
 use adapters::postgres::{Postgres, listen};
 use application::Server;
 use application::ports::{Identity, Ports, Relations};
+use domain::limits::Capacity;
 use domain::refusal::Outage;
 
 /// Puts a server together that keeps everything in `database`.
@@ -23,6 +24,7 @@ pub async fn assemble(
     database: &Postgres,
     identity: Arc<dyn Identity>,
     relations: Arc<dyn Relations>,
+    capacity: Capacity,
 ) -> Result<Arc<Server>, Outage> {
     let store = Arc::new(database.clone());
     let ports = Ports {
@@ -32,7 +34,7 @@ pub async fn assemble(
         invitations: store.clone(),
         comments: store,
     };
-    let server = Arc::new(Server::new(identity, ports));
+    let server = Arc::new(Server::new(identity, ports, capacity));
     listen(database, Arc::downgrade(server.rooms())).await?;
     Ok(server)
 }

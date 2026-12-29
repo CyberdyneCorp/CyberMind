@@ -31,11 +31,14 @@ The body is `{"error": CODE}`.
 | `unknown` | 404 | There is no such thing, **or the person has no access to the map** |
 | `invitation-unusable` | 404 | Used, too old, withdrawn, for another address, or it never existed |
 | `missing` | 409 | A change builds on others that the server lacks, see [below](#changes). Also has `version` |
-| `too-large` | 413 | Over a limit |
+| `too-large` | 413 | Over a limit, or the owner has shared as much as one person may |
 | `unknown-person` | 422 | No such person, or one who has nothing to do with the map |
 | `invalid` | 400 | The request or the change is damaged |
-| `too-many` | 429 | Too many requests, connections, maps, invitations or comments. Wait before the next attempt |
+| `too-many` | 429 | Too many requests, connections, uploads, downloads, maps, open maps, invitations or comments. Wait before the next attempt |
 | `unavailable` | 503 | The server gets no answer from its database or about access. Nothing was done, except perhaps for a request whose answer was lost. Try again later |
+
+The server finishes a request even if the app hangs up. When an answer was lost, look what is there before repeating it: an
+invitation, for example, may have been accepted.
 
 If an upload is too large, the server hangs up while the app may still be sending. Check the size before.
 
@@ -62,7 +65,9 @@ themselves and one through their organization has the higher one.
 - **To stop sharing:** offer to save the comments, `POST …/stop`, wait for the last changes over the open connection, save
   the map as a file, then `DELETE`.
 
-All files of a map together can have 512 MiB. Files stay until the map is deleted, like deleted topics.
+All files of a map together can have 512 MiB. All maps that one person has shared, with their files, can have 2 GiB, unless
+whoever runs the server has chosen another limit. If that is reached, nobody can add to these maps: changes and files are
+`too-large`. Files stay until the map is deleted, like deleted topics.
 
 ## Access
 
@@ -114,7 +119,8 @@ All files of a map together can have 512 MiB. Files stay until the map is delete
   their key in `cybermind-sync`. That crate does not tell the keys yet. The server does not look whether the part is there:
   a thread on something that was deleted is shown again when that is undone.
 - `mentions` may be left out. All must be among `GET …/people`.
-- A comment has at most 16 KiB and 50 mentions, and a map 20 000 comments.
+- A comment has at most 16 KiB and 50 mentions. A map has at most 20 000 comments, and 16 MiB in all of them, where a
+  mention counts 500 bytes.
 - What is new: comments after `seen` by others, and of these the ones that mention the person.
 
 ## Connection
@@ -147,7 +153,8 @@ Every attempt to connect gets a WebSocket, because pages cannot see why one was 
 | `{"type": "select", "parts": ["topic/1/7"]}` | What the person has selected, at most 50 names. An empty list for nothing |
 | `{"type": "token", "token": TOKEN}` | A new token of the same person, before the old one ends |
 
-More than 30 messages per second, after the first 60, are read more slowly. Nothing is lost. Apps should put what
+More than 30 messages per second, after the first 60, are read more slowly. So are the changes of someone who makes the
+server work for more than half of the time, for example with many changes to very large maps. Nothing is lost. Apps should put what
 someone types within a moment into one change.
 
 ### From the server
@@ -160,7 +167,7 @@ someone types within a moment into one change.
 | `{"type": "missing", "number", "version"}` | See [Changes](#changes) |
 | `{"type": "refused", "number", "reason"}` | The same |
 | `{"type": "people", "here": [PERSON], "gone": [CONNECTION]}` | People who are new or have selected something else, and connections that are over |
-| `{"type": "thread", "thread": THREAD}` | A thread is new or different |
+| `{"type": "thread", "thread": THREAD, "gone": [COMMENT]}` | A thread is new or different. Its `comments` has **only** the comment that is new or changed, if there is one. `gone` names deleted ones. Add, replace and remove them by their ids |
 | `{"type": "thread-deleted", "id": THREAD}` | |
 | `{"type": "alive"}` | Every 8 seconds. An app that has heard nothing for 25 seconds should connect again |
 | `{"type": "closed", "reason"}` | The last message. The WebSocket then closes with code 4000 and the same reason |
@@ -205,4 +212,8 @@ This works after a lost connection, after a restart of the app from a stored `Sh
 | `not-allowed` | The new token was that of someone else |
 | `invalid` | The app has sent something wrong. Do not repeat it |
 
-`closed` can also come before `welcome`.
+`closed` can also come before `welcome`, and before changes that were on the way to a slow app. If too much waits for an app
+that reads too slowly, the connection ends with `reconnect`.
+
+An app that takes nothing of what the server sends for 30 seconds loses the connection. This also holds for downloads, of
+which one person can have 4 at the same time. The threads count as one, and so does opening a map with more than 1 MiB.

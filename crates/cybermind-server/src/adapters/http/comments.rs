@@ -1,16 +1,18 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::Shared;
 use super::input::{Ids, Input, SignedIn};
-use crate::application::comments::Threads;
+use super::{Shared, large};
+use crate::application::quotas::Use;
 use crate::domain::MapId;
 use crate::domain::comment::{Comment, Draft, Thread};
 use crate::domain::person::UserId;
-use crate::domain::refusal::Refusal;
+use crate::domain::refusal::{Outage, Refusal};
 
 #[derive(Deserialize)]
 pub struct DraftInput {
@@ -49,8 +51,12 @@ pub async fn threads(
     State(server): Shared,
     SignedIn(person): SignedIn,
     Ids(map): Ids<MapId>,
-) -> Result<Json<Threads>, Refusal> {
-    server.threads(&person, map).await.map(Json)
+) -> Result<Response, Refusal> {
+    let held = server.hold(&person, Use::Download)?;
+    let threads = server.threads(&person, map).await?;
+    let text = serde_json::to_vec(&threads).map_err(|error| Outage::new("comments", error))?;
+    let headers = [(CONTENT_TYPE, "application/json")];
+    Ok((headers, large::text(text, held)).into_response())
 }
 
 pub async fn set_seen(

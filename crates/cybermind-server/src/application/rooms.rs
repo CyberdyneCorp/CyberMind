@@ -13,15 +13,31 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 use tokio::task::LocalSet;
 
+use super::budget::Budget;
 use super::messages::News;
 use super::ports::Ports;
+use super::quotas::Quotas;
 use super::room::{self, Command};
 use crate::domain::MapId;
+use crate::domain::limits::Capacity;
+use crate::domain::person::UserId;
 use crate::domain::refusal::{Outage, Refusal};
 
 struct Start {
     map: MapId,
+    /// Whoever wants to use the map first.
+    user: UserId,
     commands: UnboundedReceiver<Command>,
+}
+
+/// What all rooms share.
+#[derive(Clone)]
+pub(super) struct House {
+    pub ports: Ports,
+    pub quotas: Arc<Quotas>,
+    pub budget: Arc<Budget>,
+    pub capacity: Capacity,
+    pub rooms: Weak<Rooms>,
 }
 
 pub struct Rooms {
@@ -32,31 +48,39 @@ pub struct Rooms {
 
 impl Rooms {
     /// Must be called within a runtime.
-    pub(super) fn new(ports: Ports) -> Arc<Rooms> {
+    pub(super) fn new(ports: Ports, quotas: Arc<Quotas>, capacity: Capacity) -> Arc<Rooms> {
         let count = std::thread::available_parallelism().map_or(1, usize::from);
-        Arc::new_cyclic(|rooms| Rooms {
-            open: Mutex::default(),
-            threads: (0..count)
-                .map(|_| start_thread(ports.clone(), rooms.clone()))
-                .collect(),
-            next: AtomicUsize::new(0),
+        Arc::new_cyclic(|rooms| {
+            let house = House {
+                ports,
+                quotas,
+                budget: Budget::new(capacity.open_maps),
+                capacity,
+                rooms: rooms.clone(),
+            };
+            Rooms {
+                open: Mutex::default(),
+                threads: (0..count).map(|_| start_thread(house.clone())).collect(),
+                next: AtomicUsize::new(0),
+            }
         })
     }
 
-    /// Sends a command to a map, which is opened if necessary, and waits for
-    /// the answer.
+    /// Sends a command of someone to a map, which is opened if necessary, and
+    /// waits for the answer.
     pub(super) async fn ask<R>(
         &self,
         map: MapId,
+        user: &UserId,
         command: impl FnOnce(oneshot::Sender<Result<R, Refusal>>) -> Command,
     ) -> Result<R, Refusal> {
         let (reply, answer) = oneshot::channel();
-        self.send(map, command(reply));
+        self.send(map, user, command(reply));
         let gone = || Outage::new("room", "the map was closed");
         answer.await.map_err(|_| gone())?
     }
 
-    fn send(&self, map: MapId, command: Command) {
+    fn send(&self, map: MapId, user: &UserId, command: Command) {
         let mut open = self.lock();
         let command = match open.get(&map) {
             None => command,
@@ -70,7 +94,12 @@ impl Rooms {
         let thread = self.next.fetch_add(1, Ordering::Relaxed) % self.threads.len();
         // Both receivers are there. If not, whoever waits for an answer notices.
         let _ = sender.send(command);
-        let _ = self.threads[thread].send(Start { map, commands });
+        let user = user.clone();
+        let _ = self.threads[thread].send(Start {
+            map,
+            user,
+            commands,
+        });
         open.insert(map, sender);
     }
 
@@ -118,12 +147,12 @@ impl Rooms {
 }
 
 /// The thread ends when [`Rooms`] is dropped.
-fn start_thread(ports: Ports, rooms: Weak<Rooms>) -> UnboundedSender<Start> {
+fn start_thread(house: House) -> UnboundedSender<Start> {
     let (sender, mut starts) = mpsc::unbounded_channel::<Start>();
     let runtime = Handle::current();
     let run = async move {
-        while let Some(Start { map, commands }) = starts.recv().await {
-            let room = room::run(ports.clone(), rooms.clone(), map, commands);
+        while let Some(start) = starts.recv().await {
+            let room = room::run(house.clone(), start.map, start.user, start.commands);
             tokio::task::spawn_local(room);
         }
     };

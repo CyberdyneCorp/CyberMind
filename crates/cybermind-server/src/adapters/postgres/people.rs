@@ -92,12 +92,24 @@ impl People for Postgres {
         Ok(())
     }
 
-    async fn stay(&self, map: MapId, connections: &[Uuid]) -> Result<(), Outage> {
-        sqlx::query("UPDATE presence SET seen_at = now() WHERE connection = ANY($1)")
-            .bind(connections)
-            .execute(&self.pool)
-            .await
-            .map_err(outage)?;
+    async fn stay(&self, map: MapId, people: &[Presence]) -> Result<(), Outage> {
+        let people = serde_json::to_string(people).map_err(|e| Outage::new("presence", e))?;
+        // PostgreSQL has no arrays of arrays with different lengths.
+        let stayed = sqlx::query(
+            "INSERT INTO presence (connection, map_id, user_id, name, selection)
+             SELECT connection, $1, \"user\", name, selection
+             FROM jsonb_to_recordset($2::text::jsonb)
+                 AS here (connection uuid, \"user\" text, name text, selection text[])
+             ON CONFLICT (connection) DO UPDATE SET seen_at = now()",
+        )
+        .bind(map.0)
+        .bind(people)
+        .execute(&self.pool)
+        .await;
+        match stayed {
+            Err(error) if is_orphan(&error) => return Ok(()),
+            result => result.map_err(outage)?,
+        };
         sqlx::query(
             "DELETE FROM presence
              WHERE map_id = $1 AND seen_at < now() - make_interval(secs => $2)",

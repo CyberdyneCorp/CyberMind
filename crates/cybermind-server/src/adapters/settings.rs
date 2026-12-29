@@ -6,6 +6,8 @@ use std::net::{IpAddr, SocketAddr};
 use reqwest::Url;
 use tracing::Level;
 
+use crate::domain::limits::{Capacity, MB};
+
 const PREFIX: &str = "CYBERMIND_";
 
 pub struct Settings {
@@ -18,6 +20,7 @@ pub struct Settings {
     pub organization_claim: String,
     /// Where the web app is, such as `https://example.org`.
     pub web_origins: Vec<String>,
+    pub capacity: Capacity,
     pub log: Level,
 }
 
@@ -65,6 +68,16 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         })
     }
 
+    fn megabytes(&mut self, name: &str, default: usize, least: usize) -> usize {
+        self.parsed(name, default, |text| {
+            let bytes = text.parse::<usize>().ok()?.checked_mul(MB)?;
+            // PostgreSQL counts with a sign.
+            (least..=i64::MAX as usize)
+                .contains(&bytes)
+                .then_some(bytes)
+        })
+    }
+
     /// Values are not repeated, because they can be secret.
     fn wrong(&mut self, name: &str, problem: &str) {
         self.problems.push(format!("{PREFIX}{name} {problem}"));
@@ -81,13 +94,15 @@ impl Settings {
             get,
             problems: Vec::new(),
         };
+        let usual = Capacity::default();
         let settings = Settings {
             listen: reader.parsed("LISTEN", ([127, 0, 0, 1], 8080).into(), |text| {
                 text.parse().ok()
             }),
             database_url: reader.required("DATABASE_URL", "the address of PostgreSQL"),
+            // One listens for news, and changes of access need two.
             database_connections: reader.parsed("DATABASE_CONNECTIONS", 20, |text| {
-                text.parse().ok().filter(|count| (2..=1000).contains(count))
+                text.parse().ok().filter(|count| (5..=1000).contains(count))
             }),
             issuer: reader.required("ISSUER", "the address of the identity service"),
             audience: reader.required("AUDIENCE", "how tokens name this server"),
@@ -102,6 +117,18 @@ impl Settings {
                     .all(|origin| is_origin(origin))
                     .then_some(origins)
             }),
+            capacity: Capacity {
+                storage_per_person: reader.megabytes(
+                    "STORAGE_PER_PERSON_MB",
+                    usual.storage_per_person,
+                    MB,
+                ),
+                open_maps: reader.megabytes(
+                    "OPEN_MAPS_MB",
+                    usual.open_maps,
+                    Capacity::LEAST_OPEN_MAPS,
+                ),
+            },
             log: reader.parsed("LOG", Level::INFO, |text| text.parse().ok()),
         };
         let issuer = Url::parse(&settings.issuer);
@@ -157,8 +184,13 @@ mod tests {
 
     #[test]
     fn complete_settings_are_accepted() {
-        let settings = read(&[("CYBERMIND_WEB_ORIGINS", "https://a.org, https://b.org:8443")]);
+        let settings = read(&[
+            ("CYBERMIND_WEB_ORIGINS", "https://a.org, https://b.org:8443"),
+            ("CYBERMIND_STORAGE_PER_PERSON_MB", "100"),
+        ]);
         let settings = settings.unwrap();
+        assert_eq!(settings.capacity.storage_per_person, 100 * MB);
+        assert_eq!(settings.capacity.open_maps, Capacity::default().open_maps);
         assert_eq!(settings.listen.to_string(), "127.0.0.1:8080");
         assert_eq!(settings.organization_claim, "org_id");
         assert_eq!(
@@ -182,9 +214,12 @@ mod tests {
     fn wrong_settings_are_named_without_their_value() {
         for (name, value) in [
             ("CYBERMIND_LISTEN", "somewhere"),
-            ("CYBERMIND_DATABASE_CONNECTIONS", "0"),
+            ("CYBERMIND_DATABASE_CONNECTIONS", "4"),
             ("CYBERMIND_WEB_ORIGINS", "https://a.org/app"),
             ("CYBERMIND_WEB_ORIGINS", "*"),
+            ("CYBERMIND_STORAGE_PER_PERSON_MB", "0"),
+            // Nobody could open a large map.
+            ("CYBERMIND_OPEN_MAPS_MB", "100"),
             ("CYBERMIND_LOG", "loud"),
             ("CYBERMIND_ISSUER", "http://id.example.org"),
             ("CYBERMIND_AUDIENCE", "  "),

@@ -12,10 +12,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use cybermind_server::adapters::http::router;
+use cybermind_server::adapters::http::{router, serve};
 use cybermind_server::adapters::logging::subscriber;
 use cybermind_server::adapters::postgres::Postgres;
 use cybermind_server::assemble;
+use cybermind_server::domain::limits::Capacity;
 use cybermind_server::domain::refusal::Outage;
 use tokio::net::TcpListener;
 use tracing::Level;
@@ -33,12 +34,13 @@ async fn main() -> Result<()> {
 
     let database = Postgres::connect(&url, 20).await.map_err(describe)?;
     let relations = Arc::new(database.clone());
-    let server = assemble(&database, Arc::new(names::Names), relations).await;
+    let names = Arc::new(names::Names);
+    let server = assemble(&database, names, relations, Capacity::default()).await;
     let app = router(server.map_err(describe)?, database, &[WEB_APP.to_owned()]);
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(address).await?;
     println!("Anyone on this computer can sign in: http://{address}");
-    axum::serve(listener, app).await?;
+    serve(listener, app, std::future::pending()).await;
     Ok(())
 }
 

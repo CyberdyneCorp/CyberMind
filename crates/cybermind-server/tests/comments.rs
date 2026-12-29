@@ -45,10 +45,18 @@ async fn threads_appear_for_everyone() {
     let path = format!("{map}/threads/{}/comments", id(&thread));
     let (status, reply) = world.post("ben", &path, json!({ "text": "Yes" })).await;
     assert_eq!((status, &reply["text"]), (201, &json!("Yes")));
+    // A thread can be long, so only the new comment is told.
     let heard = dan.wait_for("thread").await;
-    assert_eq!(heard["thread"]["comments"].as_array().unwrap().len(), 2);
+    assert_eq!(heard["thread"]["comments"], json!([reply]));
+    assert_eq!(heard["gone"], json!([]));
     let (_, all) = world.get("dan", &format!("{map}/threads")).await;
-    assert_eq!(all["threads"], json!([heard["thread"]]));
+    assert_eq!(all["threads"][0]["comments"], json!([comment, reply]));
+
+    let first = format!("{map}/comments/{}", id(comment));
+    assert_eq!(world.delete("cat", &first).await.0, 204);
+    let heard = dan.wait_for("thread").await;
+    assert_eq!(heard["thread"]["comments"], json!([]));
+    assert_eq!(heard["gone"], json!([id(comment)]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -245,6 +253,41 @@ async fn the_server_remembers_what_someone_has_seen() {
         let answer = world.put("dan", &seen, json!({ "until": wrong })).await;
         assert_eq!(answer, (400, error("invalid")));
     }
+}
+
+/// They are read together, so all of them must fit into the memory.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL"]
+async fn all_comments_of_a_map_have_a_limit() {
+    let world = World::new().await;
+    let map = world.share("ann").await;
+    let thread = start(&world, "ann", &map, "Hello").await;
+    let own = format!("{map}/comments/{}", id(&thread["comments"][0]));
+    let reply = format!("{map}/threads/{}/comments", id(&thread));
+    let text = |size| json!({ "text": "a".repeat(size) });
+    world
+        .sql(
+            "INSERT INTO comments (id, thread_id, author, body)
+             SELECT gen_random_uuid(), threads.id, 'ann', repeat('a', 16384)
+             FROM threads, generate_series(1, 1023)",
+        )
+        .await;
+    let full = (429, error("too-many"));
+    assert_eq!(world.post("ann", &reply, text(16_384)).await, full);
+    // At the same time, although only one of them fits.
+    let both = futures_util::future::join_all([12_000, 12_000].map(|size| {
+        let (world, reply) = (&world, &reply);
+        async move { world.post("ann", reply, text(size)).await.0 }
+    }));
+    let mut both = both.await;
+    both.sort_unstable();
+    assert_eq!(both, [201, 429]);
+    let change = |size| world.ask("ann", reqwest::Method::PATCH, &own, text(size));
+    assert_eq!(change(10_000).await, full);
+    assert_eq!(change(100).await.0, 204);
+    let (status, all) = world.get("ann", &format!("{map}/threads")).await;
+    let count = all["threads"][0]["comments"].as_array().unwrap().len();
+    assert_eq!((status, count), (200, 1025));
 }
 
 #[tokio::test(flavor = "multi_thread")]

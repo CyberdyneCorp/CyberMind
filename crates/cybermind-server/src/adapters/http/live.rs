@@ -17,9 +17,10 @@ use bytes::Bytes;
 use cybermind_core::FORMAT_VERSION;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout, timeout_at};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout, timeout_at};
 
 use super::input::Ids;
+use super::large::send_time;
 use super::{Shared, log};
 use crate::application::Server;
 use crate::application::maps::Visit;
@@ -38,10 +39,6 @@ const TOKEN: &str = "bearer.";
 const CLOSED: u16 = 4000;
 /// For the last words, and until the client has hung up.
 const GOODBYE: Duration = Duration::from_secs(5);
-/// Longest wait for a client to take a short message.
-const SEND_TIME: Duration = Duration::from_secs(10);
-/// Slower lines cannot be used.
-const BYTES_PER_SECOND: usize = 50_000;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -162,7 +159,7 @@ async fn serve(server: &Arc<Server>, entry: Entry, socket: &mut WebSocket) -> En
         Ok(Err(end)) => return end,
         Err(_) => return End::Because(Refusal::Invalid.code()),
     };
-    let (visit, welcome) = match server.open(entry.person.clone(), map, version).await {
+    let (visit, welcome, closing) = match server.open(entry.person.clone(), map, version).await {
         Ok(opened) => opened,
         Err(refusal) => return refusal.into(),
     };
@@ -170,12 +167,20 @@ async fn serve(server: &Arc<Server>, entry: Entry, socket: &mut WebSocket) -> En
     tracing::info!(%map, %connection, "opened");
     let live = Live {
         server,
+        person: entry.person.clone(),
         socket,
         visit,
         heard: Instant::now(),
         pace: Pace::new(MESSAGES),
+        waiting: None,
     };
-    let end = live.run(welcome).await;
+    // Whoever has lost their access gets nothing more, also if they are slow
+    // and much is waiting for them.
+    let end = tokio::select! {
+        biased;
+        reason = closing.reason() => reason.into(),
+        end = live.run(welcome) => end,
+    };
     tracing::info!(%map, %connection, reason = end.reason(), "closed");
     end
 }
@@ -201,11 +206,15 @@ async fn hello(socket: &mut WebSocket) -> Result<Option<Vec<u8>>, End> {
 
 struct Live<'a> {
     server: &'a Server,
+    person: Person,
     socket: &'a mut WebSocket,
     visit: Visit,
     /// When the client was last heard.
     heard: Instant,
     pace: Pace,
+    /// A message of the client, and when it is its turn. Until then no other is
+    /// read. So whoever sends too much has to wait, and nothing is lost.
+    waiting: Option<(Instant, Frame)>,
 }
 
 impl Live<'_> {
@@ -215,6 +224,10 @@ impl Live<'_> {
         message["format"] = FORMAT_VERSION.into();
         message["version"] = BASE64_STANDARD.encode(&welcome.version).into();
         send(self.socket, text(&message)).await?;
+        // One that is large counts like a file.
+        let is_large = welcome.update.len() > MAX_MESSAGE;
+        let held = is_large.then(|| self.server.hold(&self.person, Use::Download));
+        let _held = held.transpose()?;
         send(self.socket, Frame::Binary(welcome.update)).await?;
         self.heard = Instant::now();
         Ok(())
@@ -227,12 +240,18 @@ impl Live<'_> {
         let mut beat = interval(CHECK_EVERY);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
+            let turn = self.waiting.as_ref().map(|(turn, _)| *turn);
             let done = tokio::select! {
                 message = self.visit.next() => self.pass_on(message).await,
-                frame = timeout_at(self.heard + SILENCE, self.socket.recv()) => match frame {
-                    Ok(Some(Ok(frame))) => self.take(frame).await,
-                    Ok(None | Some(Err(_))) | Err(_) => Err(End::Gone),
-                },
+                frame = timeout_at(self.heard + SILENCE, self.socket.recv()), if turn.is_none() => {
+                    match frame {
+                        Ok(Some(Ok(frame))) => self.take(frame),
+                        Ok(None | Some(Err(_))) | Err(_) => Err(End::Gone),
+                    }
+                }
+                () = sleep_until(turn.unwrap_or_else(Instant::now)), if turn.is_some() => {
+                    self.go_on().await
+                }
                 _ = beat.tick() => self.beat().await,
             };
             if let Err(end) = done {
@@ -251,27 +270,34 @@ impl Live<'_> {
         match message {
             // Too much has piled up, or the map was closed without a word.
             None => Err(Reason::Reconnect.into()),
-            Some(Message::Closed { reason }) => Err(reason.into()),
             Some(Message::Update(update)) => send(self.socket, Frame::Binary(update)).await,
-            Some(message) => send(self.socket, text(&json!(message))).await,
+            Some(Message::Text(text)) => send(self.socket, Frame::Text((&*text).into())).await,
         }
     }
 
-    async fn take(&mut self, frame: Frame) -> Result<(), End> {
+    fn take(&mut self, frame: Frame) -> Result<(), End> {
         self.heard = Instant::now();
-        match frame {
-            Frame::Ping(_) | Frame::Pong(_) => Ok(()),
-            Frame::Close(_) => Err(End::Gone),
-            // Whoever sends too much has to wait, and nothing is lost.
-            Frame::Binary(change) => {
-                sleep(self.pace.step()).await;
-                self.change(change).await
-            }
-            Frame::Text(message) => {
-                sleep(self.pace.step()).await;
+        let wait = match frame {
+            Frame::Ping(_) | Frame::Pong(_) => return Ok(()),
+            Frame::Close(_) => return Err(End::Gone),
+            Frame::Binary(_) => self.pace.step().max(self.server.rest(&self.person)),
+            Frame::Text(_) => self.pace.step(),
+        };
+        self.waiting = Some((self.heard + wait, frame));
+        Ok(())
+    }
+
+    /// Does what the client has waited for.
+    async fn go_on(&mut self) -> Result<(), End> {
+        // Signs of life were not read meanwhile.
+        self.heard = Instant::now();
+        match self.waiting.take() {
+            Some((_, Frame::Binary(change))) => self.change(change).await,
+            Some((_, Frame::Text(message))) => {
                 let request = serde_json::from_str(&message).map_err(|_| Refusal::Invalid)?;
                 self.answer(request).await
             }
+            _ => Ok(()),
         }
     }
 
@@ -321,8 +347,7 @@ async fn send(socket: &mut WebSocket, frame: Frame) -> Result<(), End> {
         Frame::Text(text) => text.len(),
         Frame::Ping(_) | Frame::Pong(_) | Frame::Close(_) => 0,
     };
-    let time = SEND_TIME + Duration::from_secs((size / BYTES_PER_SECOND) as u64);
-    match timeout(time, socket.send(frame)).await {
+    match timeout(send_time(size), socket.send(frame)).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(_)) | Err(_) => Err(End::Gone),
     }

@@ -1,14 +1,14 @@
 use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use cybermind_sync::MAX_STATE;
 use serde_json::{Value, json};
 
-use super::Shared;
 use super::input::{Ids, SignedIn, read};
+use super::{Shared, large};
 use crate::application::quotas::Use;
 use crate::domain::MapId;
 use crate::domain::limits::MAX_FILE;
@@ -79,16 +79,15 @@ pub async fn file(
     Ids((map, digest)): Ids<(MapId, String)>,
 ) -> Result<Response, Refusal> {
     let digest = parse_digest(&digest).ok_or(Refusal::Unknown)?;
-    let data = server.file(&person, map, digest).await?;
+    let held = server.hold(&person, Use::Download)?;
+    let file = server.file(&person, map, digest).await?;
     // Whatever it is, a browser must not open it as a page.
-    let mut headers = HeaderMap::new();
-    for (name, value) in [
-        (CONTENT_TYPE, "application/octet-stream"),
-        (CONTENT_DISPOSITION, "attachment"),
-    ] {
-        headers.insert(name, axum::http::HeaderValue::from_static(value));
-    }
-    Ok((headers, data).into_response())
+    let headers = [
+        (CONTENT_TYPE, "application/octet-stream".to_owned()),
+        (CONTENT_DISPOSITION, "attachment".to_owned()),
+        (CONTENT_LENGTH, file.size.to_string()),
+    ];
+    Ok((headers, large::file(file, held)).into_response())
 }
 
 /// 64 digits, as `cybermind_sync::Digest` writes them.

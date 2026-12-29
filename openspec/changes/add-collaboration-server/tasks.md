@@ -23,5 +23,5 @@
 ## 4. Finish
 - [x] 4.1 Container image, compose file for self-hosting, backup and restore instructions
 - [x] 4.2 Load test with many maps and many people in one map
-- [ ] 4.3 Security review of access checks, invitations and limits
+- [x] 4.3 Security review of access checks, invitations and limits
 - [ ] 4.4 README and privacy text

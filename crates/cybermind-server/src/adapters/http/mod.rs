@@ -3,8 +3,10 @@
 mod access;
 mod comments;
 mod input;
+mod large;
 mod live;
 mod maps;
+mod serve;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,6 +28,8 @@ use super::postgres::Postgres;
 use crate::application::Server;
 use crate::domain::limits::{MAX_JSON, MAX_REQUEST_TIME, MAX_TRANSFER_TIME};
 use crate::domain::refusal::{Outage, Refusal};
+
+pub use serve::serve;
 
 type Shared = State<Arc<Server>>;
 
@@ -117,11 +121,16 @@ async fn end_long(request: Request, next: Next) -> Response {
     end(MAX_TRANSFER_TIME, request, next).await
 }
 
+/// Answers in a task of its own, which goes on when the client hangs up. So
+/// nothing that has several steps ends after the first one.
 async fn end(after: std::time::Duration, request: Request, next: Next) -> Response {
-    let answer = timeout(after, next.run(request)).await;
-    answer.unwrap_or_else(|_| {
-        Refusal::from(Outage::new("request", "it took too long")).into_response()
-    })
+    let answer = tokio::spawn(timeout(after, next.run(request))).await;
+    let cause = match answer {
+        Ok(Ok(response)) => return response,
+        Ok(Err(_)) => "it took too long",
+        Err(_) => "it failed",
+    };
+    Refusal::from(Outage::new("request", cause)).into_response()
 }
 
 /// Adds what all answers have, and writes the log. It names the route and not

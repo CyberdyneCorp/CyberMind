@@ -4,7 +4,6 @@
 pub mod names;
 
 use std::collections::{HashMap, HashSet};
-use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,11 +13,12 @@ use async_trait::async_trait;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use cybermind_core::{Document, Sheet, TopicTree};
-use cybermind_server::adapters::http::router;
+use cybermind_server::adapters::http::{router, serve};
 use cybermind_server::adapters::postgres::Postgres;
 use cybermind_server::application::ports::Relations;
 use cybermind_server::assemble;
 use cybermind_server::domain::MapId;
+use cybermind_server::domain::limits::Capacity;
 use cybermind_server::domain::person::{Grant, Member, OrganizationId, Subject, UserId};
 use cybermind_server::domain::refusal::Outage;
 use cybermind_server::domain::role::Role;
@@ -27,6 +27,7 @@ use futures_util::{SinkExt, StreamExt};
 use names::Names;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -47,12 +48,17 @@ pub struct World {
     pub relations: Arc<Moody>,
     base_url: String,
     schema: String,
+    capacity: Capacity,
     servers: Vec<(SocketAddr, JoinHandle<()>)>,
     client: reqwest::Client,
 }
 
 impl World {
     pub async fn new() -> World {
+        World::with(Capacity::default()).await
+    }
+
+    pub async fn with(capacity: Capacity) -> World {
         let base_url = std::env::var(DATABASE);
         let base_url = base_url.unwrap_or_else(|_| panic!("{DATABASE} is not set, see README.md"));
         let schema = format!("test_{}", Uuid::new_v4().simple());
@@ -69,6 +75,7 @@ impl World {
             database,
             base_url,
             schema,
+            capacity,
             servers: Vec::new(),
             client: reqwest::Client::new(),
         };
@@ -78,7 +85,8 @@ impl World {
 
     /// Starts one more server with the same database. New people use it.
     pub async fn start(&mut self) {
-        let server = assemble(&self.database, Arc::new(Names), self.relations.clone());
+        let relations = self.relations.clone();
+        let server = assemble(&self.database, Arc::new(Names), relations, self.capacity);
         let server = server.await.unwrap();
         let app = router(
             server,
@@ -87,8 +95,7 @@ impl World {
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let task =
-            tokio::spawn(async move { axum::serve(listener, app).into_future().await.unwrap() });
+        let task = tokio::spawn(serve(listener, app, std::future::pending()));
         self.servers.push((address, task));
     }
 
@@ -147,9 +154,8 @@ impl World {
 
     /// Shares a small map, and returns its address.
     pub async fn share(&self, token: &str) -> String {
-        let shared = Shared::new(&document(), Box::new(HashMap::new())).unwrap();
         let response = self
-            .send(token, Method::POST, "/v1/maps", shared.state())
+            .send(token, Method::POST, "/v1/maps", shared().state())
             .await;
         assert_eq!(response.status(), StatusCode::CREATED);
         let answer: Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
@@ -173,8 +179,7 @@ impl World {
     }
 
     pub async fn open(&self, token: &str, map: &str) -> App {
-        let shared = Shared::new(&document(), Box::new(HashMap::new())).unwrap();
-        self.join(token, map, shared, false).await.unwrap()
+        self.join(token, map, shared(), false).await.unwrap()
     }
 
     /// Connects again with what the app had, or for the first time. The error
@@ -226,6 +231,54 @@ impl World {
             .headers_mut()
             .insert("sec-websocket-protocol", protocols);
         tokio_tungstenite::connect_async(request).await.unwrap().0
+    }
+
+    /// Sends a request, and hangs up after a while without reading the answer.
+    pub async fn hang_up(
+        &self,
+        token: &str,
+        method: Method,
+        path: &str,
+        body: &str,
+        after: Duration,
+    ) {
+        let _socket = self.request(token, method, path, body).await;
+        tokio::time::sleep(after).await;
+    }
+
+    /// Sends a request. The answer is for whoever reads it.
+    pub async fn request(&self, token: &str, method: Method, path: &str, body: &str) -> TcpStream {
+        let mut socket = TcpStream::connect(self.address()).await.unwrap();
+        let length = body.len();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nhost: test\r\nauthorization: Bearer {token}\r\n\
+             content-type: application/json\r\ncontent-length: {length}\r\n\r\n{body}"
+        );
+        socket.write_all(request.as_bytes()).await.unwrap();
+        socket
+    }
+
+    /// Locks all maps, as another server does that has stopped in the middle of
+    /// a change. Ends when the result is dropped.
+    pub async fn lock_maps(&self) -> sqlx::PgConnection {
+        use sqlx::Connection;
+        let connection = sqlx::PgConnection::connect(&self.base_url).await;
+        let mut connection = connection.unwrap();
+        let sql = format!("BEGIN; SELECT FROM {}.maps FOR UPDATE", self.schema);
+        let query = sqlx::raw_sql(sqlx::AssertSqlSafe(sql));
+        query.execute(&mut connection).await.unwrap();
+        connection
+    }
+
+    /// Waits until this SQL gives the number.
+    pub async fn wait_until(&self, sql: &'static str, number: i64, time: Duration) {
+        let reached = async {
+            while self.count(sql).await != number {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let reached = timeout(time, reached).await;
+        assert!(reached.is_ok(), "{sql} never was {number}");
     }
 
     /// Runs SQL on the tables of this world.
@@ -502,6 +555,10 @@ impl App {
 pub fn document() -> Document {
     let root = TopicTree::new("root").with([TopicTree::new("first")]);
     Document::from_sheet(Sheet::from_tree("Map", root))
+}
+
+pub fn shared() -> Shared {
+    Shared::new(&document(), Box::new(HashMap::new())).unwrap()
 }
 
 pub fn titles(shared: &Shared) -> HashSet<String> {

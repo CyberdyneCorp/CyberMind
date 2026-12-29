@@ -20,7 +20,9 @@ impl Address {
     /// Checks only what tells an address from something else. Whether it is the
     /// right one shows when someone accepts.
     pub fn parse(text: &str) -> Result<Address, Refusal> {
-        let text = text.trim().to_lowercase();
+        // Other letters stay as they are: `to_lowercase` turns some that only
+        // look alike into the same.
+        let text = text.trim().to_ascii_lowercase();
         let is_plain = !text.chars().any(|c| c.is_whitespace() || c.is_control());
         let parts: Vec<&str> = text.split('@').collect();
         let is_address = matches!(parts[..], [name, host] if !name.is_empty() && !host.is_empty());
@@ -86,6 +88,9 @@ mod tests {
             Address::parse(" Ann@Example.org ").unwrap().as_str(),
             "ann@example.org"
         );
+        // This begins with the sign for Kelvin, and is someone else's.
+        let kelvin = Address::parse("\u{212A}ate@example.org").unwrap();
+        assert!(kelvin != Address::parse("kate@example.org").unwrap());
         for bad in ["", "ann", "@example.org", "ann@", "a@b@c", "a b@c", "a\n@c"] {
             assert!(Address::parse(bad).is_err(), "{bad}");
         }

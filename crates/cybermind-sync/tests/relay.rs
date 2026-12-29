@@ -44,6 +44,31 @@ fn only_what_is_new_is_passed_on() {
     assert_eq!(server.document(), ann.document());
 }
 
+/// So a server can answer at once if something is sent again.
+#[test]
+fn known_updates_are_recognized() {
+    let [mut server, mut ann] = people(&map());
+    let first = rename(&mut ann, "a", "first");
+    assert!(!server.has(&first).unwrap());
+    relay(&mut server, &first).unwrap();
+    assert!(server.has(&first).unwrap());
+    // Undo of a new topic only deletes.
+    edit(&mut ann, |sheet| {
+        sheet.insert(sheet.root, 0, cybermind_core::TopicTree::new("new"));
+    });
+    relay(&mut server, &ann.state()).unwrap();
+    let before = ann.version();
+    ann.undo().unwrap().unwrap();
+    let deletion = ann.changes_since(&before).unwrap();
+    assert!(!server.has(&deletion).unwrap());
+    relay(&mut server, &deletion).unwrap();
+    assert!(server.has(&deletion).unwrap() && server.has(&ann.state()).unwrap());
+    assert!(server.has(b"nonsense").is_err());
+
+    assert!(Shared::is_empty(&[0, 0]).unwrap());
+    assert!(!Shared::is_empty(&first).unwrap() && !Shared::is_empty(&deletion).unwrap());
+}
+
 #[test]
 fn a_change_with_a_gap_is_not_kept() {
     let [mut server, mut ann] = people(&map());

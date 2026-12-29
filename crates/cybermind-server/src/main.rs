@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use cybermind_server::adapters::http::router;
+use cybermind_server::adapters::http::{router, serve};
 use cybermind_server::adapters::logging::subscriber;
 use cybermind_server::adapters::openid::{OpenId, Patience};
 use cybermind_server::adapters::postgres::Postgres;
@@ -21,15 +21,15 @@ cybermind-server health   asks a running server whether it works
 
 The README of the crate lists the settings in the environment.";
 
-/// Longest wait for connections to end.
-const LAST_WORDS: Duration = Duration::from_secs(5);
+/// Longest wait for the maps to close once the connections are over.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments[..] {
-        [] => serve().await,
+        [] => run().await,
         ["health"] => check_health().await,
         _ => {
             eprintln!("{HELP}");
@@ -43,7 +43,7 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-async fn serve() -> Result<()> {
+async fn run() -> Result<()> {
     let settings = Settings::from_env()?;
     tracing::subscriber::set_global_default(subscriber(settings.log, std::io::stdout))?;
     let database = Postgres::connect(&settings.database_url, settings.database_connections);
@@ -52,12 +52,8 @@ async fn serve() -> Result<()> {
     let listener = TcpListener::bind(settings.listen).await;
     let listener = listener.with_context(|| format!("{} is not free", settings.listen))?;
     tracing::info!(address = %settings.listen, version = env!("CARGO_PKG_VERSION"), "started");
-    axum::serve(
-        listener,
-        router(server.clone(), database, &settings.web_origins),
-    )
-    .with_graceful_shutdown(until_stopped(server.clone()))
-    .await?;
+    let app = router(server.clone(), database, &settings.web_origins);
+    serve(listener, app, until_stopped(server.clone())).await;
     let _ = tokio::time::timeout(LAST_WORDS, until_empty(&server)).await;
     tracing::info!("stopped");
     Ok(())
@@ -71,7 +67,7 @@ async fn start(settings: &Settings, database: &Postgres) -> Result<Arc<Server>, 
         Patience::default(),
     )?;
     let relations = Arc::new(database.clone());
-    assemble(database, Arc::new(identity), relations).await
+    assemble(database, Arc::new(identity), relations, settings.capacity).await
 }
 
 fn describe(outage: Outage) -> anyhow::Error {

@@ -3,30 +3,34 @@ use bytes::Bytes;
 use sqlx::{PgExecutor, Postgres as Database, Transaction};
 
 use super::whispers::Whispers;
-use super::{Postgres, is_orphan, notify, outage};
+use super::{Postgres, lock, notify, outage};
 use crate::application::messages::News;
-use crate::application::ports::{Entry, Log, Maps};
+use crate::application::ports::{Entry, Lock, Log, Maps};
 use crate::domain::MapId;
-use crate::domain::limits::{MAX_LOG_LENGTH, MAX_LOG_SIZE};
+use crate::domain::limits::{
+    FILE_PIECE, MAX_FILES, MAX_LOG_LENGTH, MAX_LOG_SIZE, MAX_MAPS_PER_PERSON,
+};
 use crate::domain::person::UserId;
-use crate::domain::refusal::Outage;
+use crate::domain::refusal::{Outage, Refusal};
 
 #[async_trait]
 impl Maps for Postgres {
-    async fn count(&self, creator: &UserId) -> Result<i64, Outage> {
-        let query = sqlx::query_scalar("SELECT count(*) FROM maps WHERE created_by = $1");
-        let count = query.bind(&creator.0).fetch_one(&self.pool);
-        count.await.map_err(outage)
-    }
-
     async fn create(
         &self,
         map: MapId,
         creator: &UserId,
         state: &[u8],
         clients: &[u64],
-    ) -> Result<(), Outage> {
+        storage: usize,
+    ) -> Result<(), Refusal> {
         let mut transaction = self.pool.begin().await.map_err(outage)?;
+        let (count, stored) = lock_storage(&mut transaction, &creator.0).await?;
+        if count >= MAX_MAPS_PER_PERSON {
+            return Err(Refusal::TooMany);
+        }
+        if stored as usize + state.len() > storage {
+            return Err(Refusal::TooLarge);
+        }
         sqlx::query("INSERT INTO maps (id, created_by, snapshot) VALUES ($1, $2, $3)")
             .bind(map.0)
             .bind(&creator.0)
@@ -35,12 +39,46 @@ impl Maps for Postgres {
             .await
             .map_err(outage)?;
         add_clients(&mut *transaction, map, &with_user(clients, creator)).await?;
-        transaction.commit().await.map_err(outage)
+        Ok(transaction.commit().await.map_err(outage)?)
+    }
+
+    async fn set_ready(&self, map: MapId) -> Result<(), Outage> {
+        let query = sqlx::query("UPDATE maps SET is_ready = true WHERE id = $1").bind(map.0);
+        query.execute(&self.pool).await.map(drop).map_err(outage)
+    }
+
+    async fn abandoned(&self) -> Result<Vec<MapId>, Outage> {
+        let query = "SELECT id FROM maps
+                     WHERE NOT is_ready AND created_at < now() - interval '10 minutes' LIMIT 10";
+        let maps = sqlx::query_scalar(query).fetch_all(&self.pool).await;
+        Ok(maps.map_err(outage)?.into_iter().map(MapId).collect())
     }
 
     async fn delete(&self, map: MapId) -> Result<(), Outage> {
+        let mut transaction = self.pool.begin().await.map_err(outage)?;
         let query = sqlx::query("DELETE FROM maps WHERE id = $1").bind(map.0);
-        query.execute(&self.pool).await.map(drop).map_err(outage)
+        query.execute(&mut *transaction).await.map_err(outage)?;
+        notify(&mut *transaction, map, News::Deleted).await?;
+        transaction.commit().await.map_err(outage)
+    }
+
+    async fn lock_access(&self, map: MapId) -> Result<Lock, Outage> {
+        let locker = self.lockers.clone().acquire_owned().await;
+        let locker = locker.map_err(|error| Outage::new("database", error))?;
+        let mut transaction = self.pool.begin().await.map_err(outage)?;
+        lock(&mut transaction, "access", &map.to_string()).await?;
+        Ok(Box::new((transaction, locker)))
+    }
+
+    async fn number(&self, map: MapId) -> Result<Option<i64>, Outage> {
+        let query = sqlx::query_scalar("SELECT number FROM maps WHERE id = $1").bind(map.0);
+        query.fetch_optional(&self.pool).await.map_err(outage)
+    }
+
+    async fn size(&self, map: MapId) -> Result<Option<i64>, Outage> {
+        let query = "SELECT length(snapshot) + log_size FROM maps WHERE id = $1";
+        let query = sqlx::query_scalar(query).bind(map.0);
+        query.fetch_optional(&self.pool).await.map_err(outage)
     }
 
     async fn changes(&self, map: MapId, after: i64) -> Result<Vec<Entry>, Outage> {
@@ -49,17 +87,19 @@ impl Maps for Postgres {
 
     async fn write(&self, map: MapId) -> Result<Option<Box<dyn Log>>, Outage> {
         let mut transaction = self.pool.begin().await.map_err(outage)?;
-        let row: Option<(i64, i64, i64, i32)> = sqlx::query_as(
-            "SELECT number, snapshot_number, log_size, length(snapshot)
-             FROM maps WHERE id = $1 FOR UPDATE",
+        // The key stays the same, so others can go on adding what belongs to it.
+        let row: Option<(i64, i64, i64, i32, String)> = sqlx::query_as(
+            "SELECT number, snapshot_number, log_size, length(snapshot), created_by
+             FROM maps WHERE id = $1 FOR NO KEY UPDATE",
         )
         .bind(map.0)
         .fetch_optional(&mut *transaction)
         .await
         .map_err(outage)?;
-        let Some((number, snapshot_number, log_size, snapshot_size)) = row else {
+        let Some((number, snapshot_number, log_size, snapshot_size, creator)) = row else {
             return Ok(None);
         };
+        let (_, stored) = shared_by(&mut *transaction, &creator).await?;
         Ok(Some(Box::new(Writer {
             whispers: self.whispers.clone(),
             transaction,
@@ -68,6 +108,7 @@ impl Maps for Postgres {
             snapshot_number,
             log_size,
             snapshot_size: i64::from(snapshot_size),
+            stored,
             is_changed: false,
             numbers: Vec::new(),
             updates: Vec::new(),
@@ -75,41 +116,101 @@ impl Maps for Postgres {
         })))
     }
 
-    async fn file(&self, map: MapId, digest: [u8; 32]) -> Result<Option<Vec<u8>>, Outage> {
-        sqlx::query_scalar("SELECT data FROM files WHERE map_id = $1 AND digest = $2")
-            .bind(map.0)
-            .bind(&digest[..])
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(outage)
+    async fn file_size(&self, map: MapId, digest: [u8; 32]) -> Result<Option<i64>, Outage> {
+        let query = "SELECT length(data)::bigint FROM files WHERE map_id = $1 AND digest = $2";
+        let query = sqlx::query_scalar(query).bind(map.0).bind(&digest[..]);
+        query.fetch_optional(&self.pool).await.map_err(outage)
     }
 
-    async fn files(&self, map: MapId, digest: [u8; 32]) -> Result<(i64, bool), Outage> {
-        sqlx::query_as(
-            "SELECT coalesce(sum(length(data)), 0), coalesce(bool_or(digest = $2), false)
-             FROM files WHERE map_id = $1",
+    async fn file_piece(
+        &self,
+        map: MapId,
+        digest: [u8; 32],
+        start: usize,
+    ) -> Result<Option<Vec<u8>>, Outage> {
+        // The first byte is number 1.
+        sqlx::query_scalar(
+            "SELECT substring(data FROM $3 + 1 FOR $4) FROM files
+             WHERE map_id = $1 AND digest = $2",
         )
         .bind(map.0)
         .bind(&digest[..])
-        .fetch_one(&self.pool)
+        .bind(start as i32)
+        .bind(FILE_PIECE as i32)
+        .fetch_optional(&self.pool)
         .await
         .map_err(outage)
     }
 
-    async fn put_file(&self, map: MapId, digest: [u8; 32], data: &[u8]) -> Result<(), Outage> {
-        let query = sqlx::query(
-            "INSERT INTO files (map_id, digest, data) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-        );
-        let query = query.bind(map.0).bind(&digest[..]).bind(data);
-        match query.execute(&self.pool).await {
-            Err(error) if !is_orphan(&error) => Err(outage(error)),
-            _ => Ok(()),
+    async fn put_file(
+        &self,
+        map: MapId,
+        digest: [u8; 32],
+        data: &[u8],
+        storage: usize,
+    ) -> Result<(), Refusal> {
+        let mut transaction = self.pool.begin().await.map_err(outage)?;
+        let query = sqlx::query_scalar("SELECT created_by FROM maps WHERE id = $1").bind(map.0);
+        let creator: Option<String> = query
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(outage)?;
+        let creator = creator.ok_or(Refusal::Unknown)?;
+        let (_, stored) = lock_storage(&mut transaction, &creator).await?;
+        let found: Option<(i64, bool)> = sqlx::query_as(
+            "SELECT files_size, EXISTS (SELECT 1 FROM files WHERE map_id = $1 AND digest = $2)
+             FROM maps WHERE id = $1",
+        )
+        .bind(map.0)
+        .bind(&digest[..])
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(outage)?;
+        let (in_map, is_there) = found.ok_or(Refusal::Unknown)?;
+        if is_there {
+            return Ok(());
         }
+        if in_map as usize + data.len() > MAX_FILES || stored as usize + data.len() > storage {
+            return Err(Refusal::TooLarge);
+        }
+        // Only the second one locks the map, so changes wait only for that.
+        sqlx::query("INSERT INTO files (map_id, digest, data) VALUES ($1, $2, $3)")
+            .bind(map.0)
+            .bind(&digest[..])
+            .bind(data)
+            .execute(&mut *transaction)
+            .await
+            .map_err(outage)?;
+        sqlx::query("UPDATE maps SET files_size = files_size + $2 WHERE id = $1")
+            .bind(map.0)
+            .bind(data.len() as i64)
+            .execute(&mut *transaction)
+            .await
+            .map_err(outage)?;
+        Ok(transaction.commit().await.map_err(outage)?)
     }
 
     async fn publish(&self, map: MapId, news: News) -> Result<(), Outage> {
         notify(&self.pool, map, news).await
     }
+}
+
+/// How many maps someone has shared, and how many bytes are in them.
+async fn shared_by(from: impl PgExecutor<'_>, creator: &str) -> Result<(i64, i64), Outage> {
+    let query = "SELECT count(*),
+                     coalesce(sum(length(snapshot) + log_size + files_size), 0)::bigint
+                 FROM maps WHERE created_by = $1";
+    let query = sqlx::query_as(query).bind(creator);
+    query.fetch_one(from).await.map_err(outage)
+}
+
+/// The same, and nobody else can add to it until the end of the transaction.
+async fn lock_storage(
+    transaction: &mut Transaction<'_, Database>,
+    creator: &str,
+) -> Result<(i64, i64), Outage> {
+    lock(transaction, "storage", creator).await?;
+    shared_by(&mut **transaction, creator).await
 }
 
 /// One statement, so that a snapshot cannot be written in between.
@@ -176,6 +277,7 @@ struct Writer {
     snapshot_number: i64,
     log_size: i64,
     snapshot_size: i64,
+    stored: i64,
     /// Whether anything is different at the end.
     is_changed: bool,
     /// Changes that are not written yet.
@@ -188,6 +290,10 @@ struct Writer {
 impl Log for Writer {
     fn number(&self) -> i64 {
         self.number
+    }
+
+    fn stored(&self) -> i64 {
+        self.stored
     }
 
     async fn changes(&mut self, after: i64) -> Result<Vec<Entry>, Outage> {

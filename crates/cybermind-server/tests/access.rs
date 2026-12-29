@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::World;
+use common::{World, shared};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -43,14 +43,6 @@ async fn nobody_enters_without_a_token() {
             .unwrap(),
         "signed-out"
     );
-}
-
-fn shared() -> cybermind_sync::Shared {
-    cybermind_sync::Shared::new(
-        &common::document(),
-        Box::new(std::collections::HashMap::new()),
-    )
-    .unwrap()
 }
 
 /// All that asks for a map, for someone with no access to it.
@@ -308,6 +300,91 @@ async fn an_invitation_works_once_and_for_one_address() {
             unusable
         );
     }
+}
+
+/// For example after a double click.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL"]
+async fn accepting_twice_at_once_gives_access() {
+    let world = World::new().await;
+    for _ in 0..15 {
+        let map = world.share("ann").await;
+        let secret = world.invitation("ann", &map, "ben", "editor").await;
+        let accept = json!({ "secret": secret });
+        let answers = (0..3).map(|_| world.post("ben", "/v1/invitations/accept", accept.clone()));
+        let answers = futures_util::future::join_all(answers).await;
+        let accepted = answers.iter().filter(|(status, _)| *status == 200);
+        assert_eq!(accepted.count(), 1, "{answers:?}");
+        assert_eq!(world.get("ben", &format!("{map}/threads")).await.0, 200);
+        // Or there would be too many requests.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Ben had access before, which must not come back either.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL"]
+async fn nobody_gets_access_while_sharing_stops() {
+    let world = World::new().await;
+    for round in 0..40 {
+        let map = world.share("ann").await;
+        world.invite("ann", &map, "ben", "viewer").await;
+        let secret = world.invitation("ann", &map, "ben", "editor").await;
+        let accept = world.post("ben", "/v1/invitations/accept", json!({ "secret": secret }));
+        let stop = async {
+            tokio::time::sleep(Duration::from_micros(round * 100)).await;
+            world.post("ann", &format!("{map}/stop"), Value::Null).await
+        };
+        let (_, stopped) = tokio::join!(accept, stop);
+        assert_eq!(stopped.0, 204);
+        assert_eq!(
+            people(&world, "ann", &map).await,
+            [("ann".into(), "owner".into())],
+            "round {round}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL"]
+async fn an_invitation_is_used_up_although_the_client_hangs_up() {
+    let world = World::new().await;
+    let mut accepted = 0;
+    for round in 0..40 {
+        let map = world.share("ann").await;
+        let secret = world.invitation("ann", &map, "ben", "editor").await;
+        let accept = json!({ "secret": secret }).to_string();
+        let path = "/v1/invitations/accept";
+        let after = Duration::from_micros(round * 300);
+        world
+            .hang_up("ben", Method::POST, path, &accept, after)
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let (_, access) = world.get("ann", &format!("{map}/access")).await;
+        let has_access = access["people"].as_array().unwrap().len() == 2;
+        let is_open = access["invitations"].as_array().unwrap().len() == 1;
+        assert!(has_access != is_open, "round {round}: {access}");
+        accepted += usize::from(has_access);
+    }
+    assert!(accepted > 0);
+}
+
+/// A server that crashes can leave access and invitation. Withdrawing the one
+/// must withdraw the other.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL"]
+async fn withdrawn_access_does_not_come_back_with_a_half_accepted_invitation() {
+    let world = World::new().await;
+    let map = world.share("ann").await;
+    world.invite("ann", &map, "ben", "editor").await;
+    let secret = world.invitation("ann", &map, "ben", "editor").await;
+    world.sql("UPDATE invitations SET claimed_by = 'ben'").await;
+    let ben = format!("{map}/access/people/ben");
+    assert_eq!(world.delete("ann", &ben).await.0, 204);
+    let accept = json!({ "secret": secret });
+    let answer = world.post("ben", "/v1/invitations/accept", accept).await;
+    assert_eq!(answer, (404, error("invitation-unusable")));
 }
 
 #[tokio::test(flavor = "multi_thread")]

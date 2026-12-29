@@ -1,5 +1,7 @@
 //! What servers tell each other, and what they tell people with an open map.
 
+use std::sync::Arc;
+
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -17,8 +19,10 @@ pub enum News {
     },
     /// Someone came, left or selected something.
     People,
+    /// A thread is new or different, and so is this one of its comments, if any.
     Thread {
         thread: Uuid,
+        comment: Option<Uuid>,
     },
     /// Someone's access is different now.
     Access,
@@ -43,25 +47,40 @@ pub struct Welcome {
     pub update: Bytes,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "type", rename_all = "kebab-case")]
+/// What someone with an open map hears. All visitors share the contents.
+#[derive(Clone, Debug)]
 pub enum Message {
-    #[serde(skip)]
     Update(Bytes),
+    /// An [`Event`] as JSON.
+    Text(Arc<str>),
+}
+
+impl Message {
+    pub fn size(&self) -> usize {
+        match self {
+            Message::Update(update) => update.len(),
+            Message::Text(text) => text.len(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Event {
     People {
         /// New ones, and those with another selection.
         here: Vec<Presence>,
         gone: Vec<Uuid>,
     },
     Thread {
+        /// Has only a comment that is new or different, because a thread can be
+        /// long and others hear of every reply.
         thread: Thread,
+        /// Comments that were deleted.
+        gone: Vec<Uuid>,
     },
     ThreadDeleted {
         id: Uuid,
-    },
-    #[serde(skip)]
-    Closed {
-        reason: Reason,
     },
 }
 

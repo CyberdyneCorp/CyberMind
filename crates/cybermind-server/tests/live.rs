@@ -2,19 +2,14 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::time::Duration;
 
-use common::{App, Heard, World, document, titles};
-use cybermind_sync::{Digest, Shared};
+use common::{App, Heard, World, shared, titles};
+use cybermind_sync::Digest;
 use futures_util::SinkExt;
 use reqwest::Method;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
-
-fn copy() -> Shared {
-    Shared::new(&document(), Box::new(HashMap::new())).unwrap()
-}
 
 async fn two_editors(world: &World) -> (String, App, App) {
     let map = world.share("ann").await;
@@ -406,19 +401,23 @@ async fn one_person_has_a_limited_number_of_connections() {
         open.push(world.open("ann", &map).await);
     }
     assert_eq!(
-        world.join("ann", &map, copy(), false).await.err().unwrap(),
+        world
+            .join("ann", &map, shared(), false)
+            .await
+            .err()
+            .unwrap(),
         "too-many"
     );
     open.pop();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(world.join("ann", &map, copy(), false).await.is_ok());
+    assert!(world.join("ann", &map, shared(), false).await.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs PostgreSQL"]
 async fn only_whole_maps_can_be_shared() {
     let world = World::new().await;
-    let mut shared = copy();
+    let mut shared = shared();
     let (_, change) = shared
         .change(|document| document.sheets[0].title = "New".into())
         .unwrap();
@@ -488,12 +487,10 @@ async fn uploads_that_are_too_large_are_not_kept() {
 async fn the_files_of_a_map_have_a_limit() {
     let world = World::new().await;
     let map = world.share("ann").await;
-    // PostgreSQL makes the large file, so that nobody has to send it.
-    world.sql(
-        "INSERT INTO files (map_id, digest, data)
-         SELECT id, sha256('large'), convert_to(repeat('a', 512 * 1024 * 1024 - 10), 'UTF8') FROM maps",
-    )
-    .await;
+    // As if there were a large file.
+    world
+        .sql("UPDATE maps SET files_size = 512 * 1024 * 1024 - 10")
+        .await;
     for (contents, status) in [("tiny", 204), ("too much for it", 413)] {
         let path = format!("{map}/files/{}", Digest::of(contents.as_bytes()));
         let answer = world.send("ann", Method::PUT, &path, contents).await;
