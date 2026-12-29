@@ -1,0 +1,7 @@
+flowchart LR
+  a([Order arrives]) --> b{In stock?}
+  b -->|Yes| c[Pack the parcel]
+  b -->|No| d[Order more]
+  d -.-> c
+  c --> e@{ shape: doc, label: "Print the label" }
+  e ==> f([Hand over])

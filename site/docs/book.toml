@@ -1,0 +1,21 @@
+[book]
+title = "CyberMind documentation"
+description = "How to use CyberMind, the open source mind map and diagram editor, and how to build and change it."
+language = "en"
+
+[build]
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/docs.css"]
+additional-js = ["theme/docs.js"]
+no-section-label = true
+site-url = "/CyberMind/docs/"
+git-repository-url = "https://github.com/CyberdyneCorp/CyberMind"
+edit-url-template = "https://github.com/CyberdyneCorp/CyberMind/edit/main/site/docs/{path}"
+
+[output.html.search]
+limit-results = 20
+heading-split-level = 3

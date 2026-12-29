@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "sheets": [
+    {
+      "title": "Garden",
+      "root": 1,
+      "next_id": 5,
+      "structure": "logic-right",
+      "theme": "aurora",
+      "topics": [
+        { "id": 1, "title": "Garden", "children": [2, 3] },
+        { "id": 2, "parent": 1, "title": "Beds", "children": [4] },
+        { "id": 3, "parent": 1, "title": "Compost", "markers": { "task": false, "priority": 1 } },
+        { "id": 4, "parent": 2, "title": "Beans", "note": "Sow **after** the frost.", "due": "2027-05-20" }
+      ],
+      "relationships": [{ "from": 3, "to": 4, "title": "feeds" }]
+    }
+  ]
+}
