@@ -1,0 +1,137 @@
+# Builds and tests the project site with the web app, and publishes it from main:
+# https://cyberdynecorp.github.io/CyberMind/
+name: pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/pages.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "assets/**"
+      - "crates/**"
+      - "packaging/icon.svg"
+      - "rust-toolchain.toml"
+      - "site/**"
+  pull_request:
+    paths: *paths
+
+permissions: {}
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+      TOOLS: ${{ github.workspace }}/.tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # wasm-bindgen has to be the version in Cargo.lock; Trunk says so if it is not.
+      - name: Install tools
+        run: |
+          mkdir -p "$TOOLS"
+          fetch() { # address, SHA-256, further arguments for tar
+            curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/tool.tar.gz" "https://github.com/$1"
+            echo "$2  $RUNNER_TEMP/tool.tar.gz" | sha256sum --check --quiet
+            tar --extract --gzip --file "$RUNNER_TEMP/tool.tar.gz" --directory "$TOOLS" "${@:3}"
+          }
+          fetch trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-musl.tar.gz \
+            8c2ace46d7aac385096fee7e6905047a6b449b7917031f2b91e9a1caf437b827
+          fetch rust-lang/mdBook/releases/download/v0.5.4/mdbook-v0.5.4-x86_64-unknown-linux-musl.tar.gz \
+            5222beabd3e37dc5be0d18ff99b79058469354db5c220153a1b92db5ba12be89
+          fetch wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl.tar.gz \
+            98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862 --strip-components=1
+          fetch WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz \
+            e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe --strip-components=1
+          echo "$TOOLS" >> "$GITHUB_PATH"
+          echo "$TOOLS/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18.0"
+          cache: npm
+          cache-dependency-path: site/tests/package-lock.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target
+          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ hashFiles('crates/**') }}
+          restore-keys: |
+            web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
+            web-${{ runner.os }}-
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: browsers-${{ runner.os }}-${{ hashFiles('site/tests/package-lock.json') }}
+
+      # Compiling for the browser needs none of the system libraries that packages.yml installs.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+
+      # Lists such as the shortcuts are made from the source code.
+      - name: Check that the lists of the documentation are up to date
+        run: python3 site/docs/tools/generate.py --check
+
+      - name: Build the site
+        run: python3 site/build.py
+
+      - name: Check the links of the documentation
+        run: python3 site/docs/tools/check.py site/public
+
+      - name: Install browsers
+        working-directory: site/tests
+        run: |
+          npm ci
+          npx playwright install --with-deps --no-shell chromium firefox webkit
+
+      - name: Test the site
+        working-directory: site/tests
+        run: npx playwright test
+
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report
+          path: |
+            site/tests/playwright-report
+            site/tests/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Hand the site to the deployment
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/public
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
