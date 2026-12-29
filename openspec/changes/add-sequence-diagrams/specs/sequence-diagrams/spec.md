@@ -1,0 +1,27 @@
+## ADDED Requirements
+
+### Requirement: Participants and messages
+A sequence diagram SHALL show participants and actors from left to right and messages in order from top to bottom. A message SHALL be a call, a reply, an asynchronous message or a lost message, and SHALL be able to go to its own sender. Messages SHALL be numbered if the user wants it.
+
+#### Scenario: Move a message
+- **WHEN** a user drags a message above the one before it
+- **THEN** the order and the numbers SHALL change to match
+
+#### Scenario: Delete a participant
+- **WHEN** a user deletes a participant that has messages
+- **THEN** these messages SHALL be deleted with it
+- **AND** one undo SHALL bring all of them back
+
+### Requirement: Activations, notes and fragments
+The diagram SHALL support activations, notes beside or across participants, and fragments for loops, alternatives, options, parallel steps and breaks. Fragments SHALL be able to contain fragments.
+
+#### Scenario: Alternative with two branches
+- **WHEN** a user adds an alternative with the branches "in stock" and "sold out"
+- **THEN** a frame SHALL surround the steps of both branches, with a line and a title for each
+
+### Requirement: Mermaid sequence diagrams
+The app SHALL read and write `sequenceDiagram`. Writing and reading again SHALL give the same participants and steps. Statements that are not understood SHALL be listed and the rest imported.
+
+#### Scenario: Round trip with nesting
+- **WHEN** a diagram with a loop inside an alternative is copied as Mermaid and pasted
+- **THEN** the new sheet SHALL have the same steps in the same fragments
