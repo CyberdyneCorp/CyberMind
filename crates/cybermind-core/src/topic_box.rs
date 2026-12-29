@@ -63,7 +63,7 @@ pub struct TopicBox {
     /// The content is a strip along the top of a group.
     header: bool,
     /// From the middle of the outline to the middle of the content.
-    shift: (f32, f32),
+    pub(crate) shift: (f32, f32),
     /// Only in records: what the title is below and above.
     pub(crate) stereotype: Option<String>,
     pub(crate) table: Table,
@@ -132,6 +132,8 @@ impl TopicBox {
         let least = content.style.size.filter(|_| !group).unwrap_or_default();
         let text_width = SHAPE_TEXT_WIDTH.max(least.0 - 40.);
         let mut shape = TopicBox::filled(content, level, true, text_width);
+        // Of messages, a shape of their own means nothing.
+        shape.shape = level.shape;
         shape.header = group;
         let (width, height) = shape.content_size();
         if group {
@@ -306,7 +308,7 @@ impl TopicBox {
         self.icons_width(&self.leading) + self.text_width() + self.icons_width(&self.trailing)
     }
 
-    fn content_size(&self) -> (f32, f32) {
+    pub(crate) fn content_size(&self) -> (f32, f32) {
         let labels_height = if self.labels.is_empty() {
             0.
         } else {

@@ -12,6 +12,8 @@ const CAP: f32 = 7.;
 /// Height of the wave below a document.
 const WAVE: f32 = 7.;
 const FOLD: f32 = 12.;
+/// Height of the figure above the name of an actor.
+const FIGURE: f32 = 42.;
 
 pub fn polygon(points: &[Point]) -> Vec<Segment> {
     let mut segments = vec![Segment::Move(points[0])];
@@ -154,6 +156,19 @@ pub fn outline(shape: Shape, rect: Rect) -> Option<(Vec<Segment>, Vec<Segment>)>
                 pt(left, bottom),
             ])
         }
+        Shape::Actor => {
+            let at = |x: f32, y: f32| pt(c.x + x, top + 4. + y);
+            inside = vec![
+                Segment::Move(at(0., 14.)),
+                Segment::Line(at(0., 27.)),
+                Segment::Move(at(-11., 18.)),
+                Segment::Line(at(11., 18.)),
+                Segment::Move(at(-9., 38.)),
+                Segment::Line(at(0., 27.)),
+                Segment::Line(at(9., 38.)),
+            ];
+            ellipse(at(0., 7.), 7., 7.)
+        }
         Shape::Rounded
         | Shape::Rectangle
         | Shape::Pill
@@ -235,6 +250,7 @@ pub fn room(shape: Shape, w: f32, h: f32) -> ((f32, f32), (f32, f32)) {
         Shape::Flag => ((plain.0 + 12., plain.1), (6., 0.)),
         Shape::Note => ((plain.0 + 6., plain.1), (0., 0.)),
         Shape::Plain | Shape::Underline => ((w + 12., h + 8.), (0., 0.)),
+        Shape::Actor => ((plain.0, h + 8. + FIGURE), (0., FIGURE / 2.)),
         Shape::Start => ((18., 18.), (0., 0.)),
         Shape::End => ((22., 22.), (0., 0.)),
         Shape::Bar => ((90., 8.), (0., 0.)),

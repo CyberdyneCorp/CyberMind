@@ -80,8 +80,13 @@ impl Sheet {
         copies
     }
 
-    /// Adds the topics of outlines as joined shapes.
+    /// Adds the topics of outlines as joined shapes, or as participants.
     pub fn add_outlines(&mut self, parent: TopicId, trees: &[TopicTree]) -> Vec<TopicId> {
+        let parent = if self.is_sequence() {
+            self.root
+        } else {
+            parent
+        };
         let mut added = Vec::new();
         let mut open: Vec<(Option<TopicId>, &TopicTree)> =
             trees.iter().rev().map(|tree| (None, tree)).collect();

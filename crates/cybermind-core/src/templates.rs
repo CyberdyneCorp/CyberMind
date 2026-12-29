@@ -13,7 +13,7 @@ pub struct Template {
     outline: &'static str,
 }
 
-/// Maps have an outline, diagrams a Mermaid flowchart.
+/// Maps have an outline, diagrams a Mermaid text.
 enum Start {
     Map(Structure),
     Diagram(Kind),
@@ -40,7 +40,7 @@ impl Template {
     }
 }
 
-pub static TEMPLATES: [Template; 14] = [
+pub static TEMPLATES: [Template; 15] = [
     Template {
         name: "Blank",
         description: "A single central topic",
@@ -220,5 +220,31 @@ pub static TEMPLATES: [Template; 14] = [
   Card ..|> Payment
   Cash ..|> Payment
   Order "1" *-- "1..*" Line"#,
+    },
+    Template {
+        name: "Sequence Diagram",
+        description: "Who sends what to whom, in order",
+        start: Start::Diagram(Kind::Sequence),
+        theme: "aurora",
+        outline: r#"sequenceDiagram
+  autonumber
+  actor user as Customer
+  participant shop as Shop
+  participant pay as Payments
+  user->>shop: Place order
+  activate shop
+  shop->>pay: Charge card
+  activate pay
+  alt Card accepted
+    pay-->>shop: Paid
+    shop-->>user: Order confirmed
+  else Card declined
+    pay-->>shop: Refused
+    shop-->>user: Ask for another card
+  end
+  deactivate pay
+  deactivate shop
+  note right of pay: Keeps no card numbers
+  shop-)user: Shipping news"#,
     },
 ];

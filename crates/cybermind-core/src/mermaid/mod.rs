@@ -7,12 +7,13 @@ mod entity;
 mod lines;
 mod read;
 mod scan;
+mod sequence;
 mod state;
 mod text;
 mod write;
 
 use crate::color::Color;
-use crate::diagram::{Connector, Direction, Kind, Row};
+use crate::diagram::{Connector, Direction, Kind, Part, Row};
 use crate::model::Shape;
 
 pub use read::is_diagram_text;
@@ -28,6 +29,8 @@ pub struct Chart {
     pub kind: Kind,
     pub title: Option<String>,
     pub direction: Direction,
+    /// Whether the messages of a sequence have numbers.
+    pub numbered: bool,
     /// Groups come before their members.
     pub steps: Vec<Step>,
     pub lines: Vec<Line>,
@@ -46,6 +49,8 @@ pub struct Step {
     pub colors: Colors,
     pub stereotype: String,
     pub rows: Vec<Row>,
+    /// What it is in a sequence. Refers to other steps by index.
+    pub part: Option<Part<usize>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

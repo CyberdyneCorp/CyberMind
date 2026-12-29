@@ -6,7 +6,11 @@ use crate::math::{self, Piece};
 pub fn decode(text: &str) -> String {
     let text = text.trim();
     let quoted = |mark: char| text.strip_prefix(mark)?.strip_suffix(mark);
-    let text = quoted('"').unwrap_or(text);
+    decode_unquoted(quoted('"').unwrap_or(text))
+}
+
+/// The same for dialects in which quotes are part of the text.
+pub fn decode_unquoted(text: &str) -> String {
     let text = match text.strip_prefix('`').and_then(|t| t.strip_suffix('`')) {
         // Bold and italic text has no marks here.
         Some(markdown) => markdown.replace("**", "").replace("__", ""),

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use super::lines::lines;
 use super::scan::{Link, Mention, Scanner, Statement, properties, shortened, statements};
 use super::text::decode;
-use super::{Chart, Colors, LANE, Line, Step};
+use super::{Chart, Colors, LANE, Line, Step, sequence};
 use crate::color::Color;
 use crate::diagram::{Direction, Kind};
 use crate::model::Shape;
@@ -77,6 +77,7 @@ fn dialect(text: &str) -> Option<(Kind, Direction, &str)> {
         "stateDiagram" | "stateDiagram-v2" => Kind::State,
         "erDiagram" => Kind::Entity,
         "classDiagram" | "classDiagram-v2" => Kind::Class,
+        "sequenceDiagram" => Kind::Sequence,
         _ => return None,
     };
     Some((kind, Direction::default(), rest))
@@ -107,10 +108,10 @@ impl Chart {
             },
             ..Reader::default()
         };
-        let statements = if kind == Kind::Flowchart {
-            statements(text)
-        } else {
-            lines(text)
+        let statements = match kind {
+            Kind::Flowchart => statements(text),
+            Kind::Sequence => sequence::statements(text),
+            _ => lines(text),
         };
         for mut statement in statements {
             statement.number += first - 1;
@@ -119,12 +120,18 @@ impl Chart {
                 Kind::State => reader.state_line(&statement),
                 Kind::Entity => reader.entity_line(&statement),
                 Kind::Class => reader.class_line(&statement),
+                Kind::Sequence => reader.sequence_line(&statement),
                 Kind::Flowchart | Kind::ConceptMap => reader.statement(statement),
             };
             read.with_context(|| format!("line {number} is not valid"))?;
         }
-        if let Some((_, number)) = reader.open.last().or(reader.record.as_ref()) {
-            let end = if kind == Kind::Flowchart { "end" } else { "}" };
+        let open = reader.open.last().or(reader.record.as_ref());
+        let open = open.map(|(_, number)| number);
+        if let Some(number) = open.or(reader.blocks.last().map(|(_, number)| number)) {
+            let end = match kind {
+                Kind::Flowchart | Kind::Sequence => "end",
+                _ => "}",
+            };
             bail!("what begins in line {number} has no \"{end}\"");
         }
         Ok(reader.finish())
@@ -141,13 +148,18 @@ pub(super) struct Reader {
     pub record: Option<(usize, usize)>,
     /// The note whose lines are read.
     pub note: Option<usize>,
+    /// Fragments of a sequence around the current line, and where they began.
+    /// Those that are left out have no step.
+    pub blocks: Vec<(Option<usize>, usize)>,
+    /// How often each participant is active.
+    pub active: HashMap<usize, usize>,
     /// Whether a step belongs to a group is decided the first time a group
     /// mentions it.
     is_group: Vec<bool>,
     classes: HashMap<String, Colors>,
     pub members: Vec<(usize, String)>,
     /// Inside of the braces of an `accDescr`.
-    describing: bool,
+    pub describing: bool,
 }
 
 impl Reader {
@@ -263,14 +275,19 @@ impl Reader {
         if let Some(index) = self.names.get(name) {
             return *index;
         }
-        let index = self.chart.steps.len();
-        self.names.insert(name.to_owned(), index);
-        self.is_group.push(false);
-        self.chart.steps.push(Step {
+        let index = self.unnamed(Step {
             name: name.to_owned(),
             ..Step::default()
         });
+        self.names.insert(name.to_owned(), index);
         index
+    }
+
+    /// Adds a step that nothing refers to by name.
+    pub fn unnamed(&mut self, step: Step) -> usize {
+        self.is_group.push(false);
+        self.chart.steps.push(step);
+        self.chart.steps.len() - 1
     }
 
     /// Puts a step into the current group, unless it has one or is around it.
@@ -385,7 +402,10 @@ impl Reader {
                 step.title.get_or_insert_default();
             }
         }
-        self.chart.outside_in();
+        // In sequences the order says what happens when.
+        if self.chart.kind != Kind::Sequence {
+            self.chart.outside_in();
+        }
         self.chart
     }
 }

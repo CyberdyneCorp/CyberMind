@@ -765,6 +765,7 @@ fn kind_icon(kind: Kind) -> &'static str {
         Kind::State => "refresh-cw",
         Kind::Entity => "database",
         Kind::Class => "boxes",
+        Kind::Sequence => "arrow-right-left",
     }
 }
 

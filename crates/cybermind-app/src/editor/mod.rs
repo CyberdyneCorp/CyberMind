@@ -30,7 +30,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use cybermind_agent::Model;
-use cybermind_core::diagram::{Kind, Row};
+use cybermind_core::diagram::{Kind, Message, Part, Row, step};
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
@@ -1170,6 +1170,17 @@ impl Editor {
     }
 }
 
+fn begun_sequence(mut sheet: Sheet) -> Sheet {
+    let [from, to] = ["Client", "Server"].map(|title| {
+        let root = sheet.root;
+        sheet.append(root, TopicTree::new(title))
+    });
+    let kind = Message::Call;
+    let call = Part::Message { kind, from, to };
+    sheet.append(sheet.root, step("Request", call));
+    sheet
+}
+
 /// A diagram with something to go on from.
 fn new_diagram(kind: Kind, number: usize) -> Sheet {
     let mut sheet = Sheet::new_diagram(format!("{} {number}", kind.name()), kind);
@@ -1179,13 +1190,14 @@ fn new_diagram(kind: Kind, number: usize) -> Sheet {
         Kind::State => "First State",
         Kind::Entity => "Entity",
         Kind::Class => "Class",
+        Kind::Sequence => return begun_sequence(sheet),
     };
     let mut tree = TopicTree::new(title);
     match kind {
         Kind::Flowchart => tree.content.style.shape = Some(Shape::Pill),
         Kind::Entity => tree.content.rows = vec![Row::parse(kind, "int id PK")],
         Kind::Class => tree.content.rows = vec![Row::parse(kind, "+int id")],
-        Kind::ConceptMap | Kind::State => {}
+        Kind::ConceptMap | Kind::State | Kind::Sequence => {}
     }
     if kind == Kind::State {
         let mut start = TopicTree::new("");

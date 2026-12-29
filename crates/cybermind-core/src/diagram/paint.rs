@@ -14,6 +14,9 @@ use crate::shapes::{ellipse, polygon};
 
 impl Painter<'_> {
     pub fn diagram(&mut self) {
+        if self.sheet.is_sequence() {
+            return self.sequence();
+        }
         let layout = self.layout;
         let is_group = |node: &&Node| layout.boxes[&node.id].is_header();
         for node in layout.iter().filter(is_group) {
@@ -46,7 +49,7 @@ impl Painter<'_> {
         }
     }
 
-    fn shape_look(&self, node: &Node, shape: Shape, style: &TopicStyle) -> Look {
+    pub(super) fn shape_look(&self, node: &Node, shape: Shape, style: &TopicStyle) -> Look {
         let theme = self.theme;
         let amount = if theme.is_dark() { 0.22 } else { 0.13 };
         let fill = Some(theme.background.mix(node.color, amount));
@@ -129,19 +132,23 @@ impl Painter<'_> {
         }
     }
 
+    /// Behind the members of a group.
+    pub(super) fn frame(&mut self, node: &Node, radius: f32) {
+        let fill = self.sheet.content(node.id).style.fill;
+        self.items.push(Primitive::Rect {
+            rect: node.rect,
+            radius,
+            fill: Some(fill.unwrap_or(node.color.alpha(0.07))),
+            stroke: Stroke::solid(node.color.alpha(0.7), 1.3),
+        });
+    }
+
     fn group(&mut self, node: &Node) {
         let style = &self.sheet.content(node.id).style;
         let title = &self.layout.boxes[&node.id];
         let is_lane = title.shape == Shape::Lane;
         let border = Stroke::solid(node.color.alpha(0.7), 1.3);
-        let fill = style.fill.unwrap_or(node.color.alpha(0.07));
-        let radius = if is_lane { 0. } else { 10. };
-        self.items.push(Primitive::Rect {
-            rect: node.rect,
-            radius,
-            fill: Some(fill),
-            stroke: border,
-        });
+        self.frame(node, if is_lane { 0. } else { 10. });
         if is_lane {
             let strip = title.room(node.rect);
             self.items.push(Primitive::Rect {
@@ -172,7 +179,7 @@ impl Painter<'_> {
         self.stroke_path(drawn.segments, stroke);
     }
 
-    fn line_color(&self) -> Color {
+    pub(super) fn line_color(&self) -> Color {
         self.theme.text.mix(self.theme.background, 0.3)
     }
 
@@ -210,7 +217,7 @@ impl Painter<'_> {
         }
     }
 
-    fn mark(&mut self, mark: Mark, tip: Point, towards: Point, color: Color) {
+    pub(super) fn mark(&mut self, mark: Mark, tip: Point, towards: Point, color: Color) {
         let back = |along: f32, aside: f32| {
             tip.offset(
                 -towards.x * along - towards.y * aside,

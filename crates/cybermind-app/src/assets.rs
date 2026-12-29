@@ -16,6 +16,7 @@ macro_rules! icons {
 }
 
 icons!(
+    "arrow-right-left",
     "arrow-up",
     "bold",
     "bookmark",

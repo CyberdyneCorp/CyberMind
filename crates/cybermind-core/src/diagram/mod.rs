@@ -9,6 +9,7 @@ pub(crate) mod layout;
 mod paint;
 mod route;
 pub(crate) mod rows;
+mod sequence;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,7 @@ use crate::model::{Relationship, Shape, Sheet, TopicId, TopicTree};
 pub use kind::{Kind, RELATIONS};
 pub use route::{Drawn, Route as Path};
 pub use rows::{Access, Key, Row, Scope};
+pub use sequence::{Fragment, Lifeline, Message, Part, Side, Slot, step};
 
 /// Where a diagram goes from its first shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +64,9 @@ impl Direction {
 pub struct Diagram {
     pub kind: Kind,
     pub direction: Direction,
+    /// Whether the messages of a sequence diagram have numbers.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub numbered: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,7 +268,7 @@ impl Sheet {
         let mut sheet = Sheet::from_tree(title.clone(), TopicTree::new(title));
         sheet.diagram = Some(Diagram {
             kind,
-            direction: Direction::default(),
+            ..Diagram::default()
         });
         sheet
     }
@@ -279,6 +284,9 @@ impl Sheet {
 
     /// Whether a shape of a diagram is a group.
     pub fn is_group(&self, id: TopicId) -> bool {
+        if self.is_sequence() {
+            return self.fragment(id).is_some();
+        }
         let topic = self.topic(id);
         !topic.children.is_empty() || topic.content.style.shape.is_some_and(Shape::is_group)
     }
@@ -291,7 +299,11 @@ impl Sheet {
     pub fn shape_of(&self, id: TopicId) -> Shape {
         let shape = self.content(id).style.shape;
         if self.is_group(id) {
-            return shape.filter(|s| s.is_group()).unwrap_or(Shape::Frame);
+            let own = shape.filter(|s| s.is_group() && !self.is_sequence());
+            return own.unwrap_or(Shape::Frame);
+        }
+        if self.is_sequence() {
+            return sequence::shape(self.content(id));
         }
         let kind = self.diagram.unwrap_or_default().kind;
         shape.unwrap_or(kind.shape())
@@ -308,6 +320,10 @@ impl Sheet {
     /// Joins two shapes, or one with itself, and returns the connector's index.
     pub fn connect(&mut self, from: TopicId, to: TopicId) -> Option<usize> {
         let kind = self.diagram.unwrap_or_default().kind;
+        if kind == Kind::Sequence {
+            // Messages are steps.
+            return None;
+        }
         // Mermaid has no relations with namespaces.
         let joins = |id: TopicId| kind != Kind::Class || !self.is_group(id);
         let known = |id: TopicId| id != self.root && self.get(id).is_some() && joins(id);
@@ -439,5 +455,6 @@ impl Sheet {
         self.floating.is_empty()
             && self.topics.values().all(|topic| only_shapes(topic))
             && !self.relationships.iter().any(hidden)
+            && (!self.is_sequence() || self.is_sound_sequence())
     }
 }
