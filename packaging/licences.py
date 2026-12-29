@@ -106,7 +106,8 @@ def fits(expression: str, accepted: frozenset[str] = frozenset()) -> bool:
 
 def files_of(folder: Path) -> list[Path]:
     """The files of a crate that may be in the program."""
-    paths = sorted(folder.rglob("*"))
+    # Windows compares paths in another way, and the page must be the same.
+    paths = sorted(folder.rglob("*"), key=Path.as_posix)
     return [p for p in paths if p.is_file() and not SKIPPED_FOLDERS.intersection(p.relative_to(folder).parts)]
 
 
