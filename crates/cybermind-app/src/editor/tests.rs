@@ -187,6 +187,172 @@ fn dragging_a_topic_onto_another_moves_it(cx: &mut TestAppContext) {
     assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\tB\n\t\tA1\n");
 }
 
+/// Presses on a topic and moves the pointer far enough for a drag.
+fn pick_up(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) {
+    let from = screen(editor, title, cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    drag_to(from + point(px(9.), px(3.)), cx);
+}
+
+/// Moves the pointer and waits until the map has made room.
+fn drag_to(at: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    cx.executor().advance_clock(super::rearrange::REST);
+    cx.run_until_parked();
+}
+
+/// The map as it is shown while topics are dragged.
+fn preview(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> String {
+    editor.read_with(cx, |editor, _| {
+        let sheet = editor.preview.as_ref().expect("a preview");
+        cybermind_core::export::plain_text(sheet, sheet.root)
+    })
+}
+
+#[gpui::test]
+fn a_drag_shows_the_map_as_it_will_be(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    let b = screen(&editor, "B", cx);
+    pick_up(&editor, "A1", cx);
+    drag_to(b, cx);
+
+    let shown = preview(&editor, cx);
+    assert_eq!(shown, "Root\n\tA\n\t\tA2\n\tB\n\t\tA1\n");
+    assert_eq!(outline(&editor, cx), before, "nothing has moved yet");
+    let layout = editor.read_with(cx, |editor, _| editor.layout.clone());
+    let ids = ["A1", "B"].map(|title| find(&editor, title, cx));
+    let [a1, b_node] = ids.map(|id| &layout.nodes[&id]);
+    assert_eq!(a1.parent, Some(b_node.id));
+    assert!(a1.rect.x > b_node.rect.right());
+
+    cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), shown);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.preview.is_none());
+        let same = |id| editor.layout.nodes[&id].rect == layout.nodes[&id].rect;
+        assert!(ids.into_iter().all(same), "the drop changes nothing more");
+    });
+    run(&editor, Command::Undo, cx);
+    assert_eq!(outline(&editor, cx), before);
+}
+
+#[gpui::test]
+fn a_drag_makes_room_between_topics(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let height = editor.read_with(cx, |editor, _| editor.camera.zoom) * 14.;
+    let above_a = screen(&editor, "A", cx) - point(px(0.), px(height));
+    pick_up(&editor, "B", cx);
+    drag_to(above_a, cx);
+    let shown = "Root\n\tB\n\tA\n\t\tA1\n\t\tA2\n";
+    assert_eq!(preview(&editor, cx), shown);
+    cx.simulate_mouse_up(above_a, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), shown);
+}
+
+/// The edge of a topic, where it would make room, is on the way to its middle.
+#[gpui::test]
+fn a_topic_waits_for_a_pointer_on_its_way(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    pick_up(&editor, "A1", cx);
+    let above = screen(&editor, "A", cx) - point(px(0.), px(60.));
+    drag_to(above, cx);
+    let a = screen(&editor, "A", cx);
+    for step in 0..=20 {
+        let at = above + (a - above) * (step as f32 / 20.);
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        assert_eq!(screen(&editor, "A", cx), a, "step {step}");
+    }
+    cx.simulate_mouse_up(a, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\t\tA1\n\tB\n");
+}
+
+/// When the map closes a gap, another topic can come under the pointer.
+#[gpui::test]
+fn a_dragged_topic_never_floats_over_another(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let corner = screen(&editor, "Root", cx) - point(px(60.), px(120.));
+    pick_up(&editor, "A1", cx);
+    for step in 0..400 {
+        let at = corner + point(px((step * 37 % 300) as f32), px((step * 53 % 240) as f32));
+        drag_to(at, cx);
+        editor.read_with(cx, |editor, _| {
+            let floating = editor.preview.iter().flat_map(|sheet| &sheet.floating);
+            let Some(floating) = floating.copied().next() else {
+                return; // It has landed.
+            };
+            let pointer = editor.camera.to_map(at, editor.viewport.get());
+            let mut others = editor.layout.iter().filter(|node| node.id != floating);
+            assert!(
+                !others.any(|node| node.rect.contains(pointer)),
+                "step {step}"
+            );
+        });
+    }
+}
+
+/// The map moves under the pointer when it makes room.
+#[gpui::test]
+fn a_resting_pointer_keeps_its_drop_target(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    for title in ["A2", "B", "Root"] {
+        let middle = screen(&editor, title, cx);
+        for step in -4..=4 {
+            let at = middle + point(px(0.), px(step as f32 * 4.));
+            pick_up(&editor, "A1", cx);
+            drag_to(at, cx);
+            let first = preview(&editor, cx);
+            for jitter in [0.5, -0.5, 0.] {
+                drag_to(at + point(px(jitter), px(0.)), cx);
+                assert_eq!(preview(&editor, cx), first, "{title} {step}");
+            }
+            run(&editor, Command::Cancel, cx);
+        }
+    }
+}
+
+#[gpui::test]
+fn a_topic_dragged_to_empty_space_follows_the_pointer(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let corner = editor.read_with(cx, |editor, _| editor.viewport.get().origin);
+    pick_up(&editor, "A", cx);
+    let child = find(&editor, "A1", cx);
+    for by in [40., 80.] {
+        let at = corner + point(px(by + 60.), px(by));
+        drag_to(at, cx);
+        assert_eq!(preview(&editor, cx), "Root\n\tB\nA\n\tA1\n\tA2\n");
+        let id = find(&editor, "A", cx);
+        editor.read_with(cx, |editor, _| {
+            let pointer = editor.camera.to_map(at, editor.viewport.get());
+            assert!(editor.shown[&id].contains(pointer));
+            assert_eq!(editor.shown[&child], editor.layout.nodes[&child].rect);
+        });
+    }
+}
+
+#[gpui::test]
+fn escape_and_lost_topics_end_a_drag(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    let (a1, b) = (find(&editor, "A1", cx), screen(&editor, "B", cx));
+    let place = |editor: &Editor| editor.layout.nodes[&a1].rect;
+    let old = editor.read_with(cx, |editor, _| place(editor));
+    pick_up(&editor, "A1", cx);
+    drag_to(b, cx);
+    cx.simulate_keystrokes("escape");
+    editor.read_with(cx, |editor, _| assert_eq!(place(editor), old));
+    cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), before);
+
+    // Such as when an assistant deletes it meanwhile.
+    pick_up(&editor, "A1", cx);
+    drag_to(b, cx);
+    editor.update(cx, |editor, cx| editor.edit(cx, |sheet| sheet.remove(a1)));
+    drag_to(b + point(px(2.), px(2.)), cx);
+    cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    assert_eq!(outline(&editor, cx), "Root\n\tA\n\t\tA2\n\tB\n");
+}
+
 #[gpui::test]
 fn double_clicking_empty_space_adds_a_floating_topic(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
@@ -287,7 +453,7 @@ fn notes_are_edited_in_the_panel(cx: &mut TestAppContext) {
 fn relationships_connect_two_clicked_topics(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
     click(&editor, "A1", cx);
-    run(&editor, Command::Relationship, cx);
+    cx.simulate_keystrokes("alt-j");
     click(&editor, "B", cx);
     let ends = (find(&editor, "A1", cx), find(&editor, "B", cx));
     editor.read_with(cx, |editor, _| {
@@ -410,6 +576,18 @@ pub(super) fn run_every_command(
     }
 }
 
+/// Only the last of two commands would ever run.
+#[test]
+fn no_two_commands_have_the_same_shortcut() {
+    let mut seen = std::collections::HashMap::new();
+    for entry in COMMANDS {
+        for keys in entry.keys {
+            let other = seen.insert(*keys, entry.command);
+            assert_eq!(other, None, "{keys} also means {:?}", entry.command);
+        }
+    }
+}
+
 #[gpui::test]
 fn shortcuts_of_the_map_are_known_everywhere(cx: &mut TestAppContext) {
     let (_, cx) = open(cx);
@@ -488,6 +666,47 @@ fn pasting_an_image_fills_the_topic_and_then_adds_subtopics(cx: &mut TestAppCont
     editor.read_with(cx, |editor, _| {
         assert!(editor.current().content(b).image.is_none());
     });
+}
+
+#[gpui::test]
+fn dragging_its_corner_resizes_an_image(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    click(&editor, "B", cx);
+    paste_png(&editor, cx);
+    settle(&editor, cx);
+    let b = find(&editor, "B", cx);
+    let size = |editor: &Editor| {
+        let image = editor.current().content(b).image.as_ref().unwrap();
+        (image.width, image.height)
+    };
+    let (corner, zoom) = editor.read_with(cx, |editor, _| {
+        let (_, corner) = editor.image_corner().expect("a corner");
+        let screen = editor.camera.to_screen(corner, editor.viewport.get());
+        (screen, editor.camera.zoom)
+    });
+    let to = corner + point(px(60. * zoom), px(40. * zoom));
+    let drag = |cx: &mut VisualTestContext| {
+        cx.simulate_mouse_down(corner, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    };
+    drag(cx);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(size(editor), (120., 80.), "not before the release");
+        let shown = editor.layout.boxes[&b].image_area(editor.layout.nodes[&b].rect);
+        assert!((shown.unwrap().w - 180.).abs() < 0.5, "{shown:?}");
+    });
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    editor.read_with(cx, |editor, _| {
+        let (width, height) = size(editor);
+        assert!((width - 180.).abs() < 0.5 && (height - 120.).abs() < 0.5);
+    });
+    run(&editor, Command::Undo, cx);
+    editor.read_with(cx, |editor, _| assert_eq!(size(editor), (120., 80.)));
+
+    drag(cx);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    editor.read_with(cx, |editor, _| assert_eq!(size(editor), (120., 80.)));
 }
 
 #[gpui::test]

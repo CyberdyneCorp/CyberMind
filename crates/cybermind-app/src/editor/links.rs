@@ -52,7 +52,7 @@ impl Editor {
         if focus.is_some_and(|f| f != id && !self.current().is_ancestor(f, id)) {
             self.focus = None;
         }
-        self.timeline = None;
+        self.show_map();
         self.edit(cx, |sheet| sheet.reveal(id));
         self.relayout(true);
         self.select_topic(id, cx);

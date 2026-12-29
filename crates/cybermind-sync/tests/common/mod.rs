@@ -137,6 +137,8 @@ pub fn full_content(linked: TopicId) -> Content {
             },
             Row::default(),
         ],
+        // Only steps of sequences have one.
+        part: None,
         markers: Markers {
             priority: Some(1),
             progress: Some(3),
@@ -215,6 +217,39 @@ pub fn full_map() -> Sheet {
     sheet
 }
 
+/// Every kind of step.
+pub const SEQUENCE: &str = "sequenceDiagram
+  autonumber
+  actor A
+  participant B
+  participant C
+  A->>B: ask
+  activate B
+  alt yes
+    loop often
+      B->>C: work
+      activate C
+      C--xB: lost
+    end
+    deactivate C
+  else no
+    C-)B: later
+  end
+  par one
+    B->>B: think
+  and two
+    Note left of C: aside
+  end
+  opt maybe
+    break never
+      Note over A,C: all
+    end
+  end
+  B-->>A: answer
+  deactivate B
+  Note right of A: end
+";
+
 /// A diagram of each kind. The compiler asks for new kinds.
 pub fn full_diagram(kind: Kind) -> Sheet {
     let template = |name: &str| {
@@ -224,10 +259,11 @@ pub fn full_diagram(kind: Kind) -> Sheet {
     let mut sheet = match kind {
         Kind::Flowchart => template("Swimlanes"),
         Kind::ConceptMap => map().sheets[0].concept_map(),
-        Kind::State | Kind::Entity | Kind::Class => {
+        Kind::State | Kind::Entity | Kind::Class | Kind::Sequence => {
             let chart = match kind {
                 Kind::State => "stateDiagram-v2\n[*] --> A\nstate A {\n B --> C : go\n}\nA --> [*]",
                 Kind::Entity => "erDiagram\nA ||--o{ B : has\nA {\n int id PK \"the id\"\n}",
+                Kind::Sequence => SEQUENCE,
                 _ => {
                     "classDiagram\nclass A {\n +pay(sum) bool\n -int x\n}\nA \"1\" <|-- \"*\" B : is"
                 }
@@ -241,9 +277,16 @@ pub fn full_diagram(kind: Kind) -> Sheet {
     sheet.diagram.as_mut().unwrap().direction = Direction::Left;
     let shapes = sheet.shapes();
     let last = *shapes.last().unwrap();
-    sheet.edit(last, |content| *content = full_content(shapes[0]));
+    sheet.edit(last, |content| {
+        *content = Content {
+            part: content.part,
+            ..full_content(shapes[0])
+        }
+    });
     sheet.topic_mut(last).unwrap().position = Some((-20.25, 1e5));
-    sheet.relationships[0].style.route = Route::Elbow;
+    if let Some(line) = sheet.relationships.first_mut() {
+        line.style.route = Route::Elbow;
+    }
     sheet.validate().unwrap();
     sheet
 }

@@ -149,6 +149,7 @@ pub(crate) fn visit_content(content: &mut Content, visit: &mut dyn FnMut(&mut Bl
         image,
         stereotype: _,
         rows,
+        part: _,
         markers,
         style,
         structure: _,

@@ -13,7 +13,8 @@ use gpui::{
 };
 
 use super::camera::Camera;
-use super::drag::{Drag, DropTarget};
+use super::drag::Drag;
+use super::rearrange::{Carried, DropTarget};
 use super::{Editor, Selection};
 use crate::ui::hsla;
 
@@ -64,13 +65,9 @@ impl Editor {
     }
 
     fn canvas_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Pixels(delta) => delta,
-            ScrollDelta::Lines(lines) => gpui::point(px(lines.x * 40.), px(lines.y * 40.)),
-        };
+        let delta = scrolled(event);
         if event.modifiers.platform || event.modifiers.control {
-            let factor = (f32::from(delta.y) * 0.005).clamp(-0.5, 0.5).exp();
-            self.zoom_at(event.position, factor, cx);
+            self.zoom_at(event.position, zoom_factor(delta), cx);
         } else {
             self.pan(delta, cx);
         }
@@ -142,17 +139,22 @@ impl Editor {
         )
     }
 
+    /// The colour of what is selected.
+    pub(super) fn accent(&self) -> Color {
+        Color::hex(if self.theme().is_dark() {
+            0x7a9dff
+        } else {
+            0x3a63e0
+        })
+    }
+
     /// Selection, handles and drag feedback, in map coordinates.
     fn overlay(&self) -> Vec<Primitive> {
         let mut items = Vec::new();
         if self.slide.is_some() {
             return items;
         }
-        let accent = Color::hex(if self.theme().is_dark() {
-            0x7a9dff
-        } else {
-            0x3a63e0
-        });
+        let accent = self.accent();
         let unit = 1. / self.camera.zoom;
         let frame = |rect: Rect, by: f32, width: f32| Primitive::Rect {
             rect: rect.inflate(by * unit, by * unit),
@@ -252,12 +254,12 @@ impl Editor {
         }
     }
 
-    /// Dots around shapes from which connectors are drawn, and the corner that
-    /// changes the size.
+    /// Dots around shapes from which connectors are drawn, and the corners that
+    /// change the size of a shape or image.
     fn overlay_dots(&self, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
         let background = self.theme().background;
         let dots = self.dotted().into_iter().flat_map(|id| self.dots(id));
-        for dot in dots {
+        for dot in dots.chain(self.lifeline_dot()) {
             items.push(Primitive::Rect {
                 rect: Rect::centered(dot, 9. * unit, 9. * unit),
                 radius: 4.5 * unit,
@@ -265,8 +267,11 @@ impl Editor {
                 stroke: Stroke::solid(accent, 1.6 * unit),
             });
         }
-        let corner = self.corner().filter(|_| self.animated_at.is_none());
-        items.extend(corner.map(|(_, corner)| Primitive::Rect {
+        let shape = self.corner().map(|(_, corner)| corner);
+        let image = self.image_corner().map(|(_, corner)| corner);
+        let is_still = self.animated_at.is_none();
+        let corners = shape.into_iter().chain(image).filter(|_| is_still);
+        items.extend(corners.map(|corner| Primitive::Rect {
             rect: Rect::centered(corner, 9. * unit, 9. * unit),
             radius: 2. * unit,
             fill: Some(accent),
@@ -309,7 +314,10 @@ impl Editor {
                 let (dx, dy) = (at.x - center.x, at.y - center.y);
                 let across =
                     (rect.w / 2. / dx.abs().max(0.01)).min(rect.h / 2. / dy.abs().max(0.01));
-                let start = center.offset(dx * across.min(1.), dy * across.min(1.));
+                let start = match self.current().is_sequence() {
+                    true => pt(center.x, at.y.max(rect.bottom())),
+                    false => center.offset(dx * across.min(1.), dy * across.min(1.)),
+                };
                 items.push(Primitive::Path {
                     segments: vec![Segment::Move(start), Segment::Line(*at)],
                     fill: None,
@@ -359,39 +367,50 @@ impl Editor {
                 fill: Some(accent.alpha(0.1)),
                 stroke: Stroke::solid(accent, unit),
             }),
-            Drag::Topics {
-                ids,
-                at: Some(at),
-                target,
-                ..
-            } => {
-                match target {
-                    DropTarget::Into(id) => {
-                        if let Some(rect) = self.shown.get(id) {
-                            items.push(Primitive::Rect {
-                                rect: rect.inflate(6. * unit, 6. * unit),
-                                radius: 10.,
-                                fill: Some(accent.alpha(0.2)),
-                                stroke: Stroke::solid(accent, 2.5 * unit),
-                            });
-                        }
-                    }
-                    DropTarget::Between { line, .. } => items.push(Primitive::Rect {
-                        rect: *line,
-                        radius: 1.5,
-                        fill: Some(accent),
-                        stroke: None,
-                    }),
-                    DropTarget::Free | DropTarget::Nowhere => {}
-                }
-                self.drag_ghost(ids, *at, accent, unit, items);
-            }
+            Drag::Topics(carried) => self.overlay_topics(carried, accent, unit, items),
             _ => self.overlay_shapes(accent, unit, items),
         }
     }
 
+    /// The new place of dragged topics, paler because it is not final, and the
+    /// topic that gets them.
+    fn overlay_topics(
+        &self,
+        carried: &Carried,
+        accent: Color,
+        unit: f32,
+        items: &mut Vec<Primitive>,
+    ) {
+        let Some(at) = carried.at else { return };
+        let parent = carried.target.parent();
+        if let Some(rect) = parent.and_then(|id| self.shown.get(&id)) {
+            items.push(Primitive::Rect {
+                rect: rect.inflate(6. * unit, 6. * unit),
+                radius: 10.,
+                fill: Some(accent.alpha(0.2)),
+                stroke: Stroke::solid(accent, 2.5 * unit),
+            });
+        }
+        let sheet = self.current();
+        let topics = carried.ids.iter().flat_map(|id| sheet.subtree(*id));
+        let places: Vec<_> = topics.filter_map(|id| self.shown.get(&id)).collect();
+        if carried.shown == DropTarget::Free && !places.is_empty() {
+            return; // The topics themselves are under the pointer.
+        }
+        let veil = self.theme().background.alpha(0.4);
+        items.extend(places.iter().map(|rect| Primitive::Rect {
+            rect: **rect,
+            radius: 8.,
+            fill: Some(veil),
+            stroke: None,
+        }));
+        if !places.iter().any(|rect| rect.contains(at)) {
+            self.drag_ghost(&carried.ids, at, accent, unit, items);
+        }
+    }
+
     /// A label under the pointer naming what is being dragged.
-    fn drag_ghost(
+    pub(super) fn drag_ghost(
         &self,
         ids: &[cybermind_core::TopicId],
         at: Point,
@@ -435,6 +454,18 @@ impl Editor {
             width,
         }));
     }
+}
+
+pub(super) fn scrolled(event: &ScrollEvent) -> gpui::Point<Pixels> {
+    match event.delta {
+        ScrollDelta::Pixels(delta) => delta,
+        ScrollDelta::Lines(lines) => gpui::point(px(lines.x * 40.), px(lines.y * 40.)),
+    }
+}
+
+/// The change of scale for scrolling with Cmd or Ctrl.
+pub(super) fn zoom_factor(delta: gpui::Point<Pixels>) -> f32 {
+    (f32::from(delta.y) * 0.005).clamp(-0.5, 0.5).exp()
 }
 
 fn has_formula(title: &str) -> bool {

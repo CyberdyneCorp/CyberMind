@@ -65,10 +65,11 @@ fn every_format_exports_every_template_and_structure() {
         document.sheets[0].validate().unwrap();
         for format in Format::ALL {
             // Images of all templates are covered by SVG; rasterising is slow.
-            // The timeline needs dates, which templates do not have.
+            // The timeline needs dates and boards need tasks, which are tested
+            // elsewhere.
             use Format::*;
             let slow = matches!(format, Png | Pdf | Word | PowerPoint | Timeline);
-            if slow || !format.fits(&document.sheets[0]) {
+            if slow || format.is_board() || !format.fits(&document.sheets[0]) {
                 continue;
             }
             let bytes = export(&document, 0, None, format).unwrap();
@@ -172,6 +173,33 @@ fn mermaid_escapes_what_would_break_the_diagram() {
     assert!(flowchart.contains("-.->|\"blocks\"|"));
 }
 
+/// Mermaid would take `%%{…}%%` out of the text and use it as settings.
+#[test]
+fn titles_cannot_change_the_settings_of_mermaid() {
+    let title = "a %%{init: {'theme': 'dark'}}%% b";
+    let map = Document::from_sheet(Sheet::from_tree("x", TopicTree::new(title)));
+    let mut sheet = Sheet::new_diagram("x", diagram::Kind::Flowchart);
+    sheet.append(sheet.root, TopicTree::new(title));
+    let chart = Document::from_sheet(sheet);
+    for (document, format) in [
+        (&map, Format::MermaidMindmap),
+        (&map, Format::MermaidFlowchart),
+        (&chart, Format::MermaidFlowchart),
+    ] {
+        let text = export(document, 0, None, format).unwrap();
+        assert!(
+            !String::from_utf8_lossy(&text).contains("%%{"),
+            "{format:?}"
+        );
+        let back = import::open("a.mmd", &text).unwrap();
+        let mut topics = back.sheets[0].topics.values();
+        assert!(
+            topics.any(|topic| topic.content.title == title),
+            "{format:?}"
+        );
+    }
+}
+
 #[test]
 fn html_never_contains_active_content_from_the_map() {
     let mut topic = TopicTree::new("<script>alert(1)</script>");
@@ -237,7 +265,7 @@ fn unreadable_files_are_errors_not_panics() {
         ("a.cybermind", b"{}"),
         ("a.opml", b"<opml>"),
         ("a.mm", b"<map/>"),
-        ("a.mmd", b"sequenceDiagram\n a->>b: Hi"),
+        ("a.mmd", b"gantt\n title Plan"),
         ("a.exe", b"MZ"),
         ("a.txt", b"\xff\xfe\x00"),
     ] {

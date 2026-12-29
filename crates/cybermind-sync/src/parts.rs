@@ -443,6 +443,7 @@ pub(crate) fn split_sheet(sheet: &Sheet, shelf: &mut Shelf) -> Result<Fields> {
         let Diagram {
             kind: _,
             direction: _,
+            numbered: _,
         } = diagram;
     }
     let mut original = original.clone();

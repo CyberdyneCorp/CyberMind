@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::layers::{self, Band, Edge, Item, Spot};
-use super::{Kind, route};
+use super::{Kind, route, sequence};
 use crate::color::Color;
 use crate::font;
 use crate::geometry::{Point, Rect, pt};
@@ -24,6 +24,9 @@ const CLEARANCE: f32 = 14.;
 pub(super) const LOOP: f32 = 34.;
 
 pub(crate) fn compute(sheet: &Sheet, theme: &Theme) -> Layout {
+    if sheet.is_sequence() {
+        return sequence::layout::compute(sheet, theme);
+    }
     let mut arranger = Arranger {
         sheet,
         flow: sheet.diagram.unwrap_or_default().direction.dir(),
@@ -65,7 +68,7 @@ pub(crate) fn compute(sheet: &Sheet, theme: &Theme) -> Layout {
 }
 
 /// Every shape with its size and colour, but not yet at its place.
-fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
+pub(super) fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
     let mut layout = Layout::default();
     let diagram = sheet.diagram.unwrap_or_default();
     let across = diagram.direction.dir().is_horizontal();
@@ -78,10 +81,11 @@ fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
         }
         let group = sheet.is_group(id);
         let shape = sheet.shape_of(id);
+        let is_step = topic.content.part.is_some();
         let level = Level {
             shape,
             paint: theme.level(1).paint,
-            font_size: if group { 13. } else { FONT_SIZE },
+            font_size: if group || is_step { 13. } else { FONT_SIZE },
             bold: group,
         };
         let mut measured = TopicBox::of_shape(&topic.content, &level, group, diagram.kind);
@@ -108,7 +112,7 @@ fn measured(sheet: &Sheet, theme: &Theme) -> Layout {
 }
 
 /// Steps with the same meaning have the same colour.
-fn color(theme: &Theme, shape: Shape) -> Color {
+pub(super) fn color(theme: &Theme, shape: Shape) -> Color {
     let index = match shape {
         Shape::Diamond | Shape::Hexagon => 1,
         Shape::Pill | Shape::Circle | Shape::DoubleCircle => 2,

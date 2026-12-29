@@ -116,19 +116,19 @@ fn maps_are_created_changed_and_exported() {
         let args = json!({ "file": file, "parent": number, "outline": "- Breakfast" });
         let (added, failed) = answer(path, "add_topics", args);
         assert!(!failed, "{added}");
+        let updates = json!([{ "topic": number, "task": "todo" }]);
+        let args = json!({ "file": file, "updates": updates });
+        assert!(!answer(path, "update_topics", args).1);
         let (text, _) = answer(path, "export_map", json!({ "file": file, "format": "txt" }));
         assert_eq!(text, "Trip\n\tFlight\n\tHotel\n\t\tBreakfast\n");
     }
     let (list, _) = answer(path, "list_maps", json!({}));
     assert_eq!(list.lines().count(), 2, "{list}");
-    let image = &talk(
-        path,
-        &[call(
-            "export_map",
-            json!({ "file": "a.cybermind", "format": "png" }),
-        )],
-    )[0];
-    assert_eq!(image["result"]["content"][0]["mimeType"], "image/png");
+    for format in ["png", "board"] {
+        let args = json!({ "file": "a.cybermind", "format": format });
+        let image = &talk(path, &[call("export_map", args)])[0];
+        assert_eq!(image["result"]["content"][0]["mimeType"], "image/png");
+    }
     let args = json!({ "file": "a.cybermind", "format": "pdf", "output": "a.pdf" });
     assert!(!answer(path, "export_map", args).1);
     assert!(

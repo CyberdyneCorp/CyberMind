@@ -244,7 +244,7 @@ fn mermaid_round_trip() {
         TEMPLATES
             .iter()
             .map(|template| template.document().sheets.remove(0))
-            .filter(Sheet::is_diagram),
+            .filter(|sheet| sheet.is_diagram() && !sheet.is_sequence()),
     );
     let titles = [
         "quotes \" and 'single'",
@@ -504,6 +504,7 @@ fn every_format_works_or_is_not_offered() {
         let result = export(&document, 0, None, format);
         match format {
             Format::Timeline => assert!(result.is_err()),
+            _ if format.is_board() => assert!(result.is_err()),
             _ if format.fits(&document.sheets[0]) => {
                 let bytes = result.unwrap_or_else(|e| panic!("{}: {e}", format.name()));
                 assert!(!bytes.is_empty());

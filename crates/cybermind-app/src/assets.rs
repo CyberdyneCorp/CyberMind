@@ -16,6 +16,7 @@ macro_rules! icons {
 }
 
 icons!(
+    "arrow-right-left",
     "arrow-up",
     "bold",
     "bookmark",
@@ -73,6 +74,7 @@ icons!(
     "square",
     "square-check",
     "square-dashed",
+    "square-kanban",
     "star",
     "strikethrough",
     "trash",

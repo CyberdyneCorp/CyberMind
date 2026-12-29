@@ -203,8 +203,10 @@ fn mermaid_marks(content: &Content) -> String {
 
 fn mermaid_escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
+    for (index, c) in text.char_indices() {
         match c {
+            // Two of them would begin a setting such as `%%{init: …}%%`.
+            '%' if text[index + 1..].starts_with('%') => escaped.push_str("#37;"),
             '"' => escaped.push_str("#quot;"),
             '#' => escaped.push_str("#35;"),
             '<' => escaped.push_str("#lt;"),

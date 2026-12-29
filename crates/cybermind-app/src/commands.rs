@@ -3,6 +3,7 @@
 
 use cybermind_core::Shape;
 use cybermind_core::diagram::{Align, Kind};
+use cybermind_core::kanban::Grouping;
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, PlatformTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +67,10 @@ pub enum Command {
     ToggleInspector,
     ToggleMinimap,
     Timeline,
+    Board,
+    GroupCards(Grouping),
+    MoveCardLeft,
+    MoveCardRight,
     Assistant,
     Zen,
     Present,
@@ -74,6 +79,11 @@ pub enum Command {
     LinkSheet,
     AddLane,
     AddRow,
+    AddRemark,
+    AddActivation,
+    AddBranch,
+    MoveLeft,
+    MoveRight,
     TidyUp,
     Align(Align),
     CopyMermaid,
@@ -236,7 +246,7 @@ pub static COMMANDS: &[Entry] = &[
         C::Relationship,
         "Add Relationship",
         G::Topic,
-        &["secondary-shift-r", "alt-r"],
+        &["secondary-shift-r", "alt-j"],
     ),
     on_map(
         C::Boundary,
@@ -256,6 +266,11 @@ pub static COMMANDS: &[Entry] = &[
     on_map(C::TurnIntoFlowchart, "Turn Into Flowchart", G::Topic, &[]),
     on_map(C::AddLane, "Add Lane", G::Diagram, &["alt-n"]),
     on_map(C::AddRow, "Add Attribute or Member", G::Diagram, &["alt-r"]),
+    on_map(C::AddRemark, "Add Note to Sequence", G::Diagram, &["alt-o"]),
+    on_map(C::AddActivation, "Add Activation", G::Diagram, &["alt-a"]),
+    on_map(C::AddBranch, "Add Branch", G::Diagram, &["alt-e"]),
+    on_map(C::MoveLeft, "Move Left", G::Diagram, &["alt-left"]),
+    on_map(C::MoveRight, "Move Right", G::Diagram, &["alt-right"]),
     on_map(C::TidyUp, "Tidy Up", G::Diagram, &["alt-u"]),
     on_map(
         C::Align(Align::Left),
@@ -348,6 +363,36 @@ pub static COMMANDS: &[Entry] = &[
         G::View,
         &["secondary-shift-g", "f10"],
     ),
+    global(
+        C::Board,
+        "Task Board",
+        G::View,
+        &["secondary-shift-k", "f3"],
+    ),
+    global(
+        C::GroupCards(Grouping::Progress),
+        "Task Board by Progress",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Person),
+        "Task Board by Person",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Priority),
+        "Task Board by Priority",
+        G::View,
+        &[],
+    ),
+    global(
+        C::GroupCards(Grouping::Label),
+        "Task Board by Label",
+        G::View,
+        &[],
+    ),
     global(C::Assistant, "Assistant", G::View, &["secondary-j"]),
     global(C::Zen, "Zen Mode", G::View, &["secondary-shift-f"]),
     global(C::Present, "Present", G::View, &["secondary-alt-p", "f5"]),
@@ -395,6 +440,12 @@ pub static COMMANDS: &[Entry] = &[
         &[],
     ),
     global(
+        C::AddDiagram(Kind::Sequence),
+        "New Sequence Diagram Sheet",
+        G::Sheet,
+        &[],
+    ),
+    global(
         C::TurnIntoConceptMap,
         "Turn Map Into Concept Map",
         G::Sheet,
@@ -430,6 +481,18 @@ pub static COMMANDS: &[Entry] = &[
         G::Navigate,
         &["shift-down"],
     ),
+    on_map(
+        C::MoveCardLeft,
+        "Move Card Left",
+        G::Navigate,
+        &["alt-left"],
+    ),
+    on_map(
+        C::MoveCardRight,
+        "Move Card Right",
+        G::Navigate,
+        &["alt-right"],
+    ),
     on_map(C::GoToRoot, "Go to Central Topic", G::Navigate, &["home"]),
     global(C::Cancel, "Cancel", G::Navigate, &["escape"]),
 ];
@@ -461,26 +524,51 @@ impl Command {
         let Some(kind) = kind else {
             return !only_diagram;
         };
+        let is_sequence = kind == Kind::Sequence;
         match self {
             C::AddLane => kind.groups().contains(&Shape::Lane),
             C::Boundary | C::DeleteSingle => !kind.groups().is_empty(),
-            C::AddRow | C::MoveUp | C::MoveDown => kind.has_rows(),
+            C::AddRow => kind.has_rows(),
+            C::MoveUp | C::MoveDown => kind.has_rows() || is_sequence,
+            C::AddRemark | C::AddActivation | C::AddBranch | C::MoveLeft | C::MoveRight => {
+                is_sequence
+            }
+            // The order says where everything is.
+            C::TidyUp | C::Align(_) => !is_sequence,
             _ => !only_map,
         }
     }
 
     /// Some commands do the same with shapes as with topics.
-    pub fn name(self, in_diagram: bool) -> &'static str {
+    pub fn name(self, kind: Option<Kind>) -> &'static str {
+        match (self, kind) {
+            (_, None) => self.entry().name,
+            (_, Some(Kind::Sequence)) => self.name_in_sequence(),
+            (C::AddChild, _) => "Add Next Shape",
+            (C::AddSibling, _) => "Add Shape Beside",
+            (C::AddFloating, _) => "Add Separate Shape",
+            (C::Relationship, _) => "Connect Shapes",
+            (C::Boundary, _) => "Group Shapes",
+            (C::DeleteSingle, _) => "Ungroup",
+            (C::LinkTopic, _) => "Link to Shape",
+            (C::Find, _) => "Find Shape…",
+            (C::Fit, _) => "Fit Diagram",
+            _ => self.entry().name,
+        }
+    }
+
+    fn name_in_sequence(self) -> &'static str {
         match self {
-            C::AddChild if in_diagram => "Add Next Shape",
-            C::AddSibling if in_diagram => "Add Shape Beside",
-            C::AddFloating if in_diagram => "Add Separate Shape",
-            C::Relationship if in_diagram => "Connect Shapes",
-            C::Boundary if in_diagram => "Group Shapes",
-            C::DeleteSingle if in_diagram => "Ungroup",
-            C::LinkTopic if in_diagram => "Link to Shape",
-            C::Find if in_diagram => "Find Shape…",
-            C::Fit if in_diagram => "Fit Diagram",
+            C::AddChild => "Add Message or Answer",
+            C::AddSibling => "Add Next",
+            C::AddFloating => "Add Participant",
+            C::Relationship => "Send Message To…",
+            C::Boundary => "Put Into Fragment",
+            C::DeleteSingle => "Take Fragment Apart",
+            C::LinkTopic => "Link to Step",
+            C::Find => "Find Step…",
+            C::Fit => "Fit Diagram",
+            C::AddRemark => "Add Note",
             _ => self.entry().name,
         }
     }

@@ -4,7 +4,7 @@ use std::fmt::Write;
 use super::lines::Writer;
 use super::scan::notation;
 use super::text::encode;
-use super::{Colors, LANE, class, entity, state};
+use super::{Colors, LANE, class, entity, sequence, state};
 use crate::diagram::{Connector, Direction, Kind, LineKind, Mark};
 use crate::model::{Content, Sheet, TopicId};
 
@@ -57,6 +57,7 @@ fn write(sheet: &Sheet, only: Option<HashSet<TopicId>>) -> String {
         Kind::State => state::write(Writer::new("stateDiagram-v2", sheet, only)),
         Kind::Entity => entity::write(Writer::new("erDiagram", sheet, only)),
         Kind::Class => class::write(Writer::new("classDiagram", sheet, only)),
+        Kind::Sequence => sequence::write(Writer::plain("sequenceDiagram", sheet, only)),
     }
 }
 

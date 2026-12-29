@@ -57,16 +57,13 @@ impl Gantt {
         day_width: f32,
         least_height: f32,
     ) -> Gantt {
-        let ids = match focus.filter(|id| sheet.get(*id).is_some()) {
-            Some(id) => sheet.subtree(id),
-            None => sheet.all(),
-        };
         let dated = |id: TopicId| {
             let content = sheet.content(id);
             let start = content.start.or(content.due)?;
             Some((id, start, content.due.unwrap_or(start).max(start)))
         };
-        let tasks: Vec<(TopicId, Date, Date)> = ids.into_iter().filter_map(dated).collect();
+        let tasks = sheet.in_focus(focus).into_iter().filter_map(dated);
+        let tasks: Vec<(TopicId, Date, Date)> = tasks.collect();
         let middle = today.unwrap_or_default();
         let first = tasks.iter().map(|(_, start, _)| *start).min();
         let last = tasks.iter().map(|(_, _, due)| *due).max();
@@ -223,7 +220,7 @@ fn draw_row(row: &Row, sheet: &Sheet, theme: &Theme, color: Color, items: &mut V
 }
 
 /// The title on one line, formulas as LaTeX.
-fn words(title: &str) -> String {
+pub(crate) fn words(title: &str) -> String {
     let piece = |piece| match piece {
         Piece::Text(text) => math::plain(text),
         Piece::Math(math) => math.latex.to_owned(),
@@ -233,7 +230,7 @@ fn words(title: &str) -> String {
 }
 
 /// Colours of the branches, also of topics that are hidden on the map.
-fn branch_colors(sheet: &Sheet) -> HashMap<TopicId, Color> {
+pub(crate) fn branch_colors(sheet: &Sheet) -> HashMap<TopicId, Color> {
     let theme = sheet.look();
     let branch = |index: usize| theme.branches[index % theme.branches.len()];
     let mut colors = HashMap::from([(sheet.root, theme.root)]);
@@ -273,7 +270,7 @@ fn line(x: f32, top: f32, bottom: f32, color: Color) -> Primitive {
     }
 }
 
-fn text_at(text: &str, at: Point, size: f32, bold: bool, color: Color) -> Primitive {
+pub(crate) fn text_at(text: &str, at: Point, size: f32, bold: bool, color: Color) -> Primitive {
     Primitive::Text(TextRun {
         at,
         text: text.to_owned(),

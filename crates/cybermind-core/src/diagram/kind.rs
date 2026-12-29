@@ -14,6 +14,7 @@ pub enum Kind {
     State,
     Entity,
     Class,
+    Sequence,
 }
 
 /// Relations between classes. The part is at the end of a composition or
@@ -55,12 +56,13 @@ const fn ends(line: LineKind, start: Mark, end: Mark) -> Connector {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Flowchart,
         Kind::ConceptMap,
         Kind::State,
         Kind::Entity,
         Kind::Class,
+        Kind::Sequence,
     ];
 
     pub fn name(self) -> &'static str {
@@ -70,13 +72,14 @@ impl Kind {
             Kind::State => "State Diagram",
             Kind::Entity => "Database Diagram",
             Kind::Class => "Class Diagram",
+            Kind::Sequence => "Sequence Diagram",
         }
     }
 
     /// Of shapes that name none.
     pub fn shape(self) -> Shape {
         match self {
-            Kind::Flowchart => Shape::Rectangle,
+            Kind::Flowchart | Kind::Sequence => Shape::Rectangle,
             Kind::ConceptMap | Kind::State => Shape::Rounded,
             Kind::Entity | Kind::Class => Shape::Record,
         }
@@ -96,6 +99,7 @@ impl Kind {
             ],
             Kind::Entity => &[Shape::Record],
             Kind::Class => &[Shape::Record, Shape::Note],
+            Kind::Sequence => &[Shape::Rectangle, Shape::Actor],
         }
     }
 
@@ -106,6 +110,7 @@ impl Kind {
             (Kind::State, Shape::Diamond) => "Choice",
             (Kind::Entity, Shape::Record) => "Entity",
             (Kind::Class, Shape::Record) => "Class",
+            (Kind::Sequence, Shape::Rectangle) => "Participant",
             _ => shape.step_name(),
         }
     }
@@ -114,7 +119,7 @@ impl Kind {
     pub fn groups(self) -> &'static [Shape] {
         match self {
             Kind::Flowchart | Kind::ConceptMap => &[Shape::Frame, Shape::Lane],
-            Kind::State | Kind::Class => &[Shape::Frame],
+            Kind::State | Kind::Class | Kind::Sequence => &[Shape::Frame],
             Kind::Entity => &[],
         }
     }
@@ -153,6 +158,7 @@ impl Kind {
                 Mark::HollowDiamond,
                 Mark::Circle,
             ],
+            Kind::Sequence => &[],
         }
     }
 
