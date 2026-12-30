@@ -8,7 +8,7 @@ This is the planned order. There are no dates, and plans can change.
 | 2 | State, database and class diagrams | Done |
 | 3 | Sequence diagrams | Done |
 | 4 | The tasks of a map as a board | Done |
-| 5 | A first version with packages for Mac, Windows and Linux | Prepared, not published |
+| 5 | A first version with packages for Mac, Windows and Linux | [Test version](install.md) published |
 | 6 | An optional sign-in to keep files in the cloud | Planned |
 | 7 | Sharing, comments and co-editing for connected users | Sharing and co-editing work with [a server of your own](sharing.md); comments, sign-in and a public server planned |
 | 8 | Maps inside other sites | Planned |
@@ -19,7 +19,7 @@ Nothing marked as planned is in the app today.
 
 | | What | State |
 |---|---|---|
-| Release | [Installers](install.md) to download, with updates | Built, not published. They still need a try on a real Windows computer and a decision on signing |
+| Release | Version 0.1.0: signed [installers](install.md) that update themselves | A test version can be downloaded. The installer still needs a try on a real Windows computer, and signing a decision |
 | Working together | Comments: marks on the map, threads, and what is new since the last visit | The server has them, the app does not show them yet |
 | | Sign-in inside the app, and a public server | Planned after the sign-in for the cloud. Until then, [a token comes from elsewhere](sharing.md#connect-the-app-to-a-server) |
 | Cloud | Open and save files there, with versions, also after changes without a connection | Planned |

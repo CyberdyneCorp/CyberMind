@@ -14,8 +14,8 @@ ask it something, and [sharing](sharing.md), for the maps you share.
 [Open the app](../app/) in a browser. There is nothing to install. Then follow [Your first map](first-map.md),
 which takes about five minutes.
 
-There are no ready-made installers yet. To use CyberMind as a desktop program,
-[build it from the source code](building.md). [Installing](install.md) says what the installers will be like.
+To use CyberMind as a desktop program, [install the test version](install.md) or
+[build it from the source code](building.md).
 
 ## What it does
 

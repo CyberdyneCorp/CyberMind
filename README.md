@@ -18,7 +18,10 @@ Free, open source ([MIT](LICENSE)), and complete without an account or a server.
 
 **[Open the app in your browser](https://cyberdynecorp.github.io/CyberMind/app/)**, with nothing to install.
 
-There are no installers to download yet. With [Rust](https://rustup.rs) you can run it from the source:
+**[Download the test version 0.1.0-beta.1](https://github.com/CyberdyneCorp/CyberMind/releases/tag/v0.1.0-beta.1)** for Mac (Apple silicon), Windows or Linux. It is not
+signed yet, so macOS and Windows warn before they open it: [Installing](https://cyberdynecorp.github.io/CyberMind/docs/install.html) says what to do.
+
+With [Rust](https://rustup.rs) you can run it from the source:
 
 ```sh
 git clone https://github.com/CyberdyneCorp/CyberMind.git
@@ -27,8 +30,8 @@ cargo run --release -p cybermind-app
 ```
 
 It is developed and tested on a Mac and in Chrome. The Linux packages were tried on Ubuntu 22.04 and Debian 13 in containers; on Windows
-only the automatic tests run. [CHANGELOG.md](CHANGELOG.md) says what is in version 0.1.0.
-See [Desktop](#desktop) for installers, [what they will be like](site/docs/src/install.md), and [Web](#web) for the version that runs in a browser.
+only the automatic tests run. [CHANGELOG.md](CHANGELOG.md) says what is in version 0.1.0-beta.1.
+See [Desktop](#desktop) for building installers, and [Web](#web) for the version that runs in a browser.
 
 ## Features
 
@@ -442,7 +445,7 @@ server says how to run them.
 
 ## Roadmap
 
-State of 30 December 2026. CyberMind is version 0.1.0 and has no public release yet. The specifications
+State of 30 December 2026. The only release so far is the test version 0.1.0-beta.1. The specifications
 are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 
 | | Step | State |
@@ -453,7 +456,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 4 | Sequence diagrams | Done |
 | 5 | Tasks of a map as a kanban board | Done |
 | 6 | [Project site](https://cyberdynecorp.github.io/CyberMind/) with documentation, a presentation and the web app | Done |
-| 7 | First release with installers | Prepared, not published |
+| 7 | First release with installers | [Test version](https://github.com/CyberdyneCorp/CyberMind/releases/tag/v0.1.0-beta.1) published |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
 | 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Sharing and co-editing work with a server of your own. Comments in the app and a public server with sign-in are missing |
 | 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
@@ -475,8 +478,8 @@ Green is done, grey is planned.
 
 What is missing today:
 
-- **Installers to download.** They are built, but not published: they still need a try on a real Windows computer and a
-  decision on signing.
+- **Signed installers that update themselves.** There is only a test version. The installer still needs a try on a real
+  Windows computer, and signing needs a decision.
 - **Comments** in shared maps. The server has them, the app does not show them yet.
 - **A sign-in and a public server**, so that sharing works without a server of your own.
 - **Files in the cloud**, with versions.

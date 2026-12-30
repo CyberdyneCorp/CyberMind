@@ -89,6 +89,16 @@ class Programs(unittest.TestCase):
             package.refuse_home_folder(program, Path("/root"))
 
 
+class Versions(unittest.TestCase):
+    def test_a_test_version_is_older_than_the_version_itself(self):
+        self.assertEqual(package.debian_version("0.1.0-beta.1"), "0.1.0~beta.1")
+        self.assertEqual(package.debian_version("0.1.0"), "0.1.0")
+
+    def test_macos_gets_only_numbers(self):
+        self.assertEqual(package.mac_version("0.1.0-beta.1"), "0.1.0")
+        self.assertEqual(package.mac_version("0.1.0"), "0.1.0")
+
+
 @unittest.skipIf(sys.platform == "win32", "needs a shell")
 class LinuxInstaller(unittest.TestCase):
     def test_the_menu_entry_works_in_folders_with_unusual_names(self):
