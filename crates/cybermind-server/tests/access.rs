@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{World, shared};
 use reqwest::Method;
@@ -361,10 +361,19 @@ async fn an_invitation_is_used_up_although_the_client_hangs_up() {
             .hang_up("ben", Method::POST, path, &accept, after)
             .await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let (_, access) = world.get("ann", &format!("{map}/access")).await;
-        let has_access = access["people"].as_array().unwrap().len() == 2;
-        let is_open = access["invitations"].as_array().unwrap().len() == 1;
-        assert!(has_access != is_open, "round {round}: {access}");
+        // A slow computer can still be between giving access and using up the
+        // invitation. If the server gave up there, this never ends well.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let has_access = loop {
+            let (_, access) = world.get("ann", &format!("{map}/access")).await;
+            let has_access = access["people"].as_array().unwrap().len() == 2;
+            let is_open = access["invitations"].as_array().unwrap().len() == 1;
+            if has_access != is_open {
+                break has_access;
+            }
+            assert!(Instant::now() < deadline, "round {round}: {access}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
         accepted += usize::from(has_access);
     }
     assert!(accepted > 0);
