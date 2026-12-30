@@ -266,12 +266,10 @@ impl Live<'_> {
         send(self.socket, text(&json!({ "type": "alive" }))).await
     }
 
-    async fn pass_on(&mut self, message: Option<Message>) -> Result<(), End> {
+    async fn pass_on(&mut self, message: Message) -> Result<(), End> {
         match message {
-            // Too much has piled up, or the map was closed without a word.
-            None => Err(Reason::Reconnect.into()),
-            Some(Message::Update(update)) => send(self.socket, Frame::Binary(update)).await,
-            Some(Message::Text(text)) => send(self.socket, Frame::Text((&*text).into())).await,
+            Message::Update(update) => send(self.socket, Frame::Binary(update)).await,
+            Message::Text(text) => send(self.socket, Frame::Text((&*text).into())).await,
         }
     }
 

@@ -1,5 +1,6 @@
 //! What waits for one connection.
 
+use std::future::pending;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -55,10 +56,14 @@ impl Outbox {
 }
 
 impl Inbox {
-    pub async fn next(&mut self) -> Option<Message> {
-        let message = self.messages.recv().await?;
+    /// Waits for ever when the connection is over. Only [`Closing`] tells that,
+    /// because it knows the reason.
+    pub async fn next(&mut self) -> Message {
+        let Some(message) = self.messages.recv().await else {
+            return pending().await;
+        };
         self.waiting.fetch_sub(message.size(), Ordering::Relaxed);
-        Some(message)
+        message
     }
 }
 
@@ -81,7 +86,7 @@ mod tests {
         let message = |size| Message::Update(Bytes::from(vec![0; size]));
         assert!(outbox.send(message(MAX_WAITING_SIZE + 1)));
         assert!(!outbox.send(message(1)));
-        inbox.next().await.unwrap();
+        inbox.next().await;
         assert!(outbox.send(message(1)));
     }
 
@@ -91,5 +96,30 @@ mod tests {
         while outbox.send(Message::Text("{}".into())) {}
         outbox.close(Reason::NoAccess);
         assert_eq!(closing.reason().await, Reason::NoAccess);
+    }
+
+    /// Both ends arrive at once, and the connection can look here first.
+    #[tokio::test]
+    async fn the_reason_is_not_lost_when_the_messages_end_first() {
+        let (outbox, mut inbox, closing) = outbox();
+        outbox.close(Reason::Deleted);
+        let reason = tokio::select! {
+            biased;
+            _ = inbox.next() => panic!("there was no message"),
+            reason = closing.reason() => reason,
+        };
+        assert_eq!(reason, Reason::Deleted);
+    }
+
+    #[tokio::test]
+    async fn whoever_is_dropped_connects_again() {
+        let (outbox, mut inbox, closing) = outbox();
+        drop(outbox);
+        let reason = tokio::select! {
+            biased;
+            _ = inbox.next() => panic!("there was no message"),
+            reason = closing.reason() => reason,
+        };
+        assert_eq!(reason, Reason::Reconnect);
     }
 }

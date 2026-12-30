@@ -231,8 +231,8 @@ pub struct Visit {
 }
 
 impl Visit {
-    /// What others do. `None` if the connection was too slow.
-    pub async fn next(&mut self) -> Option<Message> {
+    /// What others do. That the connection is over is told by [`Closing`].
+    pub async fn next(&mut self) -> Message {
         self.inbox.next().await
     }
 
