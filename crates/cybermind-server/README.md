@@ -3,7 +3,8 @@
 Lets several people work on one CyberMind map: it merges and stores changes, checks who may do what, and keeps files and
 comments.
 
-**The app does not use it yet.** Nobody needs it for anything that CyberMind can do today, and it will stay optional.
+It is optional: the app only uses it if it is [told to](../../site/docs/src/sharing.md#connect-the-app-to-a-server). There is no
+sign-in in the app yet, so for now a token has to come from elsewhere, and comments cannot be seen in it.
 Whoever runs the server can read the maps that are shared through it.
 
 - [PROTOCOL.md](PROTOCOL.md): what an app sends and gets.

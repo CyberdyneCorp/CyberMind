@@ -14,7 +14,7 @@ use cybermind_core::{
     Boundary, Document, Ids, Original, Relationship, Sheet, Summary, Topic, TopicId,
 };
 
-use crate::files::{Digest, Fetch, Shelf, visit_content, visit_original};
+use crate::files::{Digest, Shelf, visit_document};
 use crate::item::{Item, List};
 use crate::parts::{self, Fields, MADE, ReadTopic, Spot};
 use crate::tree::{Hung, Loose, Places, Topics, Tree, grow, places, span};
@@ -147,7 +147,9 @@ impl Reading {
         ensure!(!reading.document.sheets.is_empty(), "the map has no sheets");
         // What is deleted was checked, but is not shown.
         let mut fetch = shelf.fetch();
-        fetch_files(&mut reading.document, &mut fetch);
+        visit_document(&mut reading.document, &mut |contents| {
+            fetch.get(contents);
+        });
         reading.missing = fetch.missing;
         for sheet in &reading.document.sheets {
             sheet.validate()?;
@@ -382,27 +384,6 @@ fn add_lines(sheet: &mut Sheet, index: &mut Index, lines: Vec<(Sorted, Relations
         if is_shown(line.from) && is_shown(line.to) {
             sheet.relationships.push(line);
             index.lines.push(sorted.key);
-        }
-    }
-}
-
-fn fetch_files(document: &mut Document, fetch: &mut Fetch) {
-    let mut get = |contents: &mut _| fetch.get(contents);
-    visit_original(&mut document.original, &mut get);
-    for sheet in &mut document.sheets {
-        visit_original(&mut sheet.original, &mut get);
-        for line in &mut sheet.relationships {
-            visit_original(&mut line.original, &mut get);
-        }
-        for topic in sheet.topics.values_mut() {
-            let topic = Arc::make_mut(topic);
-            visit_content(&mut topic.content, &mut get);
-            for frame in &mut topic.boundaries {
-                visit_original(&mut frame.original, &mut get);
-            }
-            for summary in &mut topic.summaries {
-                visit_original(&mut summary.original, &mut get);
-            }
         }
     }
 }

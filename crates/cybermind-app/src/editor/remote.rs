@@ -120,8 +120,10 @@ impl Editor {
             }
         };
         let call = |document: &mut Document| tools::call(document, sheet, tool, args);
-        let (result, changed) = self.history.change_merged(&key, call);
-        if changed {
+        let (result, changed) = self.history.suggest(&key, call);
+        if !changed {
+            self.tell_refusal(cx);
+        } else {
             let after = self.history.document().clone();
             self.pending = Some(Pending::new(start, after, key));
             self.document_changed(cx);
@@ -172,9 +174,30 @@ impl Editor {
         }
     }
 
+    /// Others have changed the map below what an assistant suggests.
+    pub(super) fn update_pending(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        if let Some(live) = self.history.shared().filter(|live| live.has_draft()) {
+            let (before, after) = (live.settled_document(), live.document());
+            self.pending = Some(Pending::new(before.clone(), after.clone(), pending.key));
+        }
+    }
+
     pub(super) fn keep_changes(&mut self, cx: &mut Context<Self>) {
-        if self.pending.take().is_some() {
-            self.assistant.verdict = Some("The user kept your last changes.");
+        if self.pending.is_none() {
+            return;
+        }
+        match self.history.agree() {
+            Ok(()) => {
+                self.pending = None;
+                self.assistant.verdict = Some("The user kept your last changes.");
+                if self.history.shared().is_some() {
+                    self.document_changed(cx);
+                }
+            }
+            Err(problem) => self.show_message(problem.to_string(), cx),
         }
         cx.notify();
     }
@@ -183,7 +206,7 @@ impl Editor {
         let Some(pending) = self.pending.take() else {
             return;
         };
-        while *self.history.document() != pending.before && self.history.undo() {}
+        self.history.disagree(&pending.before);
         self.assistant.verdict = Some("The user discarded your last changes.");
         self.document_changed(cx);
     }

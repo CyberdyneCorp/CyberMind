@@ -52,6 +52,10 @@ The app SHALL show who has the map open and what they have selected. Someone who
 - **WHEN** a person selects a topic
 - **THEN** the others SHALL see the selection with that person's name and colour
 
+#### Scenario: Changes of others elsewhere
+- **WHEN** others add, move or delete parts of the map while a person works in it
+- **THEN** that person's sheet, selection and cursor in a text SHALL stay with what they were on, as long as it exists
+
 ### Requirement: Work without a connection
 A person SHALL be able to go on editing a shared map that is open while the connection is lost, also after a restart of the desktop app. Their changes SHALL be merged when the connection is back.
 

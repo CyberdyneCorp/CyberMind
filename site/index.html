@@ -113,7 +113,7 @@
               <section class="step" id="class-diagram" aria-labelledby="class-diagram-title">
                 <div class="text">
                   <h2 id="class-diagram-title">Class diagrams too</h2>
-                  <p class="lead">A map does not turn into one by itself. You draw class, database and state diagrams, or paste them as Mermaid text. They are sheets beside your maps.</p>
+                  <p class="lead">A map does not turn into one by itself. You draw class, database, state and sequence diagrams, or paste them as Mermaid text. They are sheets beside your maps.</p>
                 </div>
                 <picture class="still">
                   <source srcset="./shared/pictures/diagrams/weather-class-dark.svg" media="(prefers-color-scheme: dark)">
@@ -218,6 +218,49 @@
         </picture>
       </section>
 
+      <section class="section wrap board" aria-labelledby="board-title">
+        <div class="intro">
+          <h2 id="board-title">The same tasks as a board</h2>
+          <p><kbd>F3</kbd> shows every task of the map as a card, in columns by progress, person, priority or label. The cards are the topics: drag one to “Done” and it is ticked off in the map.</p>
+        </div>
+        <picture>
+          <source srcset="./docs/pictures/board-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="./docs/pictures/board-light.webp" width="1624" height="440" alt="The task board: four tasks of a community radio as cards in the columns To do, In progress and Done" loading="lazy" decoding="async">
+        </picture>
+      </section>
+
+      <section class="section wrap together" id="together" tabindex="-1" aria-labelledby="together-title">
+        <div class="intro">
+          <h2 id="together-title">Several people, one map</h2>
+          <p>Share a map, invite someone with a link, and edit it at the same time. You see who is there and what they have selected.</p>
+        </div>
+        <figure>
+          <video controls muted playsinline preload="none" width="2112" height="796" poster="./shared/pictures/app/co-editing.webp" aria-label="Two people edit one map" aria-describedby="together-steps">
+            <source src="./shared/pictures/app/co-editing.mp4" type="video/mp4">
+            <a href="./shared/pictures/app/co-editing.mp4">The video as a file</a>
+          </video>
+          <figcaption id="together-steps">32 seconds, without sound. Ann shares a map and invites Ben. Both add topics at the same time. Ben loses the connection and goes on typing, and Ann gets the new topic when the connection is back. Then Ann presses undo, and only Ann’s own topic goes. Waiting times are shortened.</figcaption>
+        </figure>
+        <dl class="features">
+          <div>
+            <dt>Go on without a connection</dt>
+            <dd>Your changes are kept on your device and merged when the connection is back. If two people change different things, both changes stay.</dd>
+          </div>
+          <div>
+            <dt>Undo is yours</dt>
+            <dd>It takes back only what you did, not what the others did meanwhile.</dd>
+          </div>
+          <div>
+            <dt>You decide who may do what</dt>
+            <dd>People can view or edit, you can withdraw access at any time, and “Stop sharing” deletes the map from the server.</dd>
+          </div>
+          <div>
+            <dt>For now, on your own server</dt>
+            <dd>There is no public server yet, so the app on this site shows nothing about sharing. The server is open source too. <a href="./docs/sharing.html">How to set it up</a> is in the documentation.</dd>
+          </div>
+        </dl>
+      </section>
+
       <section class="section wrap themes" aria-labelledby="themes-title">
         <div class="intro">
           <h2 id="themes-title">Ten themes, or your own</h2>
@@ -234,7 +277,7 @@
       <section class="section wrap diagrams" aria-labelledby="diagrams-title">
         <div class="intro">
           <h2 id="diagrams-title">Mermaid in, Mermaid out</h2>
-          <p>Paste Mermaid text and it becomes a diagram you can edit by hand. Copy a diagram and you have the text again. Here are four texts and what the app draws from them.</p>
+          <p>Paste Mermaid text and it becomes a diagram you can edit by hand. Copy a diagram and you have the text again. Here are five texts and what the app draws from them.</p>
         </div>
         <div class="tabs" aria-label="Kind of diagram" hidden></div>
         <div class="examples">
@@ -355,6 +398,33 @@
               <img src="./shared/pictures/diagrams/weather-class-light.svg" width="513" height="370" alt="Class diagram of a weather station: thermometer and rain gauge are sensors that the station polls" loading="lazy" decoding="async">
             </picture>
           </div>
+
+          <div class="example" id="example-sequence">
+            <h3>Sequence</h3>
+            <div class="source">
+              <pre tabindex="0" aria-label="Mermaid text"><code>sequenceDiagram
+  autonumber
+  participant v as Visitor
+  participant s as Ticket shop
+  participant b as Bank
+  v-&gt;&gt;s: Two tickets
+  activate s
+  s-&gt;&gt;b: Reserve 30 euros
+  alt Card is valid
+    b--&gt;&gt;s: Reserved
+    s--&gt;&gt;v: Tickets
+  else Card is refused
+    b--&gt;&gt;s: Refused
+    s--&gt;&gt;v: Another card, please
+  end
+  deactivate s
+  Note over v,s: The visitor can now enter</code></pre>
+            </div>
+            <picture class="drawing">
+              <source srcset="./docs/pictures/checkout-dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="./docs/pictures/checkout-light.svg" width="468" height="576" alt="Sequence diagram of a visitor who buys two tickets: the ticket shop asks the bank, and a frame shows what follows if the card is valid or refused" loading="lazy" decoding="async">
+            </picture>
+          </div>
         </div>
         <p class="copied" role="status"></p>
         <p class="quiet">Swimlanes and concept maps are there too. Lines that CyberMind does not support, such as <code>click</code>, are listed when you paste. <a href="./docs/">The documentation</a> has the details.</p>
@@ -363,7 +433,7 @@
       <section class="section wrap files" aria-labelledby="files-title">
         <div class="intro">
           <h2 id="files-title">Your files stay yours</h2>
-          <p>CyberMind works in full without signing in. Maps are files on your computer, or stay in your browser. Nothing in them is sent anywhere, except what you ask the assistant to read.</p>
+          <p>CyberMind works in full without signing in. Maps are files on your computer, or stay in your browser. Nothing in them is sent anywhere, except what you ask the assistant to read and maps that you share yourself.</p>
           <p>What CyberMind cannot show from an XMind file is listed when you open it, kept in the map, and written back when you export to XMind. Some content of old XMind 8 files, such as audio notes, is lost. <a href="./docs/xmind.html">What happens to each part</a> is in the documentation.</p>
         </div>
         <dl class="formats">
@@ -429,11 +499,13 @@ trunk serve</code></pre>
         <div>
           <h3>Not there yet</h3>
           <ul>
-            <li>Working on a map together, sharing and comments</li>
+            <li>Installers to download. They are built automatically, but not published yet</li>
+            <li>Comments in shared maps</li>
+            <li>A public server and a sign-in, so that nobody needs <a href="./docs/sharing.html">a server of their own</a> to share</li>
             <li>Optional storage in the cloud</li>
             <li>Live maps inside other sites</li>
           </ul>
-          <p class="quiet">All three are planned. The app will stay complete without an account.</p>
+          <p class="quiet">All of it is planned, and the app will stay complete without an account. <a href="./docs/roadmap.html">The roadmap</a> has the order and the known limits.</p>
         </div>
       </section>
     </main>

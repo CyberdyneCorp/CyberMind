@@ -11,7 +11,7 @@
 - [x] 2.3 Linux: install, start and remove on Ubuntu 22.04 and Debian 13; refuse on Debian 11
 - [x] 2.4 Windows: put the C runtime into the programs, include the licences, stop the build if the runtime is missing
 - [x] 2.5 PDF export with fonts that cannot be embedded, which stopped the tests and the export on Linux, with a test
-- [ ] 2.6 Run the workflow on all three systems with these changes
+- [x] 2.6 Run the workflow on all three systems with these changes
 - [ ] 2.7 Install, start, update and remove on a real Windows computer
 - [x] 2.8 Leave the folders of the computer that builds out of the programs, with a check and a test
 - [x] 2.9 Menu entry on Linux for folders with unusual characters, with a test

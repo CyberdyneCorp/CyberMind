@@ -3,11 +3,13 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::str::FromStr;
 use std::sync::Arc;
 
+use anyhow::{Context, Error, Result, ensure};
 use cybermind_core::diagram::Row;
 use cybermind_core::{
-    Attachment, Blob, Callout, Content, Markers, Original, Picture, Target, TopicStyle,
+    Attachment, Blob, Callout, Content, Document, Markers, Original, Picture, Target, TopicStyle,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -25,6 +27,30 @@ impl fmt::Display for Digest {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
     }
+}
+
+impl FromStr for Digest {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Digest> {
+        let is_hex = text.bytes().all(|byte| byte.is_ascii_hexdigit());
+        ensure!(text.len() == 64 && is_hex, "this is no digest");
+        let mut digest = [0; 32];
+        for (index, byte) in digest.iter_mut().enumerate() {
+            let digits = text.get(2 * index..2 * index + 2);
+            *byte = u8::from_str_radix(digits.context("this is no digest")?, 16)?;
+        }
+        Ok(Digest(digest))
+    }
+}
+
+/// All pictures and files in a document, for a copy that is opened again.
+pub fn contents(document: &Document) -> HashMap<Digest, Blob> {
+    let mut found = HashMap::new();
+    visit_document(&mut document.clone(), &mut |contents| {
+        found.insert(Digest::of(contents), contents.clone());
+    });
+    found
 }
 
 /// Where the contents are kept.
@@ -214,6 +240,26 @@ pub(crate) fn visit_content(content: &mut Content, visit: &mut dyn FnMut(&mut Bl
     visit_original(original, visit);
 }
 
+pub(crate) fn visit_document(document: &mut Document, visit: &mut dyn FnMut(&mut Blob)) {
+    visit_original(&mut document.original, visit);
+    for sheet in &mut document.sheets {
+        visit_original(&mut sheet.original, visit);
+        for line in &mut sheet.relationships {
+            visit_original(&mut line.original, visit);
+        }
+        for topic in sheet.topics.values_mut() {
+            let topic = Arc::make_mut(topic);
+            visit_content(&mut topic.content, visit);
+            for frame in &mut topic.boundaries {
+                visit_original(&mut frame.original, visit);
+            }
+            for summary in &mut topic.summaries {
+                visit_original(&mut summary.original, visit);
+            }
+        }
+    }
+}
+
 pub(crate) fn visit_original(
     original: &mut Option<Arc<Original>>,
     visit: &mut dyn FnMut(&mut Blob),
@@ -224,5 +270,19 @@ pub(crate) fn visit_original(
     if !files.is_empty() {
         let files = &mut Arc::make_mut(original).files;
         files.values_mut().for_each(visit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digests_can_be_read_back() {
+        let digest = Digest::of(b"picture");
+        assert_eq!(digest.to_string().parse::<Digest>().unwrap(), digest);
+        for bad in ["", "00", &"g".repeat(64), &"é".repeat(32), &"0".repeat(66)] {
+            assert!(bad.parse::<Digest>().is_err(), "{bad}");
+        }
     }
 }

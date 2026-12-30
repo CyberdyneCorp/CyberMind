@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
 use cybermind_core::Date;
+use cybermind_live::Account;
 use cybermind_mcp::Live;
 use cybermind_update::{Installed, Place, Source};
 use futures::FutureExt;
@@ -152,6 +153,37 @@ pub fn network<T: Send + 'static>(
     };
     let mut task = AbortOnDrop(runtime.spawn(future));
     async move { (&mut task.0).await? }.boxed()
+}
+
+/// What futures for [`network`] have to be: they run in another thread.
+pub trait Movable: Send {}
+
+impl<T: Send> Movable for T {}
+
+/// Where shared maps are. Without the address of a server the app has no
+/// sharing at all.
+pub fn account() -> Option<Account> {
+    let setting = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    if cfg!(test) {
+        return None;
+    }
+    let built_in = option_env!("CYBERMIND_SERVER").map(str::to_owned);
+    let server = setting("CYBERMIND_SERVER").or(built_in)?;
+    let built_in = option_env!("CYBERMIND_WEB_APP").map(str::to_owned);
+    Some(Account {
+        app: setting("CYBERMIND_WEB_APP")
+            .or(built_in)
+            .unwrap_or_else(|| server.clone()),
+        server,
+        // Until there is a way to sign in.
+        token: setting("CYBERMIND_TOKEN")?,
+        organization: setting("CYBERMIND_ORGANIZATION"),
+    })
+}
+
+/// Links to shared maps lead to the web app.
+pub fn opened_link() -> Option<String> {
+    None
 }
 
 struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);

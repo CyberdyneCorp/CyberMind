@@ -25,6 +25,10 @@ pub enum Dialog {
     Export,
     Shortcuts,
     Update,
+    /// Who can use the open map.
+    Share,
+    /// Opens a map of someone else.
+    Join,
     /// What of an opened file is not on the map.
     Report(Report),
 }
@@ -109,7 +113,7 @@ impl Editor {
                 .iter()
                 .filter(|entry| entry.group != Group::Navigate)
                 .filter(|entry| entry.command != Command::Palette)
-                .filter(|entry| entry.command.fits(self.kind()))
+                .filter(|entry| entry.command.fits(self.kind()) && self.offers(entry.command))
                 .filter_map(|entry| {
                     let hit = Hit::Command(entry.command);
                     let name = entry.command.name(self.kind());
@@ -214,6 +218,8 @@ impl Editor {
                 report_body(report, palette),
             ),
             Dialog::Update => ("New version", 460., self.update_body(palette, cx)),
+            Dialog::Share => ("Share", 560., self.share_body(palette, cx)),
+            Dialog::Join => ("Open shared map", 520., self.join_body(palette, cx)),
             Dialog::Shortcuts => ("Keyboard shortcuts", 830., shortcuts_body(palette, cx)),
         };
         let close = cx.listener(|this: &mut Self, _: &gpui::ClickEvent, window, cx| {
@@ -221,6 +227,7 @@ impl Editor {
         });
         let header = div()
             .flex()
+            .flex_none()
             .items_center()
             .justify_between()
             .child(
@@ -230,8 +237,16 @@ impl Editor {
                     .child(title),
             )
             .child(icon_button("close", "x", "Close", false, palette, close));
+        // Low windows have no room for all of it.
+        let body = div()
+            .id("dialog-body")
+            .debug_selector(|| "dialog-body".into())
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(body);
         let card = div()
             .id("dialog")
+            .debug_selector(|| "dialog".into())
             .w(px(width))
             .max_w_full()
             .max_h_full()
@@ -364,8 +379,12 @@ impl Editor {
 
     /// Starts a new map as an undoable change, so nothing unsaved is lost.
     fn new_document(&mut self, document: cybermind_core::Document, cx: &mut Context<Self>) {
+        if self.is_sharing_now(cx) {
+            return;
+        }
         self.stop_answer(cx);
         self.clipboard_leaves_document();
+        self.leave_shared(false);
         self.history.change(|current| *current = document);
         self.file_name.clear();
         self.path = None;

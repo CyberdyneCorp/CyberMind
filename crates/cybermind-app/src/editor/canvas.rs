@@ -178,6 +178,7 @@ impl Editor {
                 stroke: Stroke::solid(Color::hex(0x30a46c), 1.5 * unit),
             });
         }
+        self.overlay_people(unit, &mut items);
         for rect in self.topics().iter().filter_map(|id| shown(*id)) {
             items.push(frame(rect, 4., 2.));
         }

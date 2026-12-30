@@ -38,6 +38,11 @@ when the interface changes.
 | `app/commands-light.webp` | 2880 x 1688 | 96706 | Command palette over the lighthouse map |
 | `app/commands-dark.webp` | 2880 x 1688 | 98668 | Command palette over the lighthouse map |
 
+`app/co-editing.mp4` shows two people in one map: two browsers of 1020 x 640 at twice that size, each signed in as somebody else
+at the development server of `cybermind-server`. A script clicks and types; the captions and the red dot for the pointer were added,
+and waiting times are shortened. `app/co-editing.webp` is one picture of it, and `app/co-editing-moving.webp` the same film as a
+moving picture for the README, because GitHub shows no videos from the repository.
+
 `editor-*.webp` are from a newer build: one file, "Field notes", with three sheets, in a window of
 1440 x 900, taken at twice that size (2880 x 1800). They show the sheet tabs and the Style tab.
 

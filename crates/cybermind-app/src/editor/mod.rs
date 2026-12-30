@@ -1,6 +1,7 @@
 //! The editor: document, selection and view state, and what commands do.
 
 mod assistant;
+mod book;
 mod camera;
 mod canvas;
 mod clipboard;
@@ -17,6 +18,7 @@ mod kanban_tests;
 mod links;
 mod notes;
 mod panels;
+mod people;
 mod pictures;
 mod rearrange;
 mod remote;
@@ -24,6 +26,10 @@ mod rows;
 mod sequence;
 #[cfg(test)]
 mod sequence_tests;
+mod share_dialog;
+mod sharing;
+#[cfg(test)]
+mod sharing_tests;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -41,8 +47,8 @@ use cybermind_core::diagram::{Kind, Message, Part, Row, step};
 use cybermind_core::export::Format;
 use cybermind_core::math;
 use cybermind_core::{
-    Content, Document, History, Layout, Point, Rect, Scene, Shape, Sheet, Theme, TopicId,
-    TopicStyle, TopicTree,
+    Content, Document, Layout, Point, Rect, Scene, Shape, Sheet, Theme, TopicId, TopicStyle,
+    TopicTree,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -55,6 +61,7 @@ use crate::commands::{Command, Run};
 use crate::text_input::{InputEvent, Mode, TextInput};
 use crate::ui::Palette;
 use assistant::Assistant;
+use book::Book;
 use camera::Camera;
 use clipboard::Copied;
 use dialogs::Dialog;
@@ -64,6 +71,7 @@ use inspector::Tab;
 use kanban::BoardView;
 use pictures::Images;
 use remote::Pending;
+use sharing::Sharing;
 use timeline::Timeline;
 use update::Updates;
 
@@ -84,6 +92,31 @@ enum Selection {
     Callout(TopicId, usize),
     /// Shape and index in its list of attributes or members.
     Row(TopicId, usize),
+}
+
+impl Selection {
+    /// Forgets topics that are not on the sheet. Returns whether anything is
+    /// left.
+    fn keep_existing(&mut self, sheet: &Sheet) -> bool {
+        let content = |id: &TopicId| sheet.get(*id).map(|topic| &topic.content);
+        match self {
+            Selection::None => true,
+            Selection::Topics(ids) => {
+                ids.retain(|id| sheet.get(*id).is_some());
+                !ids.is_empty()
+            }
+            Selection::Relationship(index) => *index < sheet.relationships.len(),
+            Selection::Boundary(id, index) => sheet
+                .get(*id)
+                .is_some_and(|topic| *index < topic.boundaries.len()),
+            Selection::Callout(id, index) => {
+                content(id).is_some_and(|content| *index < content.callouts.len())
+            }
+            Selection::Row(id, index) => {
+                content(id).is_some_and(|content| *index < content.rows.len())
+            }
+        }
+    }
 }
 
 /// Which list of commands is open.
@@ -136,10 +169,14 @@ struct Fields {
     question: Entity<TextInput>,
     /// API key of the assistant, until it is accepted.
     key: Entity<TextInput>,
+    /// Whom to invite to a shared map.
+    address: Entity<TextInput>,
+    /// Link to a shared map.
+    map_link: Entity<TextInput>,
 }
 
 pub struct Editor {
-    history: History,
+    history: Book,
     sheet: usize,
     file_name: String,
     path: Option<PathBuf>,
@@ -197,6 +234,7 @@ pub struct Editor {
     assistant: Assistant,
     pending: Option<Pending>,
     updates: Updates,
+    sharing: Sharing,
     /// An unsaved map and the file that was opened in its place.
     replaced: Option<(Document, Document)>,
     /// Answers assistants in other programs while it exists.
@@ -207,6 +245,8 @@ pub struct Editor {
 
     focus_handle: FocusHandle,
     autosave: Option<Task<()>>,
+    /// The timer of `autosave` is running.
+    autosave_due: bool,
     message_timer: Option<Task<()>>,
     /// Makes room for dragged topics.
     drop_timer: Option<Task<()>>,
@@ -252,6 +292,8 @@ impl Editor {
             query: field(Mode::Line, "Type to search…"),
             question: field(Mode::Title, "Ask about the map, or for a change…"),
             key: field(Mode::Line, "sk-ant-…"),
+            address: field(Mode::Line, "name@example.org"),
+            map_link: field(Mode::Line, "Link to a map, or an invitation"),
         };
         fields.key.update(cx, |field, _| field.masked = true);
         let subscriptions = vec![
@@ -270,6 +312,8 @@ impl Editor {
             cx.subscribe_in(&fields.query, window, Self::query_changed),
             cx.subscribe_in(&fields.question, window, Self::question_event),
             cx.subscribe_in(&fields.key, window, Self::key_event),
+            cx.subscribe_in(&fields.address, window, Self::address_event),
+            cx.subscribe_in(&fields.map_link, window, Self::map_link_event),
         ];
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -280,7 +324,7 @@ impl Editor {
             Selection::Topics(vec![first.root])
         };
         let mut editor = Editor {
-            history: History::new(document),
+            history: Book::new(document),
             sheet: 0,
             file_name: session.file_name,
             path: session.path,
@@ -323,22 +367,30 @@ impl Editor {
             assistant: Assistant::new(Model::by_id(&session.model)),
             pending: None,
             updates: Updates::new(!session.skip_updates),
+            sharing: Sharing::new(session.recent),
             replaced: None,
             live: None,
             remote_steps: 0,
             outline_scroll: UniformListScrollHandle::new(),
             focus_handle,
             autosave: None,
+            autosave_due: false,
             message_timer: None,
             drop_timer: None,
             _subscriptions: subscriptions,
         };
+        if let Some(shared) = session.shared {
+            editor.restore_shared(shared, cx);
+        }
         editor.relayout(false);
         if session.live && !cfg!(test) {
             editor.set_live(true, cx);
         }
         if editor.updates.automatic && !cfg!(test) {
             editor.check_for_updates(false, cx);
+        }
+        if let Some(link) = crate::platform::opened_link().filter(|_| !cfg!(test)) {
+            editor.offer_link(&link, cx);
         }
         editor
     }
@@ -377,11 +429,43 @@ impl Editor {
     /// Runs an edit on the current sheet as one undo step.
     fn edit<R>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Sheet) -> R) -> R {
         let index = self.sheet;
-        let (result, changed) = self.history.change(|d| change(&mut d.sheets[index]));
+        self.edit_document(cx, |document| change(&mut document.sheets[index]))
+            .0
+    }
+
+    /// Runs an edit on the whole document as one undo step. Returns whether
+    /// anything changed: shared maps can refuse it.
+    fn edit_document<R>(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Document) -> R,
+    ) -> (R, bool) {
+        let (result, changed) = self.history.change(change);
+        self.edited(changed, cx);
+        (result, changed)
+    }
+
+    fn edited(&mut self, changed: bool, cx: &mut Context<Self>) {
         if changed {
             self.document_changed(cx);
+        } else {
+            self.tell_refusal(cx);
         }
-        result
+    }
+
+    /// Says why a shared map did not take a change.
+    fn tell_refusal(&mut self, cx: &mut Context<Self>) {
+        let live = self.history.shared_mut();
+        if let Some(problem) = live.and_then(|live| live.take_problem()) {
+            self.show_message(problem, cx);
+            // They still have what was typed.
+            self.sync_fields(cx);
+        }
+    }
+
+    /// Why the map cannot be changed.
+    fn locked(&self) -> Option<&'static str> {
+        self.history.shared()?.locked()
     }
 
     /// Like `edit`, but repeated calls with the same key undo together.
@@ -394,9 +478,7 @@ impl Editor {
         let index = self.sheet;
         let edit = |d: &mut Document| change(&mut d.sheets[index]);
         let (result, changed) = self.history.change_merged(key, edit);
-        if changed {
-            self.document_changed(cx);
-        }
+        self.edited(changed, cx);
         result
     }
 
@@ -412,9 +494,11 @@ impl Editor {
 
     fn document_changed(&mut self, cx: &mut Context<Self>) {
         self.check_pending();
-        self.unsaved = true;
+        // The server keeps shared maps.
+        self.unsaved = self.history.shared().is_none();
         self.schedule_autosave(cx);
         self.refresh(cx);
+        self.tell_others(cx);
     }
 
     /// Brings everything derived from the document up to date.
@@ -444,24 +528,7 @@ impl Editor {
         {
             self.title_edit = None;
         }
-        let valid = match &mut self.selection {
-            Selection::None => true,
-            Selection::Topics(ids) => {
-                ids.retain(|id| exists(*id));
-                !ids.is_empty()
-            }
-            Selection::Relationship(index) => *index < sheet.relationships.len(),
-            Selection::Boundary(id, index) => sheet
-                .get(*id)
-                .is_some_and(|topic| *index < topic.boundaries.len()),
-            Selection::Callout(id, index) => sheet
-                .get(*id)
-                .is_some_and(|topic| *index < topic.content.callouts.len()),
-            Selection::Row(id, index) => sheet
-                .get(*id)
-                .is_some_and(|topic| *index < topic.content.rows.len()),
-        };
-        if !valid {
+        if !self.selection.keep_existing(sheet) {
             self.selection = Selection::None;
         }
     }
@@ -501,10 +568,16 @@ impl Editor {
 
     // ---- selection -----------------------------------------------------
 
-    fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
+    /// A part that is not there selects nothing: a shared map may have refused
+    /// the change that was to add it.
+    fn select(&mut self, mut selection: Selection, cx: &mut Context<Self>) {
+        if !selection.keep_existing(self.current()) {
+            selection = Selection::None;
+        }
         if self.selection != selection {
             self.selection = selection;
             self.sync_fields(cx);
+            self.tell_others(cx);
         }
         cx.notify();
     }
@@ -608,9 +681,11 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let sheet = self.current();
-        let is_sign = sheet.is_diagram() && sheet.shape_of(id).is_sign();
-        if sheet.get(id).is_none() || is_sign {
+        if sheet.get(id).is_none() || sheet.is_diagram() && sheet.shape_of(id).is_sign() {
             return;
+        }
+        if let Some(reason) = self.locked() {
+            return self.show_message(reason, cx);
         }
         let original = self.current().content(id).title.clone();
         let input = cx.new(|cx| {
@@ -763,6 +838,9 @@ impl Editor {
         if self.slide.is_some() && self.run_while_presenting(command, window, cx) {
             return;
         }
+        if let Some(reason) = self.locked().filter(|_| command.changes_map()) {
+            return self.show_message(reason, cx);
+        }
         if self.run_in_timeline(command, cx) || self.run_in_board(command, cx) {
             return;
         }
@@ -782,14 +860,17 @@ impl Editor {
             Command::Save => self.save(cx),
             Command::SaveAs => self.save_as(Format::CyberMind, cx),
             Command::Export => self.open_dialog(Dialog::Export, window, cx),
+            Command::Share => self.open_share_dialog(window, cx),
+            Command::OpenShared => self.open_join_dialog(window, cx),
+            Command::CloseShared => self.close_shared(cx),
             Command::CheckForUpdates => self.check_for_updates(true, cx),
             Command::Licences => {
                 if let Err(error) = crate::platform::open_licences(cx) {
                     self.show_message(error.to_string(), cx);
                 }
             }
-            Command::Undo => self.time_travel(History::undo, window, cx),
-            Command::Redo => self.time_travel(History::redo, window, cx),
+            Command::Undo => self.time_travel(Book::undo, window, cx),
+            Command::Redo => self.time_travel(Book::redo, window, cx),
             Command::Find => self.open_dialog(Dialog::topics(), window, cx),
             Command::Palette => self.open_dialog(Dialog::commands(), window, cx),
             Command::Shortcuts => self.open_dialog(Dialog::Shortcuts, window, cx),
@@ -929,7 +1010,7 @@ impl Editor {
 
     fn time_travel(
         &mut self,
-        step: fn(&mut History) -> bool,
+        step: fn(&mut Book) -> bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -949,6 +1030,8 @@ impl Editor {
                 self.fit_pending = true;
             }
             self.document_changed(cx);
+        } else {
+            self.tell_refusal(cx);
         }
     }
 
@@ -1121,8 +1204,8 @@ impl Editor {
             return self.show_message("Select neighbouring topics to frame", cx);
         };
         self.edit(cx, |sheet| sheet.add_boundary(&ids));
-        let index = self.current().topic(parent).boundaries.len() - 1;
-        self.select(Selection::Boundary(parent, index), cx);
+        let count = self.current().topic(parent).boundaries.len();
+        self.select(Selection::Boundary(parent, count.saturating_sub(1)), cx);
     }
 
     /// Leaves the timeline or the board. Returns whether one was open.
@@ -1150,9 +1233,9 @@ impl Editor {
             Command::DeleteSheet => {
                 // Sheets it knows by number would shift.
                 self.stop_answer(cx);
-                self.history.change(|d| d.sheets.remove(index));
-                self.show_sheet(index.min(count - 2), cx);
-                self.document_changed(cx);
+                if self.edit_document(cx, |d| d.sheets.remove(index)).1 {
+                    self.show_sheet(index.min(count - 2), cx);
+                }
             }
             Command::DuplicateSheet => {
                 let mut sheet = self.current().clone();
@@ -1186,9 +1269,9 @@ impl Editor {
         // Sheets the assistant knows by number shift.
         self.stop_answer(cx);
         let index = self.sheet + 1;
-        self.history.change(|d| d.sheets.insert(index, sheet));
-        self.show_sheet(index, cx);
-        self.document_changed(cx);
+        if self.edit_document(cx, |d| d.sheets.insert(index, sheet)).1 {
+            self.show_sheet(index, cx);
+        }
     }
 
     /// Picks a sheet that the selected topics lead to.

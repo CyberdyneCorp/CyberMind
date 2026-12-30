@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use cybermind_core::Date;
+use cybermind_live::Account;
 use futures::FutureExt;
 use futures::channel::{mpsc, oneshot};
 use futures::future::LocalBoxFuture;
@@ -225,6 +226,52 @@ pub fn network<T: 'static>(
     future: impl Future<Output = Result<T>> + 'static,
 ) -> LocalBoxFuture<'static, Result<T>> {
     future.boxed_local()
+}
+
+/// Futures stay in the one thread that there is.
+pub trait Movable {}
+
+impl<T> Movable for T {}
+
+/// Where shared maps are. The page names the server in `<meta>`; without it the
+/// app has no sharing at all.
+pub fn account() -> Option<Account> {
+    let meta = |name: &str| {
+        let found = document()
+            .ok()?
+            .query_selector(&format!("meta[name={name}]"));
+        let content = found.ok()??.get_attribute("content")?;
+        Some(content).filter(|content| !content.is_empty())
+    };
+    // Until there is a way to sign in.
+    let storage = web_sys::window()?.session_storage().ok()??;
+    let address = web_sys::window()?.location().href().ok()?;
+    let page = address.split(['#', '?']).next()?;
+    Some(Account {
+        server: meta("cybermind-server")?,
+        app: page.to_owned(),
+        token: storage.get_item("cybermind.token").ok()??,
+        organization: storage.get_item("cybermind.organization").ok()?,
+    })
+}
+
+/// The link that opened the page, if it is one to a shared map. It leaves the
+/// address bar, because an invitation is a secret.
+pub fn opened_link() -> Option<String> {
+    let window = web_sys::window()?;
+    let link = window.location().hash().ok()?;
+    let is_shared = ["#map=", "#invitation="]
+        .iter()
+        .any(|start| link.starts_with(start));
+    if !is_shared {
+        return None;
+    }
+    let (page, address) = (window.location(), window.history().ok()?);
+    let page = page.pathname().ok()? + &page.search().ok()?;
+    address
+        .replace_state_with_url(&JsValue::NULL, "", Some(&page))
+        .ok();
+    Some(link)
 }
 
 /// Other programs cannot reach a page in the browser.

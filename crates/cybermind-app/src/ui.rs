@@ -91,7 +91,7 @@ pub fn icon_button(
 }
 
 /// A selectable tile, used for every grid of choices.
-pub fn chip(id: impl Into<gpui::ElementId>, on: bool, palette: Palette) -> Stateful<Div> {
+fn button(id: impl Into<gpui::ElementId>, border: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -102,10 +102,23 @@ pub fn chip(id: impl Into<gpui::ElementId>, on: bool, palette: Palette) -> State
         .px(px(9.))
         .rounded(px(7.))
         .border_1()
-        .border_color(if on { palette.accent } else { palette.border })
+        .border_color(border)
+        .cursor_pointer()
+}
+
+pub fn chip(id: impl Into<gpui::ElementId>, on: bool, palette: Palette) -> Stateful<Div> {
+    button(id, if on { palette.accent } else { palette.border })
         .when(on, |chip| chip.bg(palette.active))
         .hover(|style| style.bg(palette.hover))
-        .cursor_pointer()
+}
+
+/// The button for what a dialog is there for.
+pub fn main_button(id: impl Into<gpui::ElementId>, palette: Palette) -> Stateful<Div> {
+    button(id, palette.accent)
+        .bg(palette.accent)
+        .text_color(palette.on_accent)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .hover(|style| style.opacity(0.9))
 }
 
 pub fn section(title: &'static str, palette: Palette) -> Div {

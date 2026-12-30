@@ -91,7 +91,7 @@ impl Editor {
             Connect::Line if self.in_diagram() => self.join(from, to, window, cx),
             Connect::Line => {
                 if self.edit(cx, |sheet| sheet.relate(from, to)) {
-                    let index = self.current().relationships.len() - 1;
+                    let index = self.current().relationships.len().saturating_sub(1);
                     self.select(Selection::Relationship(index), cx);
                 }
             }
@@ -108,7 +108,7 @@ impl Editor {
     pub(super) fn link_to_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
         let ids = self.topics().to_vec();
         let current = self.sheet;
-        let (_, changed) = self.history.change(|document| {
+        self.edit_document(cx, |document| {
             let sheet = document.sheet_id(index);
             for id in ids {
                 document.sheets[current].edit(id, |content| {
@@ -116,9 +116,6 @@ impl Editor {
                 });
             }
         });
-        if changed {
-            self.document_changed(cx);
-        }
     }
 
     // ---- files ---------------------------------------------------------
@@ -191,7 +188,7 @@ impl Editor {
                 });
             });
         });
-        let index = self.current().content(id).callouts.len() - 1;
+        let index = self.current().content(id).callouts.len().saturating_sub(1);
         self.select(Selection::Callout(id, index), cx);
         self.edit_caption(window, cx);
     }

@@ -37,6 +37,7 @@
 - [File formats](formats.md)
 - [Maps as Markdown](markdown.md)
 - [XMind](xmind.md)
+- [Working together](sharing.md)
 
 # Assistants
 

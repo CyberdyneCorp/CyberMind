@@ -23,5 +23,5 @@ mod tree;
 mod undo;
 mod write;
 
-pub use files::{Digest, Files};
-pub use shared::{MAX_STATE, MAX_UPDATE, Received, Relayed, Shared, TooLarge};
+pub use files::{Digest, Files, contents};
+pub use shared::{MAX_STATE, MAX_UPDATE, Received, Relayed, Shared, TooLarge, merge};

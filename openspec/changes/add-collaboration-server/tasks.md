@@ -14,11 +14,13 @@
 - [x] 2.7 Comments: threads, replies, mentions, resolving, each with a test for the denied case
 
 ## 3. App
-- [ ] 3.1 Share dialog and joining by invitation
-- [ ] 3.2 Live changes, people and selections, connection state, offline work
-- [ ] 3.3 Marked assistant changes in shared maps
-- [ ] 3.4 Versions in Rustdrive, and "Stop sharing"
+- [x] 3.1 Share dialog and joining by invitation
+- [x] 3.2 Live changes, people and selections, connection state, offline work
+- [x] 3.3 Private assistant changes in shared maps
+- [x] 3.4 "Stop sharing"
 - [ ] 3.5 Comments: marks on the canvas, a panel with threads, what is new since the last visit
+- [ ] 3.6 Versions in Rustdrive (needs `add-cloud-storage`)
+- [ ] 3.7 Sign-in instead of a token from outside (needs `add-cloud-storage`)
 
 ## 4. Finish
 - [x] 4.1 Container image, compose file for self-hosting, backup and restore instructions

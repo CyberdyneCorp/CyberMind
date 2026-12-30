@@ -977,3 +977,56 @@ fn a_change_that_others_could_not_read_is_refused() {
     assert_eq!((ann.document(), ann.state()), (&before, state));
     assert!(!ann.can_undo());
 }
+
+/// The app follows a selected line or frame by these names.
+#[test]
+fn lines_and_frames_have_names_that_stay() {
+    let [mut ann, mut bob] = people(&map());
+    let [a, b, c] = ["a", "b", "c"].map(|title| find(sheet(&ann), title));
+    let (_, update) = edit(&mut ann, |s| {
+        s.relate(a, b);
+        s.relate(b, c);
+        s.add_boundary(&[a]);
+        s.add_boundary(&[c]);
+    });
+    bob.receive(&update).unwrap();
+    let (id, root) = (sheet(&bob).id, sheet(&bob).root);
+    let (lines, frames) = (bob.lines(id).to_vec(), bob.frames(id, root).to_vec());
+    assert_eq!((lines.len(), frames.len()), (2, 2));
+    assert_eq!(ann.lines(id), lines);
+    assert_eq!(ann.frames(id, root), frames);
+    assert!(bob.lines(id + 1).is_empty() && bob.frames(id, a).is_empty());
+
+    let kept = |person: &Shared| {
+        let position = sheet(person).relationships.iter();
+        let mut position = position.enumerate().filter(|(_, line)| line.from == b);
+        person.lines(id)[position.next().unwrap().0]
+    };
+    let name = kept(&bob);
+    let (_, update) = edit(&mut ann, |s| s.relationships.retain(|line| line.from != a));
+    bob.receive(&update).unwrap();
+    assert_eq!(bob.lines(id), [name]);
+}
+
+/// What someone types in a moment is sent as one change.
+#[test]
+fn changes_can_be_sent_together() {
+    let [mut ann, mut bob] = people(&map());
+    let a = find(sheet(&ann), "a");
+    let updates =
+        ["x", "xy", "xyz"].map(|title| edit(&mut ann, |s| s.edit(a, |c| c.title = title.into())).1);
+    let together = cybermind_sync::merge(updates.into()).unwrap();
+    bob.receive(&together).unwrap();
+    assert_eq!(bob.document(), ann.document());
+    assert!(cybermind_sync::merge(vec![vec![255; 9]]).is_err());
+}
+
+#[test]
+fn all_pictures_and_files_of_a_document_are_found() {
+    let document = full_document();
+    let store = Store::default();
+    Shared::new(&document, Box::new(store.clone())).unwrap();
+    let found = cybermind_sync::contents(&document);
+    assert!(!found.is_empty());
+    assert!(found == *store.0.borrow());
+}

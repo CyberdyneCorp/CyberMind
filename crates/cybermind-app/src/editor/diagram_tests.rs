@@ -1,7 +1,7 @@
 //! Drives the editor on diagram sheets.
 
 use cybermind_core::diagram::{Align, Kind};
-use cybermind_core::{Document, History, Shape, Sheet, Target, TopicId, import, mermaid};
+use cybermind_core::{Document, Shape, Sheet, Target, TopicId, import, mermaid};
 use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, Pixels, TestAppContext};
 use gpui::{VisualTestContext, point, px};
 
@@ -468,7 +468,7 @@ fn no_command_breaks_the_other_diagrams(cx: &mut TestAppContext) {
     for (text, titles) in all {
         let (sheet, _) = import::diagram(text, "Test").unwrap();
         editor.update_in(cx, |editor, _, cx| {
-            editor.history = History::new(Document::from_sheet(sheet));
+            editor.history = super::book::Book::new(Document::from_sheet(sheet));
             editor.show_sheet(0, cx);
         });
         settle(&editor, cx);

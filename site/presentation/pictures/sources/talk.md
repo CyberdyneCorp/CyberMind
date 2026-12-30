@@ -15,6 +15,7 @@
     - Other assistants, over MCP
   - Open
     - Your files stay yours
+    - Several people, one map
   - Next
     - Planned, not there yet
     - Try it, change it

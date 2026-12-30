@@ -1,7 +1,7 @@
 # Architecture
 
-The workspace has seven crates. Arrows show what uses what. `cybermind-sync` and `cybermind-server` are not in the picture,
-because the app does not use them yet:
+The workspace has eight crates. Arrows show what uses what. `cybermind-server` is not in the picture,
+because the app only talks to it over the network:
 
 {{#include generated/figure-crates.md}}
 
@@ -10,8 +10,9 @@ because the app does not use them yet:
 | `cybermind-core` | Document, undo, layout, import, export and the tools for assistants. No window, no network, no files |
 | `cybermind-agent` | The conversation with Claude. Hands every tool call to the editor |
 | `cybermind-mcp` | The [MCP server](mcp.md), and the connection to the open map |
-| `cybermind-sync` | Merges the changes of several people to one document, for co-editing later |
-| `cybermind-server` | The [server](https://github.com/CyberdyneCorp/CyberMind/tree/main/crates/cybermind-server) for sharing, comments and co-editing later. Nobody needs it to build or use the app |
+| `cybermind-sync` | Merges the changes of several people to one document |
+| `cybermind-live` | A [shared map](sharing.md) as the app has it open, and its connection to the server |
+| `cybermind-server` | The [server](https://github.com/CyberdyneCorp/CyberMind/tree/main/crates/cybermind-server) for sharing, comments and co-editing. Nobody needs it to build or use the app |
 | `cybermind-update` | Finds, checks and installs new versions, desktop only |
 | `cybermind-app` | The interface, built with [GPUI](https://github.com/zed-industries/gpui) |
 
@@ -31,7 +32,8 @@ connectors are relationships with a style. What is special about each kind is in
 ## Undo
 
 `History` keeps snapshots of the sheets. Topics are shared between snapshots, so one step costs little more than what changed.
-Every edit goes through it, also those of assistants.
+Every edit goes through it, also those of assistants. In a shared map, `Live` of `cybermind-live` takes its place, and undo takes back
+only one's own changes. `editor/book.rs` hides the difference from the rest of the editor.
 
 ## Where to find things in `cybermind-core`
 
