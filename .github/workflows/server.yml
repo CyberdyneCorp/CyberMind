@@ -10,6 +10,7 @@ on:
       - "Cargo.lock"
       - "Cargo.toml"
       - "crates/cybermind-core/**"
+      - "crates/cybermind-live/**"
       - "crates/cybermind-server/**"
       - "crates/cybermind-sync/**"
       - "packaging/server/**"
@@ -52,9 +53,9 @@ jobs:
           key: server-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Install the Rust toolchain
         run: rustup toolchain install
-      - run: cargo fmt --package cybermind-server --package cybermind-sync --check
-      - run: cargo clippy --locked --package cybermind-server --package cybermind-sync --all-targets -- --deny warnings
-      - run: cargo test --locked --package cybermind-server --package cybermind-sync -- --include-ignored
+      - run: cargo fmt --package cybermind-live --package cybermind-server --package cybermind-sync --check
+      - run: cargo clippy --locked --package cybermind-live --package cybermind-server --package cybermind-sync --all-targets -- --deny warnings
+      - run: cargo test --locked --package cybermind-live --package cybermind-server --package cybermind-sync -- --include-ignored
 
   image:
     runs-on: ubuntu-24.04

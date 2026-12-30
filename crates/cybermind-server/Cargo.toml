@@ -33,5 +33,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 [dev-dependencies]
 aws-lc-rs = "1"
+cybermind-live = { path = "../cybermind-live" }
+futures = "0.3"
 tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = "0.29"
