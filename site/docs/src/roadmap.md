@@ -8,9 +8,10 @@ This is the planned order. There are no dates, and plans can change.
 | 2 | State, database and class diagrams | Done |
 | 3 | Sequence diagrams | Done |
 | 4 | The tasks of a map as a board | Done |
-| 5 | An optional sign-in to keep files in the cloud | Planned |
-| 6 | Sharing, comments and co-editing for connected users | Merging of edits done, the rest planned |
-| 7 | Maps inside other sites | Planned |
+| 5 | A first version with packages for Mac, Windows and Linux | Prepared, not published |
+| 6 | An optional sign-in to keep files in the cloud | Planned |
+| 7 | Sharing, comments and co-editing for connected users | Merging of edits done, the rest planned |
+| 8 | Maps inside other sites | Planned |
 
 Nothing marked as planned is in the app today.
 

@@ -14,6 +14,7 @@ pub enum Command {
     SaveAs,
     Export,
     CheckForUpdates,
+    Licences,
     Undo,
     Redo,
     Cut,
@@ -172,6 +173,7 @@ pub static COMMANDS: &[Entry] = &[
     global(C::SaveAs, "Save As…", G::File, &["secondary-shift-s"]),
     global(C::Export, "Export…", G::File, &["secondary-e"]),
     global(C::CheckForUpdates, "Check for Updates…", G::File, &[]),
+    global(C::Licences, "Licences…", G::File, &[]),
     global(C::Undo, "Undo", G::Edit, &["secondary-z"]),
     global(
         C::Redo,

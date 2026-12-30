@@ -7,3 +7,13 @@ pattern_preload = ""
 [serve]
 addresses = ["127.0.0.1"]
 port = 8080
+
+# The licence texts of the libraries in the app; "Licences…" opens them.
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["../../packaging/licences.py", "web"]
+
+[hooks.windows]
+command = "python"
+command_arguments = ["../../packaging/licences.py", "web"]

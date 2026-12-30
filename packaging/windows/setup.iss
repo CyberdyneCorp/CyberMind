@@ -7,6 +7,7 @@ AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\CyberMind
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
 SetupIconFile={#Files}\CyberMind.ico
 UninstallDisplayIcon={app}\CyberMind.ico
 ChangesAssociations=yes
@@ -14,7 +15,7 @@ Compression=lzma2
 SolidCompression=yes
 
 [Files]
-Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{userprograms}\CyberMind"; Filename: "{app}\cybermind.exe"; IconFilename: "{app}\CyberMind.ico"

@@ -18,6 +18,19 @@ if you used a private window. If you opened another map, press <kbd>Cmd/Ctrl</kb
 
 **Pasting does not work.** Browsers allow it only on pages with HTTPS, and may ask for permission.
 
+## The desktop app
+
+**The system does not want to open it.** See [Installing](install.md) for what Mac and Windows say about unsigned apps.
+
+**"Failed to create surface" on Linux.** There is no graphics driver for Vulkan or OpenGL. On Debian and Ubuntu, install
+`mesa-vulkan-drivers`.
+
+**The window stays black on Linux.** This happens with the software driver for Vulkan of older systems such as Ubuntu 22.04, mostly
+in virtual machines. Start it with OpenGL instead: `VK_ICD_FILENAMES=/none cybermind`.
+
+**The update failed.** The old version is still there and works. The message says what was wrong, such as too little space or a server that did not
+answer for 30 seconds.
+
 ## Files
 
 **"this file was made by a newer version"** Update CyberMind. The file is fine.

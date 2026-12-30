@@ -10,7 +10,7 @@ cd CyberMind
 ## What you need
 
 - [Rust](https://rustup.rs) through `rustup`. The file `rust-toolchain.toml` selects the version (1.100) and the target for the web.
-- For the web app: [Trunk](https://trunkrs.dev).
+- For the web app: [Trunk](https://trunkrs.dev), and Python 3.11 or newer, which collects the licence texts.
 - On a Mac: the command line tools of Xcode.
 - On Linux: some system libraries. This is the list for Ubuntu 22.04:
 

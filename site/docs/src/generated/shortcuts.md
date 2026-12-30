@@ -8,6 +8,7 @@
 | Save As… | <span class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span> |
 | Export… | <span class="keys"><kbd>Cmd</kbd>+<kbd>E</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>E</kbd></span> |
 | Check for Updates… | in the menus and the command palette | in the menus and the command palette |
+| Licences… | in the menus and the command palette | in the menus and the command palette |
 
 ## Edit
 

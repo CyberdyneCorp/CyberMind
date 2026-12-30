@@ -1,0 +1,4 @@
+# Puts the C runtime into the programs. Otherwise they do not start on a
+# Windows system that lacks the Visual C++ runtime.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

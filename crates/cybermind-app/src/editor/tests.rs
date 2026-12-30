@@ -530,6 +530,18 @@ fn the_palette_finds_and_runs_commands(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_program_without_a_package_says_where_the_licences_are(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    editor.update_in(cx, |editor, window, cx| {
+        editor.run(Command::Licences, window, cx)
+    });
+    editor.read_with(cx, |editor, _| {
+        let message = editor.message.as_deref().unwrap();
+        assert!(message.contains("part of the packages"), "{message}");
+    });
+}
+
+#[gpui::test]
 fn finding_a_hidden_topic_reveals_it(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
     run(&editor, Command::CollapseAll, cx);

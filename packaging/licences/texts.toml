@@ -1,0 +1,121 @@
+# Licence texts of crates that name a licence but do not contain its text. The
+# files come from the source repositories. They are added to what the crate
+# contains. "named" is the file that the source code of the crate refers to.
+#
+# Below them are the licences of crates that contain more than their Cargo.toml
+# says. "accepted" allows a licence for these crates only.
+#
+# "licences.py check" names entries that no crate needs any more.
+
+[[text]]
+file = "accesskit.txt"
+source = "https://github.com/AccessKit/accesskit"
+crates = ["accesskit*"]
+
+[[text]]
+file = "accesskit-chromium.txt"
+source = "https://github.com/AccessKit/accesskit"
+named = "LICENSE.chromium"
+crates = ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_macos", "accesskit_windows"]
+
+[[text]]
+file = "freetype.txt"
+source = "https://gitlab.freedesktop.org/freetype/freetype"
+crates = ["freetype-sys"]
+
+[[text]]
+file = "gloo.txt"
+source = "https://github.com/rustwasm/gloo"
+crates = ["gloo-timers"]
+
+[[text]]
+file = "harfrust.txt"
+source = "https://github.com/harfbuzz/harfrust"
+crates = ["harfrust"]
+
+[[text]]
+file = "jitterentropy.txt"
+source = "https://github.com/aws/aws-lc/tree/main/third_party/jitterentropy/jitterentropy-library"
+crates = ["aws-lc-sys"]
+
+[[text]]
+file = "lyon.txt"
+source = "https://github.com/nical/lyon"
+crates = ["lyon_*"]
+
+[[text]]
+file = "objc.txt"
+source = "https://github.com/madsmtm/objc2/tree/objc2-0.5.2"
+crates = ["block2", "objc-sys", "objc2", "objc2-encode", "objc2-foundation"]
+
+[[text]]
+file = "objc2.txt"
+source = "https://github.com/madsmtm/objc2"
+crates = ["block2", "dispatch2", "objc-sys", "objc2*"]
+
+[[text]]
+file = "pathfinder.txt"
+source = "https://github.com/servo/pathfinder"
+crates = ["pathfinder_*"]
+
+[[text]]
+file = "profiling.txt"
+source = "https://github.com/aclysma/profiling"
+crates = ["profiling"]
+
+[[text]]
+file = "ratex.txt"
+source = "https://github.com/erweixin/RaTeX"
+crates = ["ratex-*"]
+
+[[text]]
+file = "rspirv.txt"
+source = "https://github.com/gfx-rs/rspirv"
+crates = ["spirv"]
+
+[[text]]
+file = "seahash.txt"
+source = "https://gitlab.redox-os.org/redox-os/seahash"
+crates = ["seahash"]
+
+[[text]]
+file = "svg_fmt.txt"
+source = "https://github.com/nical/rust_debug"
+crates = ["svg_fmt"]
+
+[[text]]
+file = "taffy.txt"
+source = "https://github.com/DioxusLabs/taffy"
+crates = ["taffy"]
+
+[[text]]
+file = "uuid.txt"
+source = "https://github.com/uuid-rs/uuid"
+crates = ["uuid-rng-internal"]
+
+[[text]]
+file = "xim.txt"
+source = "https://github.com/Riey/xim-rs"
+crates = ["zed-xim-*"]
+
+[[text]]
+file = "zune.txt"
+source = "https://github.com/etemesi254/zune-image"
+crates = ["zune-*"]
+
+# Contains code from Chromium.
+[[licence]]
+crates = ["accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_macos", "accesskit_windows"]
+licence = "(MIT OR Apache-2.0) AND BSD-3-Clause"
+
+# Contains FreeType, which contains zlib.
+[[licence]]
+crates = ["freetype-sys"]
+licence = "MIT AND FTL AND Zlib"
+
+# Made from descriptions of KDE's protocols. Why the LGPL is accepted: D4 in the
+# design of the OpenSpec change prepare-first-release.
+[[licence]]
+crates = ["wayland-protocols-plasma"]
+licence = "MIT AND LGPL-2.1-or-later"
+accepted = ["LGPL-2.1-or-later"]

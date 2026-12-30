@@ -1,7 +1,7 @@
 //! Puts the files of a new version in place of the old ones.
 
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -9,10 +9,20 @@ use zip::ZipArchive;
 
 const NEW: &str = ".cybermind-new";
 const OLD: &str = ".cybermind-old";
+/// All files of a new version together, unpacked.
+const LARGEST_VERSION: u64 = 2_000_000_000;
 
-/// Where the running app is installed.
+/// The running app.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Installed {
+pub struct Installed {
+    pub place: Place,
+    /// The program, seen from the bundle or folder.
+    program: PathBuf,
+}
+
+/// Where the app is installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
     /// An app bundle on a Mac, replaced as a whole.
     Bundle(PathBuf),
     /// A folder with programs, replaced one by one: Windows does not allow
@@ -23,17 +33,22 @@ pub enum Installed {
 impl Installed {
     pub fn of(program: &Path) -> Option<Installed> {
         let is_bundle = |path: &&Path| path.extension().is_some_and(|e| e == "app");
-        match program.ancestors().find(is_bundle) {
-            Some(bundle) => Some(Installed::Bundle(bundle.to_owned())),
-            None => Some(Installed::Folder(program.parent()?.to_owned())),
-        }
+        let (top, place) = match program.ancestors().find(is_bundle) {
+            Some(bundle) => (bundle, Place::Bundle(bundle.to_owned())),
+            None => {
+                let folder = program.parent()?;
+                (folder, Place::Folder(folder.to_owned()))
+            }
+        };
+        let program = program.strip_prefix(top).ok()?.to_owned();
+        Some(Installed { place, program })
     }
 
     /// The folder in which files are created and moved.
     fn workplace(&self) -> Result<&Path> {
-        match self {
-            Installed::Bundle(bundle) => bundle.parent().context("the app has no folder"),
-            Installed::Folder(folder) => Ok(folder),
+        match &self.place {
+            Place::Bundle(bundle) => bundle.parent().context("the app has no folder"),
+            Place::Folder(folder) => Ok(folder),
         }
     }
 
@@ -61,7 +76,7 @@ impl Installed {
             }
         }
         fs::create_dir(&new).context("the folder of the app cannot be changed")?;
-        let moved = unpack(archive, &new).and_then(|()| {
+        let moved = unpack(archive, &new, LARGEST_VERSION).and_then(|()| {
             fs::create_dir(&old)?;
             self.swap(&new, &old)
         });
@@ -74,9 +89,13 @@ impl Installed {
     fn swap(&self, new: &Path, old: &Path) -> Result<()> {
         // What moves where: the archive has one folder at its top.
         let top = only_entry(new)?;
-        let moves: Vec<(PathBuf, PathBuf)> = match self {
-            Installed::Bundle(bundle) => vec![(top, bundle.clone())],
-            Installed::Folder(folder) => fs::read_dir(top)?
+        ensure!(
+            top.join(&self.program).is_file(),
+            "the update does not contain the app"
+        );
+        let moves: Vec<(PathBuf, PathBuf)> = match &self.place {
+            Place::Bundle(bundle) => vec![(top, bundle.clone())],
+            Place::Folder(folder) => fs::read_dir(top)?
                 .map(|entry| {
                     let entry = entry?;
                     Ok((entry.path(), folder.join(entry.file_name())))
@@ -140,10 +159,11 @@ fn only_entry(folder: &Path) -> Result<PathBuf> {
     Ok(first.path())
 }
 
-fn unpack(archive: &[u8], folder: &Path) -> Result<()> {
+fn unpack(archive: &[u8], folder: &Path, largest: u64) -> Result<()> {
     let mut archive = ZipArchive::new(Cursor::new(archive))?;
+    let mut left = largest;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
+        let entry = archive.by_index(index)?;
         let name = entry.enclosed_name().context("a file has a bad name")?;
         ensure!(!entry.is_symlink(), "the update has the wrong form");
         let path = folder.join(name);
@@ -154,12 +174,44 @@ fn unpack(archive: &[u8], folder: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        std::io::copy(&mut entry, &mut fs::File::create(&path)?)?;
         #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
+        let mode = entry.unix_mode();
+        // The size that the archive names may be wrong.
+        let mut content = entry.take(left + 1);
+        let size = std::io::copy(&mut content, &mut fs::File::create(&path)?)?;
+        left = left
+            .checked_sub(size)
+            .context("the update is larger than expected")?;
+        #[cfg(unix)]
+        if let Some(mode) = mode {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(mode & 0o777))?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use zip::write::SimpleFileOptions;
+
+    use super::*;
+
+    #[test]
+    fn unpacking_stops_at_the_largest_size() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for name in ["A/one", "A/two"] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(&[0; 50_000]).unwrap();
+        }
+        let archive = zip.finish().unwrap().into_inner();
+        let folder = tempfile::tempdir().unwrap();
+        unpack(&archive, folder.path(), 100_000).unwrap();
+        let error = unpack(&archive, folder.path(), 60_000).unwrap_err();
+        assert!(error.to_string().contains("larger"), "{error}");
+        let written = fs::metadata(folder.path().join("A/two")).unwrap().len();
+        assert_eq!(written, 10_001);
+    }
 }

@@ -8,6 +8,7 @@ mod install;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -15,10 +16,12 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use install::Installed;
+pub use install::{Installed, Place};
 
 const LARGEST_MANIFEST: usize = 1_000_000;
 const LARGEST_ARCHIVE: usize = 500_000_000;
+/// How long a server may stay silent. A slow download may take longer.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Where new versions come from and who signs them.
 #[derive(Clone, Debug)]
@@ -116,11 +119,19 @@ impl Update {
 }
 
 async fn fetch(url: &str, largest: usize) -> Result<Vec<u8>> {
+    fetch_within(url, largest, PATIENCE).await
+}
+
+async fn fetch_within(url: &str, largest: usize, patience: Duration) -> Result<Vec<u8>> {
     // Tests run a server on this computer.
     let safe = url.starts_with("https://") || url.starts_with("http://127.0.0.1:");
     ensure!(safe, "updates need a secure address");
     let agent = concat!("CyberMind/", env!("CARGO_PKG_VERSION"));
-    let client = reqwest::Client::builder().user_agent(agent).build()?;
+    let client = reqwest::Client::builder()
+        .user_agent(agent)
+        .connect_timeout(patience)
+        .read_timeout(patience)
+        .build()?;
     let mut response = client.get(url).send().await?.error_for_status()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
@@ -151,4 +162,39 @@ pub fn from_hex<const N: usize>(text: &str) -> Result<[u8; N]> {
         *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)?;
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// Sends the text to everyone who asks and then says nothing more.
+    fn stalling_server(text: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+                stream.write_all(text.as_bytes()).unwrap();
+                open.push(stream);
+            }
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn a_server_that_stops_answering_is_an_error() {
+        for text in ["", "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{}"] {
+            let address = stalling_server(text);
+            let fetched = fetch_within(&address, 1000, Duration::from_millis(200));
+            let result = tokio::time::timeout(Duration::from_secs(20), fetched).await;
+            let error = format!("{:#}", result.expect("still waiting").unwrap_err());
+            assert!(error.contains("timed out"), "{error}");
+        }
+    }
 }

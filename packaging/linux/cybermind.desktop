@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=CyberMind
-Comment=Mind map editor
+Comment=Mind map and diagram editor
 Exec=cybermind %f
 Icon=cybermind
 Terminal=false

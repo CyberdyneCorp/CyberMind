@@ -14,8 +14,11 @@ export const PAGES = readdirSync(PUBLIC, { recursive: true })
   .map((file) => file.replace(/(^|\/)index\.html$/, "$1"))
   .sort();
 
-/** The app is not a document: app.spec.js tests it. mdBook needs these two pages only inside others. */
-const PARTS = ["app/", "docs/toc.html", "docs/print.html"];
+/**
+ * The app is not a document: app.spec.js tests it. The licences of the Rust library come with the compiler as they
+ * are. mdBook needs the last two pages only inside others.
+ */
+const PARTS = ["app/", "app/licences/rust-library.html", "docs/toc.html", "docs/print.html"];
 export const DOCUMENTS = PAGES.filter((page) => !PARTS.includes(page));
 
 // mdBook sets an empty function that Chrome no longer runs. It has no effect on the page.
