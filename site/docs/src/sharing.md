@@ -8,7 +8,7 @@ Several people can edit one map at the same time. This needs a server that merge
 
 <figure class="picture">
 <video controls muted playsinline preload="none" width="2112" height="796" poster="../shared/pictures/app/co-editing.webp" aria-label="Two people edit one map"><source src="../shared/pictures/app/co-editing.mp4" type="video/mp4"></video>
-<figcaption>31 seconds, without sound. Ann shares a map and invites Ben. Both add topics at the same time. Ben loses the connection
+<figcaption>32 seconds, without sound. Ann shares a map and invites Ben. Both add topics at the same time. Ben loses the connection
 and goes on typing, and Ann gets the new topic when it is back. Ann's undo then takes back only Ann's own topic. Waiting times are
 shortened.</figcaption>
 </figure>

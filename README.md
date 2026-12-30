@@ -290,7 +290,7 @@ support MCP can read, create, edit and export maps with it. On a Mac it is insid
 ## Working together
 
 Share a map, send a link, and edit it with others at the same time. The [video](https://cyberdynecorp.github.io/CyberMind/#together)
-shows it in 31 seconds.
+shows it in 32 seconds.
 
 - You see who is there and what they have selected. Changes to different things both stay, and notes merge letter by letter.
 - Without a connection you go on as usual. The changes are kept on your computer and sent when it is back.
