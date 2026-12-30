@@ -3,13 +3,12 @@
 use cybermind_live::{Access, Grant, Link, Live, Over, Role};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, FontWeight, Stateful, Window, div,
-    px,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, Stateful, Window, div, px,
 };
 
 use super::Editor;
 use crate::text_input::{InputEvent, TextInput};
-use crate::ui::{Palette, chip, icon_button, row, section};
+use crate::ui::{Palette, chip, icon_button, main_button, row, section};
 
 /// Roles that can be given to someone.
 const ROLES: [Role; 3] = [Role::Viewer, Role::Commenter, Role::Editor];
@@ -20,14 +19,6 @@ fn column() -> Div {
 
 fn muted(text: impl Into<gpui::SharedString>, palette: Palette) -> Div {
     div().text_color(palette.muted).child(text.into())
-}
-
-/// The button for what the dialog is there for.
-fn main_button(id: &'static str, palette: Palette) -> Stateful<Div> {
-    chip(id, true, palette)
-        .bg(palette.accent)
-        .text_color(palette.on_accent)
-        .font_weight(FontWeight::SEMIBOLD)
 }
 
 fn line(name: String, palette: Palette) -> Div {
@@ -114,15 +105,19 @@ impl Editor {
         let share = main_button("share-map", palette)
             .child("Share this map")
             .on_click(cx.listener(|this, _, _, cx| this.share_map(cx)));
+        let api = self.sharing.api.as_ref();
+        let server = api.map_or("the server", |api| api.host()).to_owned();
         column()
             .child(
                 "Several people can edit a shared map at the same time. Nobody else sees it \
                  before you invite them.",
             )
             .child(muted(
-                "The map, its pictures and its attached files are stored on the server of \
-                 Cyberdyne until you stop sharing. Whoever runs the server can read them. Maps \
-                 that you do not share stay on this device.",
+                format!(
+                    "The map, its pictures and its attached files are stored on {server} until \
+                     you stop sharing. Whoever runs that server can read them. Maps that you do \
+                     not share stay on this device."
+                ),
                 palette,
             ))
             .child(row().child(share))
@@ -256,14 +251,6 @@ impl Editor {
                 this.change_access(change, cx);
             })
         };
-        let user = grant.user.clone();
-        let hand_over = cx.listener(move |this, _: &ClickEvent, _, cx| {
-            let user = user.clone();
-            let change = move |api: cybermind_live::Api, map: String| async move {
-                api.hand_over(&map, &user).await
-            };
-            this.change_access(change, cx);
-        });
         let roles = ROLES.into_iter().map(|role| {
             let id = gpui::SharedString::from(format!("person-{index}-{role:?}"));
             chip(id, grant.role == role, palette)
@@ -272,14 +259,7 @@ impl Editor {
         });
         line(name, palette)
             .children(roles)
-            .child(icon_button(
-                ("make-owner", index),
-                "star",
-                "Make this person the owner. You can still edit then",
-                false,
-                palette,
-                hand_over,
-            ))
+            .child(self.owner_button(index, &grant.user, palette, cx))
             .child(icon_button(
                 ("withdraw", index),
                 "x",
@@ -288,6 +268,45 @@ impl Editor {
                 palette,
                 change(None),
             ))
+    }
+
+    /// Only the new owner could take it back, so it needs a second click.
+    fn owner_button(
+        &self,
+        index: usize,
+        user: &str,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let is_sure = self.sharing.next_owner.as_deref() == Some(user);
+        let user = user.to_owned();
+        if is_sure {
+            let hand_over = cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let user = user.clone();
+                let change = move |api: cybermind_live::Api, map: String| async move {
+                    api.hand_over(&map, &user).await
+                };
+                this.sharing.next_owner = None;
+                this.change_access(change, cx);
+            });
+            return main_button("hand-over", palette)
+                .child("Make owner")
+                .on_click(hand_over)
+                .into_any_element();
+        }
+        let ask = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.sharing.next_owner = Some(user.clone());
+            cx.notify();
+        });
+        icon_button(
+            ("make-owner", index),
+            "star",
+            "Make this person the owner instead of you…",
+            false,
+            palette,
+            ask,
+        )
+        .into_any_element()
     }
 
     fn invite_section(&self, palette: Palette, cx: &Context<Self>) -> Div {

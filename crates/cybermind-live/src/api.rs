@@ -132,6 +132,11 @@ impl Api {
         &self.account
     }
 
+    /// The server, for people.
+    pub fn host(&self) -> &str {
+        self.server.host_str().unwrap_or(&self.account.server)
+    }
+
     /// Ids can have any character, so they are escaped.
     pub(crate) fn address(&self, parts: &[&str]) -> Url {
         let mut address = self.server.clone();

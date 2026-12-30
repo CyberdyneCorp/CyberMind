@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use cybermind_core::diagram::{Kind, Row};
-use cybermind_core::{Blob, Callout, Document, Picture, Sheet, TopicId, TopicTree};
+use cybermind_core::{Blob, Callout, Document, Picture, Primitive, Sheet, TopicId, TopicTree};
 use cybermind_live::{Heard, Live, Presence, Role, Say, Welcome};
 use cybermind_sync::{Digest, Relayed, Shared};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
@@ -475,15 +475,23 @@ fn others_see_selections_with_names(cx: &mut TestAppContext) {
     let mut hub = Hub::new(map(), &TWO, cx);
     hub.click(1, "A2");
     hub.settle();
-    let names = hub.read(0, |editor| {
+    let (names, labels) = hub.read(0, |editor| {
         let mut items = Vec::new();
         editor.overlay_people(1., &mut items);
-        let texts = items.into_iter().filter_map(|item| match item {
-            cybermind_core::Primitive::Text(run) => Some(run.text),
-            _ => None,
-        });
-        texts.collect::<Vec<_>>()
+        let (mut names, mut labels) = (Vec::new(), Vec::new());
+        for item in items {
+            match item {
+                Primitive::Text(run) => names.push(run.text),
+                Primitive::Rect { rect, fill, .. } if fill.is_some() => labels.push(rect),
+                _ => {}
+            }
+        }
+        // They hide no title.
+        let mut topics = editor.shown.values();
+        assert!(!topics.any(|topic| labels.iter().any(|label| label.intersects(topic))));
+        (names, labels.len())
     });
+    assert_eq!(labels, 1);
     assert_eq!(names, ["Person 1"]);
 }
 
@@ -620,10 +628,37 @@ fn offline_work_survives_a_restart(cx: &mut TestAppContext) {
     assert_eq!(hub.read(1, title), "Test");
 }
 
+/// Whoever has just shared a map wants to invite someone next.
+#[gpui::test]
+fn the_dialog_asks_who_has_access_once_a_map_is_shared(cx: &mut TestAppContext) {
+    let mut hub = Hub::new(map(), &TWO, cx);
+    for index in 0..2 {
+        hub.tell(index, Heard::Closed(None));
+        let window = &mut hub.windows[index];
+        window.editor.update(&mut window.cx, |editor, _| {
+            let account = cybermind_live::Account {
+                server: "http://127.0.0.1:1".to_owned(),
+                app: "http://127.0.0.1:1/".to_owned(),
+                token: "token".to_owned(),
+                organization: None,
+            };
+            editor.sharing.api = Some(cybermind_live::Api::new(account).unwrap());
+            editor.dialog = Some(Dialog::Share);
+        });
+        hub.connect(index);
+        // There is no server that could answer.
+        let window = &mut hub.windows[index];
+        let work = window
+            .editor
+            .update(&mut window.cx, |editor, _| editor.sharing.work.take());
+        assert_eq!(work.is_some(), index == 0, "only the owner may know");
+    }
+}
+
 #[gpui::test]
 fn without_a_server_nothing_is_said_of_sharing(cx: &mut TestAppContext) {
-    let (editor, mut cx) = window(Document::from_sheet(map()), cx);
-    editor.read_with(&mut cx, |editor, _| {
+    let (editor, cx) = window(Document::from_sheet(map()), cx);
+    editor.read_with(&cx, |editor, _| {
         assert!(editor.connection_text().is_none());
         for entry in crate::commands::COMMANDS {
             let is_there = editor.offers(entry.command);

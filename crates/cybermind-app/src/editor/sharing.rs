@@ -87,6 +87,8 @@ pub(super) struct Sharing {
     pub role: Role,
     /// The user is asked whether to stop sharing.
     pub is_stopping: bool,
+    /// Who becomes the owner with one more click.
+    pub next_owner: Option<String>,
 }
 
 impl Sharing {
@@ -105,6 +107,7 @@ impl Sharing {
             invited: None,
             role: Role::Editor,
             is_stopping: false,
+            next_owner: None,
         }
     }
 
@@ -235,6 +238,7 @@ impl Editor {
     pub(super) fn open_share_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sharing.invited = None;
         self.sharing.is_stopping = false;
+        self.sharing.next_owner = None;
         self.sharing.problem = None;
         self.open_dialog(Dialog::Share, window, cx);
         self.load_access(cx);
@@ -489,7 +493,7 @@ impl Editor {
             })
             .ok();
         });
-        self.work("Stopping…", task, cx);
+        self.work("Waiting for the last changes of the others…", task, cx);
     }
 
     /// Returns whether the map is safe on this side.
@@ -734,13 +738,24 @@ impl Editor {
         if is_different || owed != owes {
             self.schedule_autosave(cx);
         }
-        if now != link && matches!(now, Link::Over(_)) {
-            self.title_edit = None;
-            self.sharing.problem = None;
-            self.dialog = Some(Dialog::Share);
+        if now != link {
+            self.connection_changed(now, cx);
         }
         self.tell_others(cx);
         cx.notify();
+    }
+
+    fn connection_changed(&mut self, now: Link, cx: &mut Context<Self>) {
+        match now {
+            Link::Over(_) => {
+                self.title_edit = None;
+                self.sharing.problem = None;
+                self.dialog = Some(Dialog::Share);
+            }
+            // The dialog is open when a map was just shared.
+            Link::Online if matches!(self.dialog, Some(Dialog::Share)) => self.load_access(cx),
+            _ => {}
+        }
     }
 
     /// Sends what is new, together with what follows within a moment.

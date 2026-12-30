@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use cybermind_core::geometry::pt;
+use cybermind_core::geometry::{Point, pt};
 use cybermind_core::scene::{Stroke, TextRun};
 use cybermind_core::{Color, Primitive, Rect, TopicId, font};
 use cybermind_live::{Link, Presence, Role, topic_of};
@@ -18,6 +18,8 @@ const COLORS: [u32; 8] = [
     0xe5484d, 0xd6409f, 0x8e4ec6, 0x12a594, 0xad7f58, 0xf76b15, 0x46a758, 0x0091c2,
 ];
 const MAX_SHOWN: usize = 5;
+const LABEL_FONT: f32 = 11.;
+const LABEL_HEIGHT: f32 = 16.;
 
 /// The same in every app, without anyone choosing it.
 fn color(user: &str) -> Color {
@@ -46,7 +48,7 @@ impl Editor {
     pub(super) fn overlay_people(&self, unit: f32, items: &mut Vec<Primitive>) {
         let sheet = self.current().id;
         // Several people can have the same topic.
-        let mut labels: BTreeMap<TopicId, f32> = BTreeMap::new();
+        let mut names: BTreeMap<TopicId, Vec<Label>> = BTreeMap::new();
         for person in self.people() {
             let color = color(&person.user);
             let topics = person.selection.iter();
@@ -62,11 +64,39 @@ impl Editor {
                     stroke: Stroke::solid(color, 2. * unit),
                 });
                 if index == 0 {
-                    let used = labels.entry(id).or_default();
-                    *used += label(&person.name, color, *rect, *used, unit, items);
+                    let label = Label::new(&person.name, color, unit);
+                    names.entry(id).or_default().push(label);
                 }
             }
         }
+        for (id, labels) in names {
+            let width = labels.iter().map(|label| label.width).sum();
+            let mut at = self.place_for_names(self.shown[&id], width, unit);
+            for label in labels {
+                let width = label.width;
+                label.draw(at, unit, items);
+                at.x += width;
+            }
+        }
+    }
+
+    /// Next to a topic, where the names cover no other one if possible.
+    fn place_for_names(&self, topic: Rect, width: f32, unit: f32) -> Point {
+        let (gap, height) = (5. * unit, LABEL_HEIGHT * unit);
+        let middle = topic.center().y - height / 2.;
+        let left = topic.x - 3. * unit;
+        let above = pt(left, topic.y - gap - height);
+        let places = [
+            above,
+            pt(topic.right() + gap, middle),
+            pt(topic.x - gap - width, middle),
+            pt(left, topic.bottom() + gap),
+        ];
+        let is_free = |at: &Point| {
+            let names = Rect::new(at.x, at.y, width, height);
+            !self.shown.values().any(|other| other.intersects(&names))
+        };
+        places.into_iter().find(is_free).unwrap_or(above)
     }
 
     /// People with several windows are shown once.
@@ -85,7 +115,7 @@ impl Editor {
                 .items_center()
                 .justify_center()
                 .size(px(26.))
-                .mr(px(3.))
+                .ml(px(4.))
                 .rounded(px(13.))
                 .bg(back)
                 .text_color(front)
@@ -147,47 +177,43 @@ impl Editor {
     }
 }
 
-/// A name above a topic, `after` others. Returns its width.
-fn label(
-    name: &str,
-    back: Color,
-    topic: Rect,
-    after: f32,
-    unit: f32,
-    items: &mut Vec<Primitive>,
-) -> f32 {
-    let mut text: String = name.chars().take(24).collect();
-    if text.trim().is_empty() {
-        text = "?".to_owned();
+/// The name of someone next to what they have selected.
+struct Label {
+    text: String,
+    color: Color,
+    /// With the space after it.
+    width: f32,
+}
+
+impl Label {
+    fn new(name: &str, color: Color, unit: f32) -> Self {
+        let mut text: String = name.chars().take(24).collect();
+        if text.trim().is_empty() {
+            text = "?".to_owned();
+        }
+        let width = font::width(&text, LABEL_FONT * unit, true) + 13. * unit;
+        Label { text, color, width }
     }
-    let size = 11. * unit;
-    let width = font::width(&text, size, true);
-    let height = 16. * unit;
-    let left = topic.x - 3. * unit + after;
-    let rect = Rect::new(
-        left,
-        topic.y - 5. * unit - height,
-        width + 10. * unit,
-        height,
-    );
-    let at = pt(left + 5. * unit, rect.y + 12. * unit);
-    items.push(Primitive::Rect {
-        rect,
-        radius: 4. * unit,
-        fill: Some(back),
-        stroke: None,
-    });
-    items.push(Primitive::Text(TextRun {
-        at,
-        text,
-        size,
-        bold: true,
-        italic: false,
-        strike: false,
-        color: back.readable_text(),
-        width,
-    }));
-    rect.w + 3. * unit
+
+    fn draw(self, at: Point, unit: f32, items: &mut Vec<Primitive>) {
+        let width = self.width - 3. * unit;
+        items.push(Primitive::Rect {
+            rect: Rect::new(at.x, at.y, width, LABEL_HEIGHT * unit),
+            radius: 4. * unit,
+            fill: Some(self.color),
+            stroke: None,
+        });
+        items.push(Primitive::Text(TextRun {
+            at: pt(at.x + 5. * unit, at.y + 12. * unit),
+            text: self.text,
+            size: LABEL_FONT * unit,
+            bold: true,
+            italic: false,
+            strike: false,
+            color: self.color.readable_text(),
+            width: width - 10. * unit,
+        }));
+    }
 }
 
 #[cfg(test)]
