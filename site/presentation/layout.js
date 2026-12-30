@@ -27,8 +27,9 @@ export const PLACES = [
   { x: -FAR, y: 2.25, branch: 2, after: 9 },
   { x: -NEAR, y: 0.75, branch: 2 },
   { x: -NEAR, y: -0.75, branch: 3 },
+  { x: -FAR, y: -0.75, branch: 3, after: 12 },
   { x: -NEAR, y: -2.25, branch: 4 },
-  { x: -FAR, y: -2.25, branch: 4, after: 13 },
+  { x: -FAR, y: -2.25, branch: 4, after: 14 },
 ];
 
 /**

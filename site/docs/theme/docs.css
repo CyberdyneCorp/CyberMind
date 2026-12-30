@@ -209,6 +209,11 @@ html:not(.js) {
   display: block;
 }
 
+.picture video {
+  width: 100%;
+  border-radius: var(--corner);
+}
+
 .picture img {
   margin-inline: auto;
   border-radius: var(--corner);

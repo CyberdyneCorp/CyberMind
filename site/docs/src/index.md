@@ -6,8 +6,8 @@ Linux, from the same source code. It is free and open source under the MIT Licen
 {{#include generated/figure-window.md}}
 
 It works without an account and without a server. Maps stay on your computer: in the browser's own storage, and in
-the files you save. The one part that sends anything is the [assistant](assistant.md), and only after you give it
-your own key and ask it something.
+the files you save. Only two parts send anything: the [assistant](assistant.md), after you give it your own key and
+ask it something, and [sharing](sharing.md), for the maps you share.
 
 ## Try it
 
@@ -24,6 +24,8 @@ There are no ready-made installers yet. To use CyberMind as a desktop program,
 - **[Diagrams](diagrams.md)** beside the maps: flowcharts, swimlanes, concept maps, state, database, class and
   sequence diagrams. They read and write [Mermaid](mermaid.md) text.
 - **[Files](formats.md)**: opens XMind, Markdown, Mermaid, OPML, FreeMind and plain text, and exports 21 formats.
+- **[Working together](sharing.md)**: several people edit one map at the same time, also with a connection that comes and goes. For
+  now this needs a server of your own.
 - **[Assistants](assistant.md)**: one inside the app, and an [MCP server](mcp.md) for others.
 
 ## What it does not do

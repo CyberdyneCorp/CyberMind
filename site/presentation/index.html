@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Presentation | CyberMind</title>
-  <meta name="description" content="CyberMind in fifteen slides: one document with many forms, how it is built, what is open, and what is planned.">
+  <meta name="description" content="CyberMind in sixteen slides: one document with many forms, how it is built, what is open, and what is planned.">
   <meta name="theme-color" content="#2338a0">
   <link rel="icon" href="../shared/logo/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../shared/logo/favicon-32.png" sizes="32x32" type="image/png">
@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="slides.css">
   <link rel="stylesheet" href="deck.css" media="screen">
   <link rel="stylesheet" href="print.css" media="print">
-  <meta property="og:title" content="CyberMind in fifteen slides">
+  <meta property="og:title" content="CyberMind in sixteen slides">
   <meta property="og:description" content="One document with many forms, how it is built, what is open, and what is planned.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://cyberdynecorp.github.io/CyberMind/shared/social/social.png">
@@ -53,7 +53,7 @@
   </div>
   <details class="notes"><summary>Speaker notes</summary>
     <p>What you see behind the title is this talk, drawn as a mind map. Five branches: why, what it does, how it is built, what is open, and what is next. We travel through it topic by topic.</p>
-    <p>Everything shown exists today, except slide 14, which says so.</p>
+    <p>Everything shown exists today, except slide 15, which says so.</p>
   </details>
 </section>
 
@@ -298,19 +298,36 @@
     </dl>
   </div>
   <details class="notes"><summary>Speaker notes</summary>
-    <p>Only features that you use send anything: today that is the assistant. Desktop builds made with an update address can also look for updates, which can be turned off and carries no map data.</p>
+    <p>Only features that you use send anything: today that is the assistant, and sharing if you have a server for it. Desktop builds made with an update address can also look for updates, which can be turned off and carries no map data.</p>
     <p>There are limits, and the README lists them. For example, emoji stickers are lost in XMind files, and audio notes of old XMind 8 files too.</p>
   </details>
 </section>
 
-<section class="slide" id="14" aria-labelledby="t14" data-short="Planned, not there yet" data-by="9:40">
+<section class="slide" id="14" aria-labelledby="t14" data-short="Several people, one map" data-by="9:50">
+  <div class="content side wide-right">
+    <div>
+      <h2 id="t14">Several people, one map</h2>
+      <p>Share a map, send a link, and edit it at the same time.</p>
+      <p>Without a connection you go on, and the changes are merged later. Undo takes back only your own.</p>
+      <p><b>For now it needs a server of your own.</b></p>
+    </div>
+    <video class="screen" controls muted playsinline preload="none" width="2112" height="796" poster="../shared/pictures/app/co-editing.webp" aria-label="Two people edit one map. Both add topics at the same time, one of them goes on without a connection, and undo takes back only the own topic."><source src="../shared/pictures/app/co-editing.mp4" type="video/mp4"></video>
+  </div>
+  <details class="notes"><summary>Speaker notes</summary>
+    <p>The video takes 31 seconds and has no sound. Ann shares a map and invites Ben. Watch the moment without a connection: Ben goes on typing, and Ann gets the topic later.</p>
+    <p>The app on the site shows nothing about sharing, because there is no public server yet. The server is in the same repository, and whoever runs one can read the maps on it.</p>
+  </details>
+</section>
+
+<section class="slide" id="15" aria-labelledby="t15" data-short="Planned, not there yet" data-by="10:20">
   <div class="content side">
     <div>
-      <h2 id="t14">Planned, not there yet</h2>
+      <h2 id="t15">Planned, not there yet</h2>
       <p class="lead">The specifications are in the repository, in this order. There are no dates.</p>
       <p><b>What works without an account today will keep working without one.</b></p>
     </div>
     <ol class="planned">
+      <li><b>Installers</b> to download, which are built but not published</li>
       <li><b>Cloud storage</b> with an optional sign-in</li>
       <li><b>A public server for sharing and co-editing</b>, and comments</li>
       <li><b>Live maps inside other sites</b></li>
@@ -322,10 +339,10 @@
   </details>
 </section>
 
-<section class="slide" id="15" aria-labelledby="t15" data-short="Try it, then change it" data-by="10:00">
+<section class="slide" id="16" aria-labelledby="t16" data-short="Try it, then change it" data-by="10:40">
   <div class="content side">
     <div>
-      <h2 id="t15">Try it, then change it</h2>
+      <h2 id="t16">Try it, then change it</h2>
       <p class="lead">Nothing to install in the browser. Ready-made installers are not published yet, so build the desktop app from source.</p>
       <p class="actions"><a class="button" href="../app/">Open the app</a> <a class="button outline" href="https://github.com/CyberdyneCorp/CyberMind">Source code</a> <a class="button outline" href="../docs/">Docs</a></p>
     </div>
@@ -365,9 +382,9 @@ cargo test --workspace</code></pre>
 <aside id="notes" aria-label="Speaker notes" tabindex="-1" hidden></aside>
 <div class="bar stage" id="bar" role="group" aria-label="Presentation controls" hidden>
   <a class="home" href="../"><img src="../shared/logo/mark-white.svg" alt="CyberMind home" width="24" height="24"></a>
-  <progress id="progress" max="15" value="1" aria-label="Progress"></progress>
+  <progress id="progress" max="16" value="1" aria-label="Progress"></progress>
   <button type="button" data-do="previous" aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <span id="count">1 / 15</span>
+  <span id="count">1 / 16</span>
   <button type="button" data-do="next" aria-label="Next slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <button type="button" data-do="overview" aria-pressed="false">Overview</button>
   <button type="button" data-do="notes" aria-pressed="false" class="extra">Notes</button>

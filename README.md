@@ -12,7 +12,7 @@ Free, open source ([MIT](LICENSE)), and complete without an account or a server.
 </picture>
 
 [Try it](#try-it) · [Features](#features) · [Diagrams](#diagrams) · [Assistant](#assistant) ·
-[MCP server](#other-ai-assistants-mcp) · [Roadmap](#roadmap) · [Code](#code)
+[MCP server](#other-ai-assistants-mcp) · [Working together](#working-together) · [Roadmap](#roadmap) · [Code](#code)
 
 ## Try it
 
@@ -91,6 +91,28 @@ See [Desktop](#desktop) for installers, [what they will be like](site/docs/src/i
 <td width="50%" valign="top">
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/docs/src/pictures/board-dark.webp">
+  <img src="site/docs/src/pictures/board-light.webp" alt="Tasks of a map as cards in the columns To do, In progress and Done" width="100%">
+</picture>
+
+**Task board**: the to-dos of a map as cards that you drag
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/docs/src/pictures/checkout-dark.svg">
+  <img src="site/docs/src/pictures/checkout-light.svg" alt="A sequence diagram of a visitor who buys tickets" width="100%">
+</picture>
+
+**Sequence diagrams** with activations, notes and fragments
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/shared/pictures/diagrams/weather-class-dark.svg">
   <img src="site/shared/pictures/diagrams/weather-class-light.svg" alt="A class diagram" width="100%">
 </picture>
@@ -100,6 +122,11 @@ See [Desktop](#desktop) for installers, [what they will be like](site/docs/src/i
 </td>
 </tr>
 </table>
+
+**Several people can edit one map at the same time**, also when the connection drops. For now this needs a server of your
+own; see [Working together](#working-together).
+
+<a href="https://cyberdynecorp.github.io/CyberMind/#together"><img src="site/shared/pictures/app/co-editing-moving.webp" alt="Two windows side by side. Ann shares a map with Ben, both add topics, Ben goes on without a connection, and Ann's undo takes back only Ann's own topic" width="100%"></a>
 
 - **Eleven structures**: mind map, logic chart (right and left), brace map, org chart (down and up),
   tree chart, timeline, fishbone, table and matrix. Any branch can have its own structure.
@@ -113,6 +140,7 @@ See [Desktop](#desktop) for installers, [what they will be like](site/docs/src/i
 - **Themes**: ten built in, and your own for all maps.
 - **Assistant**: Claude expands, summarises and reorganises maps, or makes one from a PDF or web
   page; see below.
+- **Working together**: several people edit one map, with a server of your own; see below.
 - **Connections**: relationships, boundaries, summaries and floating topics.
 - **Editing**: keyboard-first outlining, drag and drop that shows the new map when you rest on a place,
   rubber-band selection, copy and paste of topics and styles, undo of up to 500 steps.
@@ -259,6 +287,22 @@ support MCP can read, create, edit and export maps with it. On a Mac it is insid
 - The app then listens on this computer only, and accepts only programs that can read a secret in your
   user folder.
 
+## Working together
+
+Share a map, send a link, and edit it with others at the same time. The [video](https://cyberdynecorp.github.io/CyberMind/#together)
+shows it in 31 seconds.
+
+- You see who is there and what they have selected. Changes to different things both stay, and notes merge letter by letter.
+- Without a connection you go on as usual. The changes are kept on your computer and sent when it is back.
+- Undo takes back only what you did.
+- People can view or edit. The owner invites them by mail address, for one map or for a whole organization, and can withdraw
+  access. "Stop sharing" deletes the map from the server.
+
+**There is no public server and no sign-in yet**, so the published app shows nothing about sharing. The
+[documentation](site/docs/src/sharing.md) says how to connect the app to a server, and the
+[server's README](crates/cybermind-server/README.md) how to run one. Whoever runs a server can read the maps on it. Without one, the
+app is complete except for this.
+
 ## Desktop
 
 `rust-toolchain.toml` selects the right compiler (Rust 1.100, which GPUI 0.3 needs).
@@ -318,7 +362,7 @@ trunk build --release   # static files in dist/
 `dist/` can be hosted by any static web server, in any folder. The build is single-threaded, so no
 special `Cross-Origin-*` headers are needed. Serve `.wasm` as `application/wasm`, compressed, over
 HTTPS: browsers allow WebGPU and the clipboard only on secure origins. Without WebGPU the app uses
-WebGL2. Maps stay in the browser; only the assistant sends anything, as described above. The assistant
+WebGL2. Maps stay in the browser; only the assistant and the sharing of maps send anything, as described above. The assistant
 needs `https://api.anthropic.com` in the `connect-src` of a `Content-Security-Policy`.
 
 ## Project site
@@ -428,6 +472,16 @@ flowchart LR
 ```
 
 Green is done, grey is planned.
+
+What is missing today:
+
+- **Installers to download.** They are built, but not published: they still need a try on a real Windows computer and a
+  decision on signing.
+- **Comments** in shared maps. The server has them, the app does not show them yet.
+- **A sign-in and a public server**, so that sharing works without a server of your own.
+- **Files in the cloud**, with versions.
+- **Live maps inside other sites**, among them CyberArche.
+- **Packages for Intel Macs and ARM computers**.
 
 Nobody will need the cloud steps: CyberMind stays usable in full without an account or a server
 ([`local-first`](openspec/specs/local-first/spec.md)).

@@ -56,11 +56,14 @@
 }
 
 .editor picture img,
-.plan picture img {
+.plan picture img,
+.board picture img {
   border: 1px solid var(--rule);
   border-radius: var(--corner);
 }
 
+.board .intro,
+.together .intro,
 .themes .intro,
 .diagrams .intro {
   margin-bottom: var(--space-5);
@@ -115,6 +118,20 @@
     width: 54rem;
     max-width: none;
   }
+}
+
+/* Together */
+
+.together video {
+  width: 100%;
+  border-radius: var(--corner);
+}
+
+.together figcaption {
+  max-width: var(--measure);
+  margin-top: var(--space-2);
+  color: var(--quiet);
+  font-size: var(--text-small);
 }
 
 /* Themes */

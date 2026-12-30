@@ -134,6 +134,11 @@
   margin: 0;
 }
 
+video.screen {
+  width: 100%;
+}
+
+video.screen,
 .screen img {
   outline: 1px solid var(--rule);
 }

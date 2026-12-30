@@ -14,7 +14,8 @@ function addresses() {
   const sets = [...document.querySelectorAll("[srcset]")].flatMap((element) =>
     element.srcset.split(",").map((part) => part.trim().split(/\s+/)[0]),
   );
-  return [...plain, ...sets];
+  const posters = [...document.querySelectorAll("[poster]")].map((video) => video.getAttribute("poster"));
+  return [...plain, ...sets, ...posters];
 }
 
 function idsOf(html) {

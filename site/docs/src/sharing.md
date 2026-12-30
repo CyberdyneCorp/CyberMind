@@ -6,6 +6,13 @@ Several people can edit one map at the same time. This needs a server that merge
 > whoever [runs the server](https://github.com/CyberdyneCorp/CyberMind/blob/main/crates/cybermind-server/README.md) to try
 > it. Everything else in CyberMind works without it, and will go on doing so.
 
+<figure class="picture">
+<video controls muted playsinline preload="none" width="2112" height="796" poster="../shared/pictures/app/co-editing.webp" aria-label="Two people edit one map"><source src="../shared/pictures/app/co-editing.mp4" type="video/mp4"></video>
+<figcaption>31 seconds, without sound. Ann shares a map and invites Ben. Both add topics at the same time. Ben loses the connection
+and goes on typing, and Ann gets the new topic when it is back. Ann's undo then takes back only Ann's own topic. Waiting times are
+shortened.</figcaption>
+</figure>
+
 ## Share a map
 
 1. Click **Share** next to **Export**, and then **Share this map**. The map, its pictures and its attached files go to the
