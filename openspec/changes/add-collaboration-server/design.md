@@ -149,6 +149,21 @@ The relationship model gets `commenter` and `commenter_org` between viewer and e
 ### D12. Mentions only reach people with access
 The list of people to mention holds those who can open the map. For access through an organization it holds members who have opened the map before, so nobody learns the member list from it.
 
+### D16. The app has a crate for shared maps, and the editor does not know the difference
+`cybermind-live` holds an open shared map (`Live`) without a clock, a network or a window: it takes what was heard and says what is to be sent. So all orders of events can be tested. Requests and the connection are beside it.
+The editor changes its document through `Book`, which is either `History` or `Live`. After a change by others it finds its selection again by the names of the parts, because positions in lists move.
+
+### D17. One's own map is put aside
+Opening a shared map puts the user's own one aside, with its undo steps and file, and closing brings it back. A map that was just shared starts with an empty undo list.
+A shared map is part of the stored session, with the changes that the server does not have yet, so they survive a restart.
+
+### D18. Suggestions of the assistant are a draft
+They are made in a copy that only this person sees. Changes of others go into the draft too. Keeping it makes one change of all of them.
+
+### D19. Address and token come from outside until there is a sign-in
+The address of the server is in the web page or the environment, and so is the token, see `site/docs/src/sharing.md`. Without them nothing in the app mentions sharing. The sign-in of `add-cloud-storage` replaces the token.
+The app accepts plain HTTP only for this computer, so a wrong setting cannot send a token in the clear.
+
 ## Risks / Trade-offs
 
 - The operator can read shared maps → said plainly in the share dialog and the README; encrypted disks and backups are the operator's task.
@@ -164,6 +179,5 @@ Sharing uploads the map once and gives ids to sheets that have none. Topics keep
 ## Open Questions
 
 - How do tokens of Pyloros name the organization, and do access tokens hold the verified address? The server reads `org_id` (can be changed in its settings), `email` and `email_verified`. To be checked with a test installation.
-- Connectors have no id in the document, only a key in `cybermind-sync`. The app needs a function for it before connectors can have threads.
 - Does Pyloros accept a member check for organizations that the owner does not belong to? Until verified, owners can share only with their own organizations.
 - Should invitations also be sent by mail? This needs a mail service. The first version shows a link to copy.

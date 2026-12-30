@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Share a map
-The owner of a map SHALL be able to share it as editor, commenter or viewer with their organization, with single members of it, or with registered users outside it. Before the first share the app SHALL say that the map will be stored at Cyberdyne and that its operator can read it.
+The owner of a map SHALL be able to share it as editor, commenter or viewer with their organization, with single members of it, or with registered users outside it. Before the first share the app SHALL name the server that will store the map, and say that its operator can read it.
 
 #### Scenario: Share with the organization
 - **WHEN** an owner shares a map with their organization as viewer
@@ -22,12 +22,21 @@ An owner SHALL be able to invite a person by mail address. The invitation SHALL 
 - **WHEN** a user with another address opens the link
 - **THEN** they SHALL get no access and SHALL NOT learn the invited address
 
+#### Scenario: Opening a link
+- **WHEN** someone opens the app with a link to a shared map or an invitation
+- **THEN** the app SHALL ask before it joins, because the others then see that person's name
+- **AND** the link SHALL disappear from the address bar
+
 #### Scenario: Address without an account
 - **WHEN** an owner invites an address that has no account
 - **THEN** the answer SHALL be the same as for an address that has one
 
 ### Requirement: See and change access
 The owner SHALL see who has access and which invitations are open, and SHALL be able to change roles and withdraw access. There SHALL always be an owner. The owner SHALL be able to hand the map over to another person with access.
+
+#### Scenario: Hand the map over
+- **WHEN** an owner chooses to make someone else the owner
+- **THEN** the app SHALL ask once more, because only the new owner can undo it
 
 #### Scenario: Withdraw access while the map is open
 - **WHEN** an owner withdraws the access of someone who has the map open

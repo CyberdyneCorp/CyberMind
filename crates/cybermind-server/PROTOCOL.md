@@ -1,6 +1,6 @@
 # Protocol of the CyberMind server
 
-Version 1. This is what an app sends and gets. No app uses it yet.
+Version 1. This is what an app sends and gets. `cybermind-live` is the client of CyberMind; it does not use comments yet.
 
 Merging is the job of `cybermind-sync`, which both sides use: the app keeps a `Shared`, sends the bytes that its
 functions return, and gives it the bytes that arrive.
@@ -116,7 +116,7 @@ whoever runs the server has chosen another limit. If that is reached, nobody can
 ```
 
 - `part` is `topic/SHEET/ID` for topics and shapes, with the ids of the document, or `line/SHEET/KEY` for connectors, with
-  their key in `cybermind-sync`. That crate does not tell the keys yet. The server does not look whether the part is there:
+  their key in `cybermind-sync` (`Shared::lines`). The server does not look whether the part is there:
   a thread on something that was deleted is shown again when that is undone.
 - `mentions` may be left out. All must be among `GET …/people`.
 - A comment has at most 16 KiB and 50 mentions. A map has at most 20 000 comments, and 16 MiB in all of them, where a

@@ -3,7 +3,7 @@
 
 [crates]
 file = "../presentation/pictures/crates"
-alt = "The crate cybermind-app uses agent, mcp, update and core. The crates agent and mcp use core too"
+alt = "The crate cybermind-app uses agent, mcp, update, live and core. The crates agent and mcp use core too, and live uses it through sync"
 caption = "Drawn with CyberMind"
 
 [window]

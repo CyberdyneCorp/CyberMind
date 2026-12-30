@@ -7,6 +7,9 @@
 | Save | <span class="keys"><kbd>Cmd</kbd>+<kbd>S</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>S</kbd></span> |
 | Save As… | <span class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span> |
 | Export… | <span class="keys"><kbd>Cmd</kbd>+<kbd>E</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>E</kbd></span> |
+| Share… | in the menus and the command palette | in the menus and the command palette |
+| Open Shared Map… | in the menus and the command palette | in the menus and the command palette |
+| Close Shared Map | in the menus and the command palette | in the menus and the command palette |
 | Check for Updates… | in the menus and the command palette | in the menus and the command palette |
 | Licences… | in the menus and the command palette | in the menus and the command palette |
 

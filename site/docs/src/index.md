@@ -28,7 +28,8 @@ There are no ready-made installers yet. To use CyberMind as a desktop program,
 
 ## What it does not do
 
-- There is no co-editing, sharing or commenting. The [roadmap](roadmap.md) says what is planned.
+- There is no public server for [working together](sharing.md), and no commenting. The [roadmap](roadmap.md) says what is
+  planned.
 - There is no cloud storage. Put your files in any synchronised folder if you want them on several computers.
 - There is no app for phones. The web app is made for a keyboard and a mouse or trackpad.
 

@@ -350,6 +350,7 @@ flowchart TD
   agent["cybermind-agent<br/>conversation with Claude"]
   mcp["cybermind-mcp<br/>server for other assistants"]
   update["cybermind-update<br/>new versions"]
+  live["cybermind-live<br/>shared maps"] --> sync["cybermind-sync<br/>merging of edits"]
   subgraph core ["cybermind-core, without any user interface"]
     files["Open files"] --> model["Document and undo"]
     model --> layout["Layout"] --> scene["Scene"]
@@ -359,6 +360,8 @@ flowchart TD
   app --> core
   app --> agent
   app --> update
+  app --> live
+  sync --> model
   mcp --> tools
   agent --> tools
   scene --> pictures["Screen, SVG, PNG, PDF"]
@@ -373,9 +376,10 @@ flowchart TD
   and the MCP server both use it.
 - `crates/cybermind-agent`: the conversation with Claude. It hands every tool call to the editor.
 - `crates/cybermind-mcp`: the MCP server, and the connection to the open map (`live.rs`).
-- `crates/cybermind-sync`: merges the changes of several people to one document. The app does not use it yet.
-- `crates/cybermind-server`: the server for sharing, comments and co-editing, with PostgreSQL. The app does not use it yet
-  either, and nobody needs it to build or run the app. Its [README](crates/cybermind-server/README.md) has settings,
+- `crates/cybermind-sync`: merges the changes of several people to one document.
+- `crates/cybermind-live`: a shared map as the app has it open, and its connection to the server.
+- `crates/cybermind-server`: the server for sharing, comments and co-editing, with PostgreSQL.
+  Nobody needs it to build or run the app. Its [README](crates/cybermind-server/README.md) has settings,
   self-hosting and backups, and [PROTOCOL.md](crates/cybermind-server/PROTOCOL.md) what an app has to send.
 - `crates/cybermind-update`: finds, checks and installs new versions.
 - `crates/cybermind-app`: the GPUI interface. `editor/` holds the state and panels, `platform/` the
@@ -394,7 +398,7 @@ server says how to run them.
 
 ## Roadmap
 
-State of 29 December 2026. CyberMind is version 0.1.0 and has no public release yet. The specifications
+State of 30 December 2026. CyberMind is version 0.1.0 and has no public release yet. The specifications
 are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 
 | | Step | State |
@@ -407,7 +411,7 @@ are in `openspec/`: what holds today in `specs/`, what is planned in `changes/`.
 | 6 | [Project site](https://cyberdynecorp.github.io/CyberMind/) with documentation, a presentation and the web app | Done |
 | 7 | First release with installers | Prepared, not published |
 | 8 | "Connect to Cyberdyne": an optional sign-in to keep files in the cloud (`add-cloud-storage`) | Planned |
-| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Merging of edits and server done, the app does not use them yet |
+| 9 | Sharing, comments and working on one map together (`add-collaboration-server`) | Sharing and co-editing work with a server of your own. Comments in the app and a public server with sign-in are missing |
 | 10 | Maps inside CyberArche and other sites (`add-embeds`) | Planned |
 
 ```mermaid
@@ -416,8 +420,8 @@ flowchart LR
   structured --> sequence["Sequence diagrams"]:::done
   maps --> kanban["Kanban board"]:::done
   structured --> site["Project site"]:::done
-  structured --> merge["Merging of edits,<br/>server"]:::done
-  cloud["Cloud files"]:::next --> sharing["Sharing, comments,<br/>co-editing in the app"]:::next
+  structured --> merge["Sharing and co-editing<br/>with an own server"]:::done
+  cloud["Cloud files"]:::next --> sharing["Comments in the app,<br/>public server"]:::next
   merge --> sharing --> embeds["Embeds"]:::next
   classDef done fill:#2f9e63,color:#ffffff,stroke:#1f7a4a
   classDef next fill:#dfe3ee,color:#23262f,stroke:#8b93a7
@@ -430,7 +434,7 @@ Nobody will need the cloud steps: CyberMind stays usable in full without an acco
 
 ## Limits
 
-- There is no real-time collaboration.
+- Working on a map together needs a [server of your own](https://cyberdynecorp.github.io/CyberMind/docs/sharing.html) for now.
 - In XMind files, people are written as labels, and only colours, shapes, sizes and lines of a theme
   are used; the rest of the theme is kept.
 - A web page that needs a login or JavaScript cannot be read by the assistant.

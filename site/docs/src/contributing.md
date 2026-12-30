@@ -22,11 +22,12 @@ Then try it, on the desktop and in a browser. Both use the same code, but fonts,
 | Where | What |
 |---|---|
 | `crates/cybermind-core/tests/` | Model, layout, formats, diagrams, formulas, tools |
-| `crates/cybermind-app/src/editor/tests.rs`, `diagram_tests.rs` | The editor, driven by simulated keys and clicks |
+| `crates/cybermind-app/src/editor/tests.rs`, `diagram_tests.rs`, `sharing_tests.rs` | The editor, driven by simulated keys and clicks |
 | `crates/cybermind-agent/tests/` | The assistant, against a simulated Claude |
 | `crates/cybermind-mcp/tests/` | The MCP server |
 | `crates/cybermind-sync/tests/` | Merging the changes of several people |
-| `crates/cybermind-server/tests/` | The server. Most need PostgreSQL and are ignored without it, see the README of the crate |
+| `crates/cybermind-live/tests/` | A shared map in the app, with a simulated server |
+| `crates/cybermind-server/tests/` | The server, also with the client of the app. Most need PostgreSQL and are ignored without it, see the README of the crate |
 | `crates/cybermind-update/tests/` | Finding, checking and installing updates |
 | `packaging/tests.py` | Collecting the licences |
 

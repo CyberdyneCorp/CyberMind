@@ -35,6 +35,7 @@ The first version, for Mac, Windows, Linux and the browser. It is free, and need
 - The desktop packages are for Macs with Apple silicon, for Windows 10 and 11 on x86-64, and for Linux on x86-64 from the
   age of Ubuntu 22.04 on. The Windows app has only been tested automatically, not on a
   real computer yet.
-- There is no co-editing and no cloud storage.
+- There is no cloud storage. Several people can edit one map only with a
+  [server of their own](https://cyberdynecorp.github.io/CyberMind/docs/sharing.html).
 - "Licences…" in the File menu and the command palette shows the licences of all libraries in the app.
 - The [known limits](https://cyberdynecorp.github.io/CyberMind/docs/roadmap.html#known-limits) are in the documentation.
