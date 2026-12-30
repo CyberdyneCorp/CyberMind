@@ -38,7 +38,7 @@ fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
     commands::bind_keys(cx);
     text_input::bind_keys(cx);
     cx.on_action(|_: &commands::Quit, cx| cx.quit());
-    cx.set_menus(commands::menus());
+    cx.set_menus(commands::menus(platform::account().is_some()));
 
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {

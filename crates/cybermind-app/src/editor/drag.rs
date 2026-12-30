@@ -57,6 +57,10 @@ impl Drag {
     pub fn is_active(&self) -> bool {
         !matches!(self, Drag::None)
     }
+
+    fn changes_map(&self) -> bool {
+        !matches!(self, Drag::None | Drag::Pan { .. } | Drag::Marquee { .. })
+    }
 }
 
 impl Editor {
@@ -259,6 +263,9 @@ impl Editor {
         if self.drag.is_active() && event.pressed_button.is_none() {
             // The button was released outside the window.
             return self.drag_finished(window, cx);
+        }
+        if self.drag.changes_map() && self.locked().is_some() {
+            self.drag = Drag::None;
         }
         let position = event.position;
         let at = self.camera.to_map(position, self.viewport.get());

@@ -5,12 +5,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use cybermind_core::export::{Format, board, export};
-use cybermind_core::{Document, History, Theme, import};
+use cybermind_core::{Document, Theme, import};
 use gpui::{AppContext, ClipboardItem, Context, Window};
 use serde::{Deserialize, Serialize};
 
 use super::Editor;
+use super::book::Book;
 use super::dialogs::Dialog;
+use super::sharing::{Recent, Stored};
 use crate::platform::{self, OpenedFile, SavedFile};
 
 /// What is stored between runs, so closing the window or tab loses nothing.
@@ -29,6 +31,11 @@ pub struct Session {
     pub live: bool,
     /// The user does not want to look for updates at every start.
     pub skip_updates: bool,
+    /// The open map, if several people edit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Stored>,
+    /// Shared maps that were open before.
+    pub recent: Vec<Recent>,
 }
 
 impl Session {
@@ -57,10 +64,19 @@ impl Editor {
             return;
         }
         let timer = cx.background_executor().timer(Duration::from_millis(800));
-        // Replacing the task cancels the previous timer.
+        // Others may change a shared map all the time, so there the first timer
+        // counts. Replacing the task cancels the previous one.
+        if self.autosave_due && self.history.shared().is_some() {
+            return;
+        }
+        self.autosave_due = true;
         self.autosave = Some(cx.spawn(async move |this, cx| {
             timer.await;
-            let Ok((document, session)) = this.read_with(cx, |this, _| this.session()) else {
+            let session = this.update(cx, |this, _| {
+                this.autosave_due = false;
+                this.session()
+            });
+            let Ok((document, session)) = session else {
                 return;
             };
             // Maps with many images take a while to write.
@@ -88,8 +104,14 @@ impl Editor {
             model: self.assistant.model.id.to_owned(),
             live: self.live.is_some(),
             skip_updates: !self.updates.automatic,
+            shared: self.stored(),
+            recent: self.sharing.recent.clone(),
         };
-        (self.history.document().clone(), session)
+        let document = match self.history.shared() {
+            Some(live) => live.settled_document(),
+            None => self.history.document(),
+        };
+        (document.clone(), session)
     }
 
     pub(super) fn session_text(&self) -> Result<String> {
@@ -139,13 +161,13 @@ impl Editor {
         self.stop_answer(cx);
         self.pending = None;
         self.clipboard_leaves_document();
-        if self.unsaved {
+        if self.leave_shared(false) || self.unsaved {
             // Undo brings back what was never saved.
             let old = self.history.document().clone();
             self.history.change(|current| *current = document.clone());
             self.replaced = Some((old, document));
         } else {
-            self.history = History::new(document);
+            self.history = Book::new(document);
             self.replaced = None;
         }
         self.file_name = file_name;
@@ -178,6 +200,7 @@ impl Editor {
             Ok((document, report, file))
         });
         match document {
+            Ok(_) if self.is_sharing_now(cx) => {}
             Ok((document, report, file)) => {
                 // Imported formats are saved as new CyberMind files.
                 let native = file.name.ends_with(".cybermind");
@@ -198,6 +221,10 @@ impl Editor {
 
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         self.keep_changes(cx);
+        if self.history.shared().is_some() {
+            let text = "Everyone's changes are saved all the time. “Save As” makes a file";
+            return self.show_message(text, cx);
+        }
         let Some(path) = self.path.clone() else {
             return self.save_as(Format::CyberMind, cx);
         };
@@ -250,7 +277,8 @@ impl Editor {
             Ok(Some(file)) => {
                 let missing = self.not_included(format);
                 self.show_message(format!("Saved {}{missing}", file.name), cx);
-                if format == Format::CyberMind {
+                // A file of a shared map is only a copy.
+                if format == Format::CyberMind && self.history.shared().is_none() {
                     self.file_name = file.name;
                     self.path = file.path;
                     // The map may have changed while the dialog was open.
@@ -264,6 +292,10 @@ impl Editor {
 
     /// Added to messages, so nobody misses something only later.
     fn not_included(&self, format: Format) -> String {
+        let missing = self.history.shared().map_or(0, |live| live.missing_files());
+        if missing > 0 {
+            return format!(". {missing} pictures or files have not arrived yet and are missing");
+        }
         if let Some(note) = format.missing(self.history.document(), self.current()) {
             return format!(". {note}");
         }

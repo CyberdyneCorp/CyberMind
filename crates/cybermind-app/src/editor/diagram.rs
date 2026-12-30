@@ -347,7 +347,7 @@ impl Editor {
         self.stop_answer(cx);
         let index = self.sheet;
         let branch = self.primary().unwrap_or(self.current().root);
-        let (new, _) = self.history.change(|document| match kind {
+        let (new, changed) = self.edit_document(cx, |document| match kind {
             Kind::Flowchart => document.turn_into_flowchart(index, branch),
             _ => {
                 let sheet = document.sheets[index].concept_map();
@@ -355,8 +355,9 @@ impl Editor {
                 index + 1
             }
         });
-        self.show_sheet(new, cx);
-        self.document_changed(cx);
+        if changed {
+            self.show_sheet(new, cx);
+        }
     }
 
     // ---- pointer -------------------------------------------------------

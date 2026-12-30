@@ -50,6 +50,23 @@ actions!(
 
 const CONTEXT: &str = "TextInput";
 
+/// Where a place in a text is after one part of it was replaced.
+fn moved(old: &str, new: &str, at: usize) -> usize {
+    let same = |(a, b): &((usize, char), (usize, char))| a.1 == b.1;
+    let start = old.char_indices().zip(new.char_indices());
+    let start: usize = start.take_while(same).map(|(a, _)| a.1.len_utf8()).sum();
+    if at <= start {
+        return at;
+    }
+    let ends = old[start..].chars().rev().zip(new[start..].chars().rev());
+    let end: usize = ends
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let from_end = old.len() - at;
+    new.len() - from_end.min(end)
+}
+
 pub fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
     let bindings = [
@@ -183,6 +200,19 @@ impl TextInput {
             self.marked = None;
             cx.notify();
         }
+    }
+
+    /// Takes over what someone else changed in the text, and leaves the cursor
+    /// where it is in the rest.
+    pub fn follow(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.text.as_ref() == text {
+            return;
+        }
+        let place = |at: usize| moved(&self.text, text, at);
+        self.selection = place(self.selection.start)..place(self.selection.end);
+        self.text = text.to_owned().into();
+        self.marked = None;
+        cx.notify();
     }
 
     pub fn select_everything(&mut self, cx: &mut Context<Self>) {

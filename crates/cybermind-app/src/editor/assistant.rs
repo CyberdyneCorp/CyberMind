@@ -66,7 +66,7 @@ pub(super) struct Assistant {
     /// Dropping it stops the answer.
     answer: Option<Task<()>>,
     /// The sheet that was open when the user asked.
-    sheet: usize,
+    pub(super) sheet: usize,
     scroll: ScrollHandle,
 }
 

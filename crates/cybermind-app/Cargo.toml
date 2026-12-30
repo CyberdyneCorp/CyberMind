@@ -14,6 +14,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 cybermind-agent = { path = "../cybermind-agent" }
 cybermind-core = { path = "../cybermind-core" }
+cybermind-live = { path = "../cybermind-live" }
 futures = "0.3"
 gpui = { version = "0.3", default-features = false }
 gpui_platform = { version = "0.3", default-features = false }
@@ -39,12 +40,13 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Blob", "BlobPropertyBag", "Document", "DomException", "Element", "Event", "File", "FileList",
-    "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "IdbDatabase", "IdbFactory",
+    "History", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "IdbDatabase", "IdbFactory",
     "IdbObjectStore", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbTransactionMode",
     "Location", "Storage", "Url", "Window",
 ] }
 
 [dev-dependencies]
 anthropic = { version = "0.5", features = ["test-util"] }
+cybermind-sync = { path = "../cybermind-sync" }
 gpui = { version = "0.3", default-features = false, features = ["test-support"] }
 zip = { version = "7", default-features = false, features = ["deflate"] }

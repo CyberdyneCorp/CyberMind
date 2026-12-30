@@ -111,6 +111,8 @@ impl Editor {
             &fields.query,
             &fields.question,
             &fields.key,
+            &fields.address,
+            &fields.map_link,
         ];
         for field in all.into_iter().chain(title) {
             if field.read(cx).caret != palette.accent {
@@ -247,6 +249,8 @@ impl Editor {
                 Command::ToggleInspector,
                 self.show_inspector && !self.assistant.open,
             ))
+            .children(self.render_people(palette))
+            .children(self.render_connection(palette, cx))
             .children(self.render_update_button(palette, cx))
             .child(
                 div()
@@ -337,8 +341,11 @@ impl Editor {
         let title = field.read(cx).text().trim().to_owned();
         let index = self.renaming_sheet.take();
         if let Some(index) = index.filter(|_| *event != InputEvent::Cancel && !title.is_empty()) {
-            self.history.change(|d| d.sheets[index].title = title);
-            self.document_changed(cx);
+            self.edit_document(cx, |document| {
+                if let Some(sheet) = document.sheets.get_mut(index) {
+                    sheet.title = title;
+                }
+            });
         }
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -721,7 +728,7 @@ impl Editor {
         let kind = self.kind();
         let fitting = groups.iter().map(|group| {
             let commands = group.iter().copied();
-            let commands = commands.filter(|command| command.fits(kind));
+            let commands = commands.filter(|command| command.fits(kind) && self.offers(*command));
             commands.collect::<Vec<_>>()
         });
         let groups: Vec<Vec<Command>> = fitting.filter(|group| !group.is_empty()).collect();

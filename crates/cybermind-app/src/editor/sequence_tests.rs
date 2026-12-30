@@ -435,7 +435,7 @@ fn no_command_breaks_a_sequence(cx: &mut TestAppContext) {
     run_every_command(&editor, &titles, cx);
     let empty = Sheet::new_diagram("Empty", Kind::Sequence);
     editor.update(cx, |editor, cx| {
-        editor.history = cybermind_core::History::new(Document::from_sheet(empty));
+        editor.history = super::book::Book::new(Document::from_sheet(empty));
         editor.show_sheet(0, cx);
     });
     run_every_command(&editor, &[None], cx);

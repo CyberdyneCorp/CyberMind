@@ -13,6 +13,9 @@ pub enum Command {
     Save,
     SaveAs,
     Export,
+    Share,
+    OpenShared,
+    CloseShared,
     CheckForUpdates,
     Licences,
     Undo,
@@ -172,6 +175,9 @@ pub static COMMANDS: &[Entry] = &[
     global(C::Save, "Save", G::File, &["secondary-s"]),
     global(C::SaveAs, "Save As…", G::File, &["secondary-shift-s"]),
     global(C::Export, "Export…", G::File, &["secondary-e"]),
+    global(C::Share, "Share…", G::File, &[]),
+    global(C::OpenShared, "Open Shared Map…", G::File, &[]),
+    global(C::CloseShared, "Close Shared Map", G::File, &[]),
     global(C::CheckForUpdates, "Check for Updates…", G::File, &[]),
     global(C::Licences, "Licences…", G::File, &[]),
     global(C::Undo, "Undo", G::Edit, &["secondary-z"]),
@@ -526,6 +532,24 @@ impl Command {
         }
     }
 
+    /// Whether it needs the server for shared maps.
+    pub fn is_for_sharing(self) -> bool {
+        matches!(self, C::Share | C::OpenShared | C::CloseShared)
+    }
+
+    /// Whether someone who may only view a map cannot use it.
+    pub fn changes_map(self) -> bool {
+        let group = self.entry().group;
+        let only_looks = match self {
+            C::Undo | C::Redo | C::MoveLeft | C::MoveRight => false,
+            C::ToggleCollapse | C::CollapseAll | C::ExpandAll => false,
+            C::Copy | C::SelectAll | C::CopyStyle | C::Find | C::EditNote | C::OpenLink => true,
+            C::CopyMermaid | C::NextSheet | C::PreviousSheet => true,
+            _ => matches!(group, G::File | G::View | G::Navigate),
+        };
+        !only_looks
+    }
+
     /// Some commands do the same with shapes as with topics.
     pub fn name(self, kind: Option<Kind>) -> &'static str {
         match (self, kind) {
@@ -598,7 +622,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// The macOS menu bar.
-pub fn menus() -> Vec<Menu> {
+pub fn menus(can_share: bool) -> Vec<Menu> {
     let groups = [
         ("File", G::File),
         ("Edit", G::Edit),
@@ -610,7 +634,9 @@ pub fn menus() -> Vec<Menu> {
     let app = Menu::new("CyberMind").items([MenuItem::action("Quit CyberMind", Quit)]);
     std::iter::once(app)
         .chain(groups.map(|(name, group)| {
-            let entries = COMMANDS.iter().filter(move |entry| entry.group == group);
+            let entries = COMMANDS.iter().filter(move |entry| {
+                entry.group == group && (can_share || !entry.command.is_for_sharing())
+            });
             Menu::new(name).items(entries.map(|e| MenuItem::action(e.name, Run(e.command))))
         }))
         .collect()
