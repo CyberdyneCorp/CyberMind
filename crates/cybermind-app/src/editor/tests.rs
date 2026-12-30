@@ -5,6 +5,7 @@ use gpui::{
     Entity, Focusable, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
 
+use super::dialogs::Dialog;
 use super::files::Session;
 use super::inspector::Tab;
 use super::{Editor, Selection};
@@ -800,7 +801,6 @@ fn the_title_below_an_image_can_be_edited(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn opening_a_map_tells_what_is_not_shown(cx: &mut TestAppContext) {
-    use super::dialogs::Dialog;
     let (editor, cx) = open(cx);
     let topic =
         |extra: &str| format!(r#"[{{"title":"S","rootTopic":{{"id":"r","title":"R"{extra}}}}}]"#);
@@ -1151,4 +1151,20 @@ fn opening_a_file_does_not_lose_an_unsaved_map(cx: &mut TestAppContext) {
     assert_eq!(outline(&editor, cx), unsaved);
     // Saving must not write this map over the other file.
     editor.read_with(cx, |editor, _| assert_eq!(editor.path, None));
+}
+
+#[gpui::test]
+fn dialogs_stay_inside_a_low_window(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    cx.simulate_resize(gpui::size(px(900.), px(420.)));
+    for dialog in [Dialog::Templates, Dialog::Export, Dialog::Shortcuts] {
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| editor.open_dialog(dialog, window, cx));
+        });
+        cx.run_until_parked();
+        let card = cx.debug_bounds("dialog").unwrap();
+        let body = cx.debug_bounds("dialog-body").unwrap();
+        assert!(card.bottom() <= px(420.), "{card:?}");
+        assert!(body.bottom() <= card.bottom(), "{body:?} in {card:?}");
+    }
 }

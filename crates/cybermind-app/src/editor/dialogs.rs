@@ -227,6 +227,7 @@ impl Editor {
         });
         let header = div()
             .flex()
+            .flex_none()
             .items_center()
             .justify_between()
             .child(
@@ -236,8 +237,16 @@ impl Editor {
                     .child(title),
             )
             .child(icon_button("close", "x", "Close", false, palette, close));
+        // Low windows have no room for all of it.
+        let body = div()
+            .id("dialog-body")
+            .debug_selector(|| "dialog-body".into())
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(body);
         let card = div()
             .id("dialog")
+            .debug_selector(|| "dialog".into())
             .w(px(width))
             .max_w_full()
             .max_h_full()
