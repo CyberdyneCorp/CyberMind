@@ -2,7 +2,10 @@
 
 What is new for people who use CyberMind, by version.
 
-## 0.1.0 (not published yet)
+## 0.1.0-beta.1 (30 December 2026)
+
+A test version, for trying the installers. They are not signed, so [macOS and Windows warn](https://cyberdynecorp.github.io/CyberMind/docs/install.html).
+It does not look for updates: install the next version by hand.
 
 The first version, for Mac, Windows, Linux and the browser. It is free, and needs no account and no server.
 
