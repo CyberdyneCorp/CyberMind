@@ -1,0 +1,23 @@
+[package]
+name = "cybermind-live"
+description = "The app's side of shared CyberMind maps: one person's copy and the connection to the server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+cybermind-core = { path = "../cybermind-core" }
+cybermind-sync = { path = "../cybermind-sync" }
+futures = "0.3"
+getrandom = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest-websocket = "0.6"
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# The version that `reqwest-websocket` has, to raise its limits.
+tungstenite = { version = "0.28", default-features = false }

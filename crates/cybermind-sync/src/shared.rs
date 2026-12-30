@@ -10,7 +10,7 @@ use std::rc::Rc;
 use anyhow::{Context, Result, anyhow, ensure};
 use cybermind_core::ids::Random;
 use cybermind_core::import::MAX_DEPTH;
-use cybermind_core::{Document, FORMAT_VERSION, Sheet};
+use cybermind_core::{Document, FORMAT_VERSION, Sheet, TopicId};
 use yrs::block::ClientID;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
@@ -607,11 +607,30 @@ impl Shared {
         &self.reading.missing
     }
 
+    /// Names the relationships of a sheet, in their order in the document. Unlike
+    /// their positions, the names stay when others add or delete some.
+    pub fn lines(&self, sheet: u64) -> &[u64] {
+        let index = self.reading.sheets.get(&sheet);
+        index.map_or(&[], |index| &index.lines)
+    }
+
+    /// The same for the boundaries of a topic.
+    pub fn frames(&self, sheet: u64, topic: TopicId) -> &[u64] {
+        let index = self.reading.sheets.get(&sheet);
+        let frames = index.and_then(|index| index.frames.get(&topic));
+        frames.map_or(&[], Vec::as_slice)
+    }
+
     /// Reads the document again after missing files have arrived.
     pub fn refresh_files(&mut self) -> Result<()> {
         self.reading = Reading::new(&self.records, &mut self.shelf, &mut self.random)?;
         Ok(())
     }
+}
+
+/// Makes one update of several, for example of all that was typed in a moment.
+pub fn merge(updates: Vec<Vec<u8>>) -> Result<Vec<u8>> {
+    Ok(yrs::merge_updates_v1(updates)?)
 }
 
 fn seed() -> Result<u64> {
