@@ -1,7 +1,7 @@
 # Publishing a version
 
 The steps to publish a version, and who does them. **Automatic** steps are done by GitHub or a script. **Owner** steps need a decision, an
-account or a secret, and nothing does them by itself. No version has been published yet.
+account or a secret, and nothing does them by itself. Only a [test version](https://github.com/CyberdyneCorp/CyberMind/releases/tag/v0.1.0-beta.1) has been published yet.
 
 | | Step | Who |
 |---|---|---|
@@ -53,6 +53,9 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 This publishes nothing. It starts the next step.
+
+A test version has a name such as `0.1.0-beta.1`. Publish it on GitHub as a **pre-release**, without `latest.json` and the `.zip` files
+for updates, so that `releases/latest` never leads to it.
 
 ## 4. Tests, licences and packages
 

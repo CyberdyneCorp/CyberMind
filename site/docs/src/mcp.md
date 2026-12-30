@@ -6,7 +6,7 @@ not a part of the web app.
 
 ## Set it up
 
-There are no installers yet, so [build it](building.md) first:
+It is part of the [installers](install.md). To [build it](building.md) yourself:
 
 ```sh
 cargo build --release -p cybermind-mcp
@@ -26,8 +26,14 @@ computer:
 }
 ```
 
-If you [package](packaging.md) the app for a Mac, the server is inside it, at
-`CyberMind.app/Contents/MacOS/cybermind-mcp`.
+With the [installed](install.md) app, `command` is:
+
+| System | Path |
+|---|---|
+| Mac | `/Applications/CyberMind.app/Contents/MacOS/cybermind-mcp` |
+| Windows | `cybermind-mcp.exe` in `%LOCALAPPDATA%\Programs\CyberMind`. Write out the full path |
+| Debian, Ubuntu | `/usr/bin/cybermind-mcp` |
+| Other Linux | `cybermind-mcp` in `.local/bin` of your home folder. Write out the full path |
 
 - **Folders**: the assistant can use only map files within them. You can give several.
 - **`--open`**: adds the map that is open in the desktop app.
