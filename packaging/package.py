@@ -92,6 +92,16 @@ def refuse_home_folder(program: Path, home: Path) -> None:
                          "CARGO_TARGET_DIR to folders outside of it, unset RUSTFLAGS, and build again.")
 
 
+def mac_version(version: str) -> str:
+    """macOS knows only numbers, so 0.1.0-beta.1 is 0.1.0 there."""
+    return version.partition("-")[0]
+
+
+def debian_version(version: str) -> str:
+    """For Debian 0.1.0-beta.1 is newer than 0.1.0, but 0.1.0~beta.1 is older."""
+    return version.replace("-", "~", 1)
+
+
 def write_licences(folder: Path) -> None:
     try:
         licences.write(folder, licences.host())
@@ -127,8 +137,8 @@ def info_plist() -> dict:
         "CFBundleExecutable": "cybermind",
         "CFBundleIconFile": "CyberMind",
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": VERSION,
+        "CFBundleShortVersionString": mac_version(VERSION),
+        "CFBundleVersion": mac_version(VERSION),
         "LSApplicationCategoryType": "public.app-category.productivity",
         "LSMinimumSystemVersion": "11.0",
         "NSHighResolutionCapable": True,
@@ -217,13 +227,13 @@ def package_deb(programs: list[Path], licence_pages: Path, root: Path) -> None:
     depends = ", ".join([linked_libraries(programs), *LOADED_LIBRARIES])
     (root / "DEBIAN").mkdir()
     (root / "DEBIAN/control").write_text(
-        f"Package: cybermind\nVersion: {VERSION}\nArchitecture: {architecture}\n"
+        f"Package: cybermind\nVersion: {debian_version(VERSION)}\nArchitecture: {architecture}\n"
         "Maintainer: CyberMind\nSection: editors\nPriority: optional\n"
         f"Installed-Size: {size}\nDepends: {depends}\n"
         "Recommends: mesa-vulkan-drivers, ca-certificates, xdg-utils, gnome-keyring | kwalletmanager\n"
         f"Homepage: {HOMEPAGE}\nDescription: Mind map and diagram editor\n"
     )
-    run("dpkg-deb", "--root-owner-group", "--build", root, DIST)
+    run("dpkg-deb", "--root-owner-group", "--build", root, DIST / f"cybermind_{VERSION}_{architecture}.deb")
 
 
 def linked_libraries(programs: list[Path]) -> str:
