@@ -51,9 +51,10 @@ pub fn tag(client: u64) -> String {
     digits.map(char::from).collect()
 }
 
-/// The part of a key up to its last tag, if it is ours.
+/// The part of a key up to its last tag, if it is ours. Something must follow
+/// the tag, or nothing would fit between it and the key.
 fn run<'a>(key: &'a str, tag: &str) -> Option<&'a str> {
-    let at = key.rfind(tag)?;
+    let at = key.get(..key.len().checked_sub(1)?)?.rfind(tag)?;
     Some(&key[..at + tag.len()])
 }
 
@@ -207,6 +208,20 @@ mod tests {
             for id in 2..800 {
                 list.insert(place.min(list.len()), (None, id));
                 put(&mut list, MINE);
+            }
+        }
+    }
+
+    /// A key can end with a tag by chance, for example `z0z` and then `0z`.
+    #[test]
+    fn a_tag_at_the_end_of_a_key_leaves_room() {
+        for tag in ["111", "z0z", "y0y", "010"] {
+            for place in [0, 1, 2] {
+                let mut list = vec![(None, 0), (None, 1)];
+                for id in 2..100 {
+                    list.insert(place, (None, id));
+                    put(&mut list, tag);
+                }
             }
         }
     }

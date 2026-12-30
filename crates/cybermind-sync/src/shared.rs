@@ -1,7 +1,9 @@
 //! A document that several people edit at the same time.
 
+use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -13,12 +15,12 @@ use yrs::block::ClientID;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Doc, GetString, Map, Options, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef,
-    Transact, TransactionMut, Update, WriteTxn,
+    Any, Doc, GetString, ID, IdSet, Map, Options, Out, ReadTxn, StateVector, Text, TextPrelim,
+    TextRef, Transact, TransactionMut, Update, WriteTxn,
 };
 
 use crate::files::{Digest, Files, Shelf};
-use crate::guard::{Outline, ROOT, inspect, inspect_version};
+use crate::guard::{Outline, ROOT, Run, inspect, inspect_version};
 use crate::item::{Item, key, parse_key};
 use crate::parts::NOTE;
 use crate::read::{Reading, Records};
@@ -44,6 +46,27 @@ pub enum Received {
     Waiting,
 }
 
+/// What became of updates that are passed on to others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Relayed {
+    /// What was new in each of them, for the others. Nothing if it was known.
+    Merged(Vec<Option<Vec<u8>>>),
+    /// One of them builds on changes that are not here. None was kept.
+    Missing,
+}
+
+/// The document would be larger than [`MAX_STATE`].
+#[derive(Clone, Copy, Debug)]
+pub struct TooLarge;
+
+impl fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("the map is too large")
+    }
+}
+
+impl std::error::Error for TooLarge {}
+
 /// One person's copy of a shared document.
 ///
 /// It is changed like a [`cybermind_core::History`]. Every change gives an
@@ -57,6 +80,8 @@ pub struct Shared {
     /// The same as `doc`, but without what is kept for undo. Updates of others
     /// are tried here first.
     trial: Doc,
+    /// What was new in the updates that `trial` got.
+    news: Rc<RefCell<Vec<Vec<u8>>>>,
     /// The document has at most as many bytes, with its history.
     size: usize,
     /// Updates that `doc` made for the others.
@@ -69,6 +94,14 @@ pub struct Shared {
     random: Random,
     /// Consecutive changes with the same key are undone together.
     merge_key: Option<String>,
+}
+
+/// What comes of updates that are not merged yet.
+struct Rehearsal {
+    /// For each update.
+    news: Vec<Option<Vec<u8>>>,
+    records: Records,
+    reading: Reading,
 }
 
 /// A change that is not written yet, and what comes of it.
@@ -125,23 +158,42 @@ impl Shared {
     /// Like [`Shared::open`], with chosen random numbers. Two copies must never
     /// have the same.
     pub fn open_with(state: &[u8], files: Box<dyn Files>, seed: u64) -> Result<Shared> {
-        ensure!(state.len() <= MAX_STATE, "the map is too large");
+        ensure!(state.len() <= MAX_STATE, TooLarge);
+        Self::open_updates([state], files, seed)
+    }
+
+    /// Joins with a state and the updates that were merged after it, in this
+    /// order. This is faster than receiving them, because the document is read
+    /// only once.
+    pub fn open_log(log: &[Vec<u8>], files: Box<dyn Files>) -> Result<Shared> {
+        Self::open_updates(log.iter().map(Vec::as_slice), files, seed()?)
+    }
+
+    fn open_updates<'a>(
+        updates: impl IntoIterator<Item = &'a [u8]>,
+        files: Box<dyn Files>,
+        seed: u64,
+    ) -> Result<Shared> {
         let mut random = Random::new(seed);
         let doc = new_doc(random.id());
-        let is_whole = inspect(state)?.fits(|_| 0);
-        ensure!(is_whole, "parts of the map are missing");
-        attempt(&doc, state)?;
+        for update in updates {
+            let version = doc.transact().state_vector();
+            let is_whole = inspect(update)?.fits(|client| version.get(&ClientID::new(client)));
+            ensure!(is_whole, "parts of the map are missing");
+            attempt(&doc, update)?;
+        }
         Self::with(doc, Shelf::new(files), random)
     }
 
     fn with(doc: Doc, mut shelf: Shelf, mut random: Random) -> Result<Shared> {
         let records = scan(&doc)?;
         let reading = Reading::new(&records, &mut shelf, &mut random)?;
-        let sent = watch(&doc)?;
+        let sent = watch(&doc, |is_from_others| !is_from_others)?;
         let mut shared = Shared {
             steps: Steps::new(&doc),
             client: doc.client_id().get(),
             trial: Doc::new(),
+            news: Rc::default(),
             size: 0,
             doc,
             sent,
@@ -153,7 +205,7 @@ impl Shared {
             merge_key: None,
         };
         shared.reset_trial()?;
-        ensure!(shared.has_room(0), "the map is too large");
+        ensure!(shared.has_room(0), TooLarge);
         Ok(shared)
     }
 
@@ -244,7 +296,7 @@ impl Shared {
         }
         let size = size(&changes);
         ensure!(size <= MAX_UPDATE, "the change is too large");
-        ensure!(self.has_room(size), "the map is too large");
+        ensure!(self.has_room(size), TooLarge);
         let records = changed(base, &changes);
         let reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
         Ok(Some(Plan {
@@ -301,7 +353,7 @@ impl Shared {
     fn take(&mut self, direction: Direction, step: &Step) -> Result<bool> {
         let mut changes = step.back(&self.records);
         let size = size(&changes) + step.note_size();
-        ensure!(self.has_room(size), "the map is too large");
+        ensure!(self.has_room(size), TooLarge);
         let mut records = changed(&self.records, &changes);
         let mut reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
         self.write(&changes);
@@ -375,6 +427,73 @@ impl Shared {
         Ok(received)
     }
 
+    /// Merges updates that are passed on to others, for a server: either all of
+    /// them or none. The document is read only once, so this is faster than one
+    /// after the other. Unlike [`Shared::receive`] it keeps nothing that has to
+    /// wait, because all that is merged must also be stored and passed on.
+    pub fn relay(&mut self, updates: &[impl AsRef<[u8]>]) -> Result<Relayed> {
+        let updates = updates.iter().map(AsRef::as_ref);
+        let inspected = updates.map(|update| {
+            ensure!(update.len() <= MAX_STATE, TooLarge);
+            Ok((update, inspect(update)?))
+        });
+        let updates: Vec<(&[u8], Outline)> = inspected.collect::<Result<_>>()?;
+        let Some(tried) = self.rehearse(&updates)? else {
+            return Ok(Relayed::Missing);
+        };
+        for (update, _) in &updates {
+            apply(&self.doc, update)?;
+        }
+        (self.records, self.reading) = (tried.records, tried.reading);
+        Ok(Relayed::Merged(tried.news))
+    }
+
+    /// The client ids of all changes in an update that are not here yet. Whoever
+    /// passes it on must check that they belong to the sender. Deletions name
+    /// no one.
+    pub fn authors(&self, update: &[u8]) -> Result<BTreeSet<u64>> {
+        let version = self.doc.transact().state_vector();
+        authors(update, |client| version.get(&ClientID::new(client)))
+    }
+
+    /// Whether an update has nothing new, neither changes nor deletions. This is
+    /// much cheaper than merging it.
+    pub fn has(&self, update: &[u8]) -> Result<bool> {
+        let outline = inspect(update)?;
+        let txn = self.doc.transact();
+        let version = txn.state_vector();
+        let is_known = |run: &Run| run.end <= version.get(&ClientID::new(run.client));
+        if !outline.runs.iter().chain(&outline.deleted).all(is_known) {
+            return Ok(false);
+        }
+        if outline.deleted.is_empty() {
+            return Ok(true);
+        }
+        let mut deleted = IdSet::new();
+        for run in &outline.deleted {
+            let first = ID::new(ClientID::new(run.client), run.start);
+            deleted.insert(first, run.end - run.start);
+        }
+        deleted.diff_with(&txn.snapshot().delete_set);
+        Ok(deleted.is_empty())
+    }
+
+    /// Whether an update has nothing at all, whatever the document.
+    pub fn is_empty(update: &[u8]) -> Result<bool> {
+        let outline = inspect(update)?;
+        Ok(outline.runs.is_empty() && outline.deleted.is_empty())
+    }
+
+    /// Bytes of the document with its history, or a few more.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The client ids of all changes in an update.
+    pub fn authors_of(update: &[u8]) -> Result<BTreeSet<u64>> {
+        authors(update, |_| 0)
+    }
+
     fn wait(&mut self, update: &[u8], outline: Outline) -> Result<()> {
         if self.waiting.iter().any(|(_, waiting)| waiting == update) {
             return Ok(());
@@ -389,7 +508,44 @@ impl Shared {
     }
 
     fn merge(&mut self, update: &[u8], outline: &Outline) -> Result<Received> {
-        let version = self.doc.transact().state_vector();
+        let Some(tried) = self.rehearse(&[(update, outline)])? else {
+            return Ok(Received::Waiting);
+        };
+        apply(&self.doc, update)?;
+        (self.records, self.reading) = (tried.records, tried.reading);
+        Ok(Received::Merged)
+    }
+
+    /// What the document would be with the updates. If one of them has to wait
+    /// or is refused, `trial` is the same as `doc` again.
+    fn rehearse(&mut self, updates: &[(&[u8], impl Borrow<Outline>)]) -> Result<Option<Rehearsal>> {
+        let mut news = Vec::new();
+        for (index, (update, outline)) in updates.iter().enumerate() {
+            let tried = self.try_one(update, outline.borrow());
+            if !matches!(tried, Ok(Received::Merged)) {
+                // One that waits has changed nothing.
+                if index > 0 || tried.is_err() {
+                    self.reset_trial()?;
+                }
+                return tried.map(|_| None);
+            }
+            // An update is one transaction, so there is one part at most.
+            news.push(self.news.take().pop());
+        }
+        let read = self.read_trial();
+        if read.is_err() {
+            self.reset_trial()?;
+        }
+        let (records, reading) = read?;
+        Ok(Some(Rehearsal {
+            news,
+            records,
+            reading,
+        }))
+    }
+
+    fn try_one(&mut self, update: &[u8], outline: &Outline) -> Result<Received> {
+        let version = self.trial.transact().state_vector();
         let known = |client| version.get(&ClientID::new(client));
         ensure!(
             outline.end(self.client) <= known(self.client),
@@ -398,21 +554,15 @@ impl Shared {
         if !outline.fits(known) {
             return Ok(Received::Waiting);
         }
-        let tried = self.attempt(update);
-        if tried.is_err() {
-            self.reset_trial()?;
-        }
-        let (records, reading) = tried?;
-        apply(&self.doc, update)?;
-        (self.records, self.reading) = (records, reading);
+        // What this copy did itself is not news.
+        self.news.take();
+        attempt(&self.trial, update)?;
+        self.size += update.len();
         Ok(Received::Merged)
     }
 
-    /// What the document would be with the update.
-    fn attempt(&mut self, update: &[u8]) -> Result<(Records, Reading)> {
-        attempt(&self.trial, update)?;
-        self.size += update.len();
-        ensure!(self.has_room(0), "the map is too large");
+    fn read_trial(&mut self) -> Result<(Records, Reading)> {
+        ensure!(self.has_room(0), TooLarge);
         let records = scan(&self.trial)?;
         let reading = Reading::new(&records, &mut self.shelf, &mut self.random)?;
         Ok((records, reading))
@@ -422,6 +572,7 @@ impl Shared {
         let trial = new_doc(self.random.id());
         let state = encode(&self.doc);
         apply(&trial, &state)?;
+        self.news = watch(&trial, |_| true)?;
         self.trial = trial;
         self.size = state.len();
         Ok(())
@@ -467,18 +618,28 @@ fn seed() -> Result<u64> {
     getrandom::u64().map_err(|error| anyhow!("the system has no random numbers: {error}"))
 }
 
+fn authors(update: &[u8], known: impl Fn(u64) -> u32) -> Result<BTreeSet<u64>> {
+    let runs = inspect(update)?.runs.into_iter();
+    let new = runs.filter(|run| run.end > known(run.client));
+    Ok(new.map(|run| run.client).collect())
+}
+
 fn new_doc(client: u64) -> Doc {
     let doc = Doc::with_options(Options::with_client_id(ClientID::new(client)));
     doc.get_or_insert_map(ROOT);
     doc
 }
 
-/// Collects what this copy changes, to send it to the others.
-fn watch(doc: &Doc) -> Result<Rc<RefCell<Vec<Vec<u8>>>>> {
+/// Collects updates that the document makes, of those that are wanted. The
+/// question is whether they come from others.
+fn watch(
+    doc: &Doc,
+    is_wanted: impl Fn(bool) -> bool + 'static,
+) -> Result<Rc<RefCell<Vec<Vec<u8>>>>> {
     let sent = Rc::new(RefCell::new(Vec::new()));
     let updates = sent.clone();
-    doc.observe_update_v1("sent", move |txn, event| {
-        if txn.origin().is_none_or(|origin| *origin != OTHERS.into()) {
+    doc.observe_update_v1("updates", move |txn, event| {
+        if is_wanted(txn.origin().is_some_and(|origin| *origin == OTHERS.into())) {
             updates.borrow_mut().push(event.update.clone());
         }
     })

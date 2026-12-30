@@ -33,6 +33,7 @@ pub(crate) struct Outline {
     pub runs: Vec<Run>,
     /// How many changes of each client it refers to. They may be its own.
     pub needs: HashMap<u64, u32>,
+    pub deleted: Vec<Run>,
 }
 
 impl Outline {
@@ -78,10 +79,14 @@ pub(crate) fn inspect(update: &[u8]) -> Result<Outline> {
             end: u32::try_from(end)?,
         });
     }
-    bytes.deletions()?;
+    let deleted = bytes.deletions()?;
     ensure!(bytes.left.is_empty(), "there is something after the update");
     let needs = bytes.needs;
-    Ok(Outline { runs, needs })
+    Ok(Outline {
+        runs,
+        needs,
+        deleted,
+    })
 }
 
 /// Looks through a state vector, which says what someone has.
@@ -202,8 +207,9 @@ impl<'a> Bytes<'a> {
         }
     }
 
-    fn deletions(&mut self) -> Result<()> {
+    fn deletions(&mut self) -> Result<Vec<Run>> {
         let mut clients = HashSet::new();
+        let mut deleted = Vec::new();
         for _ in 0..self.number(u64::MAX)? {
             let client = self.number(MAX_CLIENT)?;
             ensure!(clients.insert(client), "a client is listed twice");
@@ -211,8 +217,13 @@ impl<'a> Bytes<'a> {
                 let (start, length) = (self.number(MAX_CLOCK)?, self.number(MAX_CLOCK)?);
                 ensure!(start + length < MAX_CLOCK, "a deletion is too long");
                 self.need(client, start + length)?;
+                deleted.push(Run {
+                    client,
+                    start: u32::try_from(start)?,
+                    end: u32::try_from(start + length)?,
+                });
             }
         }
-        Ok(())
+        Ok(deleted)
     }
 }

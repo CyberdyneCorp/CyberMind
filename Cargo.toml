@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/cybermind-core", "crates/cybermind-agent", "crates/cybermind-mcp", "crates/cybermind-sync", "crates/cybermind-update", "crates/cybermind-app"]
+members = ["crates/cybermind-core", "crates/cybermind-agent", "crates/cybermind-mcp", "crates/cybermind-server", "crates/cybermind-sync", "crates/cybermind-update", "crates/cybermind-app"]
+# Nobody needs the server to build the app. `--workspace` includes it.
+default-members = ["crates/cybermind-core", "crates/cybermind-agent", "crates/cybermind-mcp", "crates/cybermind-sync", "crates/cybermind-update", "crates/cybermind-app"]
 
 [workspace.package]
 version = "0.1.0"

@@ -10,7 +10,7 @@ This is the planned order. There are no dates, and plans can change.
 | 4 | The tasks of a map as a board | Done |
 | 5 | A first version with packages for Mac, Windows and Linux | Prepared, not published |
 | 6 | An optional sign-in to keep files in the cloud | Planned |
-| 7 | Sharing, comments and co-editing for connected users | Merging of edits done, the rest planned |
+| 7 | Sharing, comments and co-editing for connected users | Merging of edits and the server done, the app planned |
 | 8 | Maps inside other sites | Planned |
 
 Nothing marked as planned is in the app today.

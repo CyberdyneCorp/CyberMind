@@ -12,7 +12,9 @@ on:
       - "Cargo.toml"
       - "assets/**"
       - "crates/**"
+      - "!crates/cybermind-server/**"
       - "packaging/**"
+      - "!packaging/server/**"
       - "rust-toolchain.toml"
       - "site/**"
   pull_request:

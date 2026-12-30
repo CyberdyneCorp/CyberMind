@@ -63,7 +63,10 @@ If people turn one step into different ones at once, it can lack a field. The ap
 - The same reader finds out what an update builds on or deletes. If something of that has not arrived, the update waits outside the CRDT, up to 1000 updates and 64 MiB, and is not tried before all is there. An update that nobody can complete costs almost nothing.
 - Limits: 8 MiB for one change, 64 MiB for the data of a map without files, 200 000 topics, connectors, boundaries, list entries and sheets together with the deleted ones, 200 levels. What is deeper continues at the root. Undo, and catching up after offline work, can give updates of more than 8 MiB, so `receive` accepts all that fit into a map.
 
-Whether a map is too large depends on the order in which updates arrive, so clients could disagree about the update that crosses the limit. The server decides: it applies every update first, with the same crate, and passes on only what it merged, not what waits. It asks the sender for what is missing. `yrs` can panic on updates that contradict themselves. This is caught, but in the browser it ends the app, which is a second reason for the server to go first. The server must also tie the client id in the updates to the connection; the crate only notices when someone uses its own id.
+Whether a map is too large depends on the order in which updates arrive, so clients could disagree about the update that crosses the limit. The server decides: it applies every update first, with the same crate, and passes on only what it merged, not what waits. It asks the sender for what is missing. `yrs` can panic on updates that contradict themselves. This is caught, but in the browser it ends the app, which is a second reason for the server to go first. The server must also know whose a client id is; the crate only notices when someone uses its own id. An id belongs to the **person** who first used it in the map, not to one connection: changes made offline before a restart of the app have another id than those after it, and are sent together.
+*Consequence:* after a backup was restored, the server refuses changes of others that someone's app still has. Their own are taken.
+
+For all this the crate has `relay`, which takes several updates at once and either merges all or keeps nothing, `authors`, and `open_log`. `relay` returns only what was new, so sending everything again does not make the log longer.
 
 **New fields.** `parts.rs` takes every struct of the model apart without `..`, and so do the tests. A new field or kind of sheet does not compile until someone has decided how it merges.
 
@@ -96,6 +99,10 @@ Our client owns one object type:
 
 Checks are made when joining, for every change that is sent, and on a timer for open connections. An answer that cannot be obtained counts as no.
 
+The server asks through a port, `Relations`. The adapter for Pyloros needs a test installation and is not written yet. Until then, and for whoever runs the server with another OpenID Connect service, the same relations are in a table of the server's own database.
+*Reason:* without it nobody could run the server or try its image. It is about 150 lines and never used together with Pyloros.
+*Consequence:* there, the only source for membership of an organization is the token. Whoever leaves it loses access when their token ends, so tokens must be short. The 30 seconds of `map-sharing` need an identity service that is asked. Single members can get access without an invitation only if the server has seen them before.
+
 ### D8. Invitations instead of a user search
 An owner enters an address and gets a link to pass on. It works once, for seven days, and only for an account whose **verified** address matches. The server never says whether an address has an account.
 *Rejected:* searching all registered users by address, which would let anyone find out who has an account.
@@ -104,7 +111,35 @@ An owner enters an address and gets a link to pass on. It works once, for seven 
 `domain`, `application` (use cases and ports) and `adapters` are modules of `cybermind-server`, in the style of the sister projects. Separate crates can follow if it grows.
 
 ### D10. Connection
-WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit. The size limit must let someone catch up after offline work, see D3.
+WebSocket, one per open map. The token travels in a subprotocol and never in the address, which ends up in logs. Updates have a size limit and a rate limit. Whoever sends too often is read more slowly, so nothing is lost.
+A message can have 1 MiB. Larger changes, after offline work, are uploaded with a request of their own, up to the size of a map.
+*Reason:* a WebSocket message is held in memory until it is complete, and on a slow line nothing else gets through meanwhile, not even a sign of life. Uploads are few per person and may take long.
+`crates/cybermind-server/PROTOCOL.md` describes all messages, requests and refusals.
+
+### D13. One room for each open map
+A room is a task on one server that holds the map as `Shared` and does one thing after the other. For changes it checks access, locks the row of the map in PostgreSQL, takes over what other servers stored, merges, stores, commits, and only then confirms and passes on. So all servers have one order of changes and decide alike about limits. If anything fails after merging, the room is thrown away and read anew, and everyone connects again.
+Changes that arrive while others are stored are merged and stored together. Reading the document is what costs time, and this way 50 people cost little more than one.
+A snapshot replaces the log after 1000 changes, or when the log has more than 1 MiB and half the size of the snapshot.
+Every 8 seconds a room compares its number with that in the database. If the map is gone, the room closes, also when the news of it was lost. If the database has gone back, for example after a failover, the room is read anew instead of storing changes that build on ones that are gone.
+PostgreSQL ends locks, statements and idle transactions after some seconds, so one server that hangs does not hold up the others.
+Access is checked right before the lock, not while holding it: that would need a second connection for each change. So a change that was sent before access was withdrawn can still be stored if it waits for the lock at that moment, which takes 5 seconds at most.
+*Rejected:* one server that owns each map. Requests would have to find it, and someone would have to decide when it is gone.
+
+### D14. One change of access at a time
+Accepting an invitation, changing or withdrawing access, handing over, stopping and deleting have several steps, and the relationships can be in another service. So they cannot be one transaction. Instead each takes a lock for the map in PostgreSQL, checks again, does its steps and lets go. An invitation is removed last: if something fails before, the same person can try again. Withdrawing someone's access also withdraws an invitation that they have half accepted.
+Every request runs in a task that goes on when the client hangs up. A new map is marked as ready once it has an owner. Maps that are not ready after 10 minutes, because a server crashed, are deleted when someone shares the next one.
+*Rejected:* undoing the grant when the invitation turns out to be gone. The undo step cannot know what others did meanwhile, and gave access back or took it away.
+*Consequence:* whoever holds the lock needs a second connection to the database, so only a fourth of them may be used for locks.
+
+### D15. Limits for each person
+Whoever is signed in can do harm by asking for much and reading nothing, so all that is held in memory for a client has a limit:
+- What waits for a connection has at most 512 messages and 4 MiB. The end of access has a way of its own and overtakes all that waits.
+- About a thread, others hear only the comment that has changed. The first version sent the whole thread each time.
+- Files are read from the database in pieces of 1 MiB as the client takes them. One person has at most 4 downloads.
+- Open maps have a limit for the whole server, and one person can use a fourth of it. The map counts for whoever opened it.
+- The server measures how long it works on the changes of a person. Above half a processor in the long run they have to wait. What is stored already is confirmed without locking or reading the map.
+- What one person shares is limited in bytes. It is counted under a lock, so uploads at the same time cannot get past it.
+*Rejected:* limits by the number of messages alone. One message can cost a thousand times as much as another.
 
 ### D11. Comments are kept beside the map, not in it
 A thread names the topic, shape or connector it belongs to. Threads live in their own tables, and new ones reach open apps through the same connection. They are not part of the CRDT, so a third role can comment without the right to edit, and a map file that is passed on does not carry a private discussion.
@@ -117,7 +152,8 @@ The list of people to mention holds those who can open the map. For access throu
 ## Risks / Trade-offs
 
 - The operator can read shared maps → said plainly in the share dialog and the README; encrypted disks and backups are the operator's task.
-- Several server processes → updates go through PostgreSQL notifications, so no other service is needed. Measure before adding Redis.
+- Several server processes → they tell each other through PostgreSQL notifications that there is something new, and read it from the tables, so no other service is needed. PostgreSQL commits transactions with notifications one after the other: in a measurement, 450 instead of 2900 per second. So notifications about changes and people are collected and sent after the commit. One can get lost if a server crashes in between, so every room also looks by itself every 8 seconds. Measure before adding Redis.
+- Memory → an open map is held in memory, twice and together with its fields, on every server where someone has it open. That was measured as 7 to 25 times the stored size, so the largest maps can need more than 1 GB. There is a limit for all together (D15).
 - Growth of the update log → compaction, with a test that the compacted map equals the original.
 - A hostile client sends a broken tree → the server applies each update to a copy and checks it with the core before passing it on.
 
@@ -127,5 +163,7 @@ Sharing uploads the map once and gives ids to sheets that have none. Topics keep
 
 ## Open Questions
 
+- How do tokens of Pyloros name the organization, and do access tokens hold the verified address? The server reads `org_id` (can be changed in its settings), `email` and `email_verified`. To be checked with a test installation.
+- Connectors have no id in the document, only a key in `cybermind-sync`. The app needs a function for it before connectors can have threads.
 - Does Pyloros accept a member check for organizations that the owner does not belong to? Until verified, owners can share only with their own organizations.
 - Should invitations also be sent by mail? This needs a mail service. The first version shows a link to copy.
