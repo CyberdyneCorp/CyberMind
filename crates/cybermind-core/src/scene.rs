@@ -2,6 +2,7 @@
 //! the canvas and the SVG/PNG/PDF exporters only translate those primitives.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::ops::Range;
 
 use crate::color::Color;
 use crate::font;
@@ -125,6 +126,17 @@ impl Primitive {
 pub struct Scene {
     pub background: Color,
     pub items: Vec<Primitive>,
+    /// Which items belong to a topic, in the order of the items.
+    pub pieces: Vec<Piece>,
+}
+
+/// Items that are drawn for one topic.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub topic: TopicId,
+    /// The line to the topic, and not the topic itself.
+    pub is_line: bool,
+    pub items: Range<usize>,
 }
 
 impl Scene {
@@ -134,12 +146,14 @@ impl Scene {
             theme,
             layout,
             items: Vec::new(),
+            pieces: Vec::new(),
         };
         if sheet.is_diagram() {
             painter.diagram();
             return Scene {
                 background: theme.background,
                 items: painter.items,
+                pieces: painter.pieces,
             };
         }
         painter.grid();
@@ -147,16 +161,22 @@ impl Scene {
             painter.boundaries(node);
         }
         for node in layout.iter() {
-            painter.connector(node);
+            // A brace is there for all subtopics.
+            let owner = match node.link {
+                Link::Brace => node.parent.unwrap_or(node.id),
+                _ => node.id,
+            };
+            painter.piece(owner, true, |painter| painter.connector(node));
         }
         painter.relationship_lines();
         for node in layout.iter() {
-            painter.topic(node);
+            painter.piece(node.id, false, |painter| painter.topic(node));
         }
         painter.relationship_titles();
         Scene {
             background: theme.background,
             items: painter.items,
+            pieces: painter.pieces,
         }
     }
 
@@ -202,9 +222,24 @@ pub(crate) struct Painter<'a> {
     pub theme: &'a Theme,
     pub layout: &'a Layout,
     pub items: Vec<Primitive>,
+    pub pieces: Vec<Piece>,
 }
 
 impl Painter<'_> {
+    /// Remembers that what `draw` adds belongs to a topic.
+    pub fn piece(&mut self, topic: TopicId, is_line: bool, draw: impl FnOnce(&mut Self)) {
+        let start = self.items.len();
+        draw(self);
+        let items = start..self.items.len();
+        if !items.is_empty() {
+            self.pieces.push(Piece {
+                topic,
+                is_line,
+                items,
+            });
+        }
+    }
+
     pub fn stroke_path(&mut self, segments: Vec<Segment>, stroke: Option<Stroke>) {
         self.items.push(Primitive::Path {
             segments,

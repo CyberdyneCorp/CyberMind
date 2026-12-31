@@ -558,19 +558,6 @@ fn finding_a_hidden_topic_reveals_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn presenting_steps_through_branches_without_editing(cx: &mut TestAppContext) {
-    let (editor, cx) = open(cx);
-    let before = outline(&editor, cx);
-    run(&editor, Command::Present, cx);
-    cx.simulate_keystrokes("right");
-    let a = find(&editor, "A", cx);
-    editor.read_with(cx, |editor, _| assert_eq!(editor.focus, Some(a)));
-    cx.simulate_keystrokes("tab secondary-x right escape");
-    editor.read_with(cx, |editor, _| assert!(editor.slide.is_none()));
-    assert_eq!(outline(&editor, cx), before);
-}
-
-#[gpui::test]
 fn a_new_map_can_be_undone(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
     let before = outline(&editor, cx);
@@ -624,7 +611,7 @@ pub(super) fn run_every_command(
                     let valid = sheet.validate();
                     assert!(valid.is_ok(), "{:?} on {title:?}: {valid:?}", entry.command);
                 }
-                editor.slide = None;
+                editor.stage = None;
                 editor.dialog = None;
                 editor.zen = false;
                 editor.finish_editing(window, cx);

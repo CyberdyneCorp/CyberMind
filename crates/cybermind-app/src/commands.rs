@@ -76,6 +76,7 @@ pub enum Command {
     Assistant,
     Zen,
     Present,
+    PresentHere,
     Palette,
     Shortcuts,
     LinkSheet,
@@ -400,6 +401,12 @@ pub static COMMANDS: &[Entry] = &[
     global(C::Assistant, "Assistant", G::View, &["secondary-j"]),
     global(C::Zen, "Zen Mode", G::View, &["secondary-shift-f"]),
     global(C::Present, "Present", G::View, &["secondary-alt-p", "f5"]),
+    global(
+        C::PresentHere,
+        "Present from Selection",
+        G::View,
+        &["shift-f5"],
+    ),
     global(
         C::Palette,
         "Command Palette…",

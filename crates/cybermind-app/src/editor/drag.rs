@@ -88,7 +88,7 @@ impl Editor {
                     last: event.position,
                 }
             }
-            MouseButton::Right if self.slide.is_none() => {
+            MouseButton::Right => {
                 if let Some(id) = self.layout.topic_at(at) {
                     if !self.is_selected(id) && !self.is_opened(id) {
                         self.select(Selection::Topics(vec![id]), cx);
@@ -109,10 +109,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.slide.is_some() {
-            self.run(crate::commands::Command::Right, window, cx);
-            return;
-        }
         if let Some(id) = self.handle_at(at) {
             return self.toggle_collapsed(id, cx);
         }

@@ -13,6 +13,7 @@ use super::Editor;
 use super::book::Book;
 use super::dialogs::Dialog;
 use super::sharing::{Recent, Stored};
+use super::stage::Settings;
 use crate::platform::{self, OpenedFile, SavedFile};
 
 /// What is stored between runs, so closing the window or tab loses nothing.
@@ -29,6 +30,8 @@ pub struct Session {
     pub model: String,
     /// Other assistants may use the open map.
     pub live: bool,
+    /// How to present.
+    pub stage: Settings,
     /// The user does not want to look for updates at every start.
     pub skip_updates: bool,
     /// The open map, if several people edit it.
@@ -112,6 +115,7 @@ impl Editor {
             themes: self.themes.clone(),
             model: self.assistant.model.id.to_owned(),
             live: self.live.is_some(),
+            stage: self.stage_settings,
             skip_updates: !self.updates.automatic,
             shared: self.stored(),
             recent: self.sharing.recent.clone(),

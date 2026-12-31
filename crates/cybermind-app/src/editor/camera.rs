@@ -7,7 +7,6 @@ use std::rc::Rc;
 use web_time::Instant;
 
 use super::Editor;
-use crate::commands::Command;
 
 const MIN_ZOOM: f32 = 0.05;
 const MAX_ZOOM: f32 = 6.;
@@ -87,15 +86,14 @@ impl Editor {
     }
 
     pub(super) fn fit(&mut self, cx: &mut Context<Self>) {
-        let max_zoom = if self.slide.is_some() { 2. } else { 1.2 };
         let area = self.layout.bounds();
-        self.camera_goal = Some(Camera::fitting(area, self.viewport.get(), max_zoom));
+        self.camera_goal = Some(Camera::fitting(area, self.viewport.get(), 1.2));
         self.fitted = true;
         self.animated_at.get_or_insert_with(Instant::now);
         cx.notify();
     }
 
-    /// Panels, presentations and window resizing change the space for the map.
+    /// Panels and window resizing change the space for the map.
     pub(super) fn viewport_changed(&mut self, cx: &mut Context<Self>) {
         if self.fitted && !self.fit_pending {
             self.fit(cx);
@@ -246,66 +244,5 @@ impl Editor {
         let scene = Rc::new(Scene::build(sheet, self.theme(), &layout));
         self.scene = Some(scene.clone());
         scene
-    }
-
-    // ---- presenting ----------------------------------------------------
-
-    /// The whole map first, then every topic that has something to show.
-    fn slides(&self) -> Vec<Option<TopicId>> {
-        let sheet = self.current();
-        if sheet.is_diagram() {
-            return vec![None];
-        }
-        let has_children = |id: &TopicId| !sheet.topic(*id).children.is_empty();
-        let topics = sheet.all().into_iter().filter(|id| *id != sheet.root);
-        std::iter::once(None)
-            .chain(topics.filter(has_children).map(Some))
-            .collect()
-    }
-
-    pub(super) fn present(&mut self, cx: &mut Context<Self>) {
-        self.dialog = None;
-        self.title_edit = None;
-        self.show_slide(0, cx);
-    }
-
-    fn show_slide(&mut self, index: usize, cx: &mut Context<Self>) {
-        let slides = self.slides();
-        let index = index.min(slides.len() - 1);
-        self.slide = Some(index);
-        self.focus_on(slides[index], cx);
-    }
-
-    pub(super) fn slide_position(&self) -> Option<(usize, usize)> {
-        Some((self.slide? + 1, self.slides().len()))
-    }
-
-    /// Navigation keys turn pages while presenting. Returns whether the
-    /// command was used up.
-    pub(super) fn run_while_presenting(
-        &mut self,
-        command: Command,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let index = self.slide.unwrap_or(0);
-        match command {
-            Command::Right | Command::Down | Command::EditTitle | Command::AddSibling => {
-                self.show_slide(index + 1, cx)
-            }
-            Command::Left | Command::Up | Command::Delete => {
-                self.show_slide(index.saturating_sub(1), cx)
-            }
-            Command::GoToRoot => self.show_slide(0, cx),
-            Command::Cancel | Command::Present => {
-                self.slide = None;
-                self.focus_on(None, cx);
-                window.focus(&self.focus_handle, cx);
-            }
-            Command::ZoomIn | Command::ZoomOut | Command::ZoomReset | Command::Fit => return false,
-            // Everything else would edit the map unseen.
-            _ => {}
-        }
-        true
     }
 }

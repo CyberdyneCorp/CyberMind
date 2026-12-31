@@ -18,35 +18,43 @@ impl Painter<'_> {
             return self.sequence();
         }
         let layout = self.layout;
+        // A line comes with the shape it leads to.
+        let sheet = self.sheet;
+        let ends = |index: usize| sheet.relationships[index].to;
         let is_group = |node: &&Node| layout.boxes[&node.id].is_header();
         for node in layout.iter().filter(is_group) {
-            self.group(node);
+            self.piece(node.id, false, |painter| painter.group(node));
         }
         for index in 0..self.sheet.relationships.len() {
-            self.line(index);
+            self.piece(ends(index), true, |painter| painter.line(index));
         }
         for node in layout.iter().filter(|node| !is_group(node)) {
-            let style = &self.sheet.content(node.id).style;
-            let shape = layout.boxes[&node.id].shape;
-            if shape.is_sign() {
-                self.sign(node, shape, style.fill.unwrap_or(node.color));
-                continue;
-            }
-            let look = self.shape_look(node, shape, style);
-            self.outline(node, shape, &look);
-            if shape == Shape::Record {
-                self.rows(node, look.text);
-            }
-            self.inside(node, look.text);
+            self.piece(node.id, false, |painter| painter.node(node));
         }
         // Not under slanted sides.
         for index in 0..self.sheet.relationships.len() {
-            self.marks(index);
+            self.piece(ends(index), true, |painter| painter.marks(index));
         }
         for index in 0..self.sheet.relationships.len() {
-            self.label(index);
-            self.end_labels(index);
+            self.piece(ends(index), true, |painter| {
+                painter.label(index);
+                painter.end_labels(index);
+            });
         }
+    }
+
+    fn node(&mut self, node: &Node) {
+        let style = &self.sheet.content(node.id).style;
+        let shape = self.layout.boxes[&node.id].shape;
+        if shape.is_sign() {
+            return self.sign(node, shape, style.fill.unwrap_or(node.color));
+        }
+        let look = self.shape_look(node, shape, style);
+        self.outline(node, shape, &look);
+        if shape == Shape::Record {
+            self.rows(node, look.text);
+        }
+        self.inside(node, look.text);
     }
 
     pub(super) fn shape_look(&self, node: &Node, shape: Shape, style: &TopicStyle) -> Look {

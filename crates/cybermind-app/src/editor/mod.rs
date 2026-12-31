@@ -30,6 +30,10 @@ mod share_dialog;
 mod sharing;
 #[cfg(test)]
 mod sharing_tests;
+mod stage;
+#[cfg(test)]
+mod stage_tests;
+mod stage_view;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -72,6 +76,7 @@ use kanban::BoardView;
 use pictures::Images;
 use remote::Pending;
 use sharing::Sharing;
+use stage::Stage;
 use timeline::Timeline;
 use update::Updates;
 
@@ -226,8 +231,9 @@ pub struct Editor {
     show_inspector: bool,
     show_minimap: bool,
     zen: bool,
-    /// Current slide while presenting.
-    slide: Option<usize>,
+    /// Shown instead of everything else while presenting.
+    stage: Option<Stage>,
+    stage_settings: stage::Settings,
     dialog: Option<Dialog>,
     menu: Option<(gpui::Point<Pixels>, Menu)>,
     message: Option<String>,
@@ -360,7 +366,8 @@ impl Editor {
             show_inspector: true,
             show_minimap: true,
             zen: false,
-            slide: None,
+            stage: None,
+            stage_settings: session.stage,
             dialog: None,
             menu: None,
             message: None,
@@ -506,6 +513,7 @@ impl Editor {
         self.sheet = self.sheet.min(self.history.document().sheets.len() - 1);
         self.drop_stale_references();
         self.relayout(true);
+        self.restage();
         self.sync_fields(cx);
         cx.notify();
     }
@@ -835,8 +843,8 @@ impl Editor {
 
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
-        if self.slide.is_some() && self.run_while_presenting(command, window, cx) {
-            return;
+        if self.stage.is_some() {
+            return self.run_on_stage(command, window, cx);
         }
         if let Some(reason) = self.locked().filter(|_| command.changes_map()) {
             return self.show_message(reason, cx);
@@ -996,7 +1004,8 @@ impl Editor {
             }
             Command::Assistant => self.toggle_assistant(window, cx),
             Command::Zen => self.zen = !self.zen,
-            Command::Present => self.present(cx),
+            Command::Present => self.present(false, window, cx),
+            Command::PresentHere => self.present(true, window, cx),
 
             Command::AddSheet
             | Command::AddDiagram(_)

@@ -52,6 +52,15 @@ body {
   display: none;
 }
 
+/* While presenting. */
+:root:fullscreen {
+  --bar: 0rem;
+}
+
+:root:fullscreen #site-bar {
+  display: none;
+}
+
 .small-screen {
   display: none;
 }

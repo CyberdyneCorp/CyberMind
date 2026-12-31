@@ -9,7 +9,7 @@ use cybermind_update::{Installed, Place, Source};
 use futures::FutureExt;
 use futures::channel::{mpsc, oneshot};
 use futures::future::{BoxFuture, LocalBoxFuture};
-use gpui::{App, Application, PathPromptOptions};
+use gpui::{App, Application, PathPromptOptions, Window};
 use tokio::runtime::Runtime;
 
 use super::{LiveCall, OpenedFile, Release, SavedFile};
@@ -38,6 +38,10 @@ pub fn show_icon_in_dock() {
     unsafe {
         NSApplication::sharedApplication(main_thread).setApplicationIconImage(icon.as_deref())
     };
+}
+
+pub fn toggle_full_screen(window: &Window) {
+    window.toggle_fullscreen();
 }
 
 pub fn read_file(path: &Path) -> Result<OpenedFile> {

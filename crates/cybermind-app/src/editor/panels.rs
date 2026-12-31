@@ -28,7 +28,19 @@ impl Render for Editor {
         let palette = self.palette();
         self.style_fields(palette, cx);
         self.update_window_title(window);
-        let plain = self.zen || self.slide.is_some();
+        let root = div()
+            .key_context(EDITOR_CONTEXT)
+            .on_action(cx.listener(Self::on_run))
+            .size_full()
+            .font_family(cybermind_core::font::FAMILY)
+            .text_size(px(13.))
+            .line_height(px(18.));
+        if self.stage.is_some() {
+            return root
+                .child(self.render_stage(window, cx))
+                .children(self.render_message(palette));
+        }
+        let plain = self.zen;
         let map = match (&self.timeline, &self.board) {
             (Some(timeline), _) => self.render_timeline(timeline, cx).into_any_element(),
             (_, Some(board)) => self.render_board(board, cx).into_any_element(),
@@ -54,8 +66,7 @@ impl Render for Editor {
             .children(self.render_pending(palette, cx))
             .when(!plain && show_minimap, |map| {
                 map.child(self.render_minimap(palette, cx))
-            })
-            .children(self.render_slide_bar(palette, cx));
+            });
         let middle = div()
             .flex()
             .flex_1()
@@ -71,16 +82,9 @@ impl Render for Editor {
             .when(!plain && self.assistant.open, |middle| {
                 middle.child(self.render_assistant(cx))
             });
-        div()
-            .key_context(EDITOR_CONTEXT)
-            .on_action(cx.listener(Self::on_run))
-            .on_drop(cx.listener(Self::files_dropped))
-            .size_full()
+        root.on_drop(cx.listener(Self::files_dropped))
             .flex()
             .flex_col()
-            .font_family(cybermind_core::font::FAMILY)
-            .text_size(px(13.))
-            .line_height(px(18.))
             .text_color(palette.text)
             .bg(palette.panel)
             .when(!plain, |root| root.child(self.render_toolbar(palette, cx)))
@@ -575,70 +579,6 @@ impl Editor {
                 }),
             )
             .child(picture.size_full())
-    }
-
-    fn render_slide_bar(
-        &self,
-        palette: Palette,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let (current, count) = self.slide_position()?;
-        let run = |command: Command| {
-            cx.listener(
-                move |this: &mut Self,
-                      _: &gpui::ClickEvent,
-                      window: &mut Window,
-                      cx: &mut Context<Self>| {
-                    this.run(command, window, cx);
-                },
-            )
-        };
-        let bar = div()
-            .id("slides")
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .p(px(5.))
-            .rounded(px(10.))
-            .bg(palette.raised)
-            .border_1()
-            .border_color(palette.border)
-            .occlude()
-            .child(icon_button(
-                "previous",
-                "chevron-left",
-                "Previous",
-                false,
-                palette,
-                run(Command::Left),
-            ))
-            .child(div().px(px(6.)).child(format!("{current} / {count}")))
-            .child(icon_button(
-                "next",
-                "chevron-right",
-                "Next",
-                false,
-                palette,
-                run(Command::Right),
-            ))
-            .child(icon_button(
-                "stop",
-                "x",
-                "End Presentation",
-                false,
-                palette,
-                run(Command::Cancel),
-            ));
-        Some(
-            div()
-                .absolute()
-                .bottom(px(18.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(bar),
-        )
     }
 
     fn render_menu(&self, palette: Palette, cx: &Context<Self>) -> Option<AnyElement> {

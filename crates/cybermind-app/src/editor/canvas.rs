@@ -151,9 +151,6 @@ impl Editor {
     /// Selection, handles and drag feedback, in map coordinates.
     fn overlay(&self) -> Vec<Primitive> {
         let mut items = Vec::new();
-        if self.slide.is_some() {
-            return items;
-        }
         let accent = self.accent();
         let unit = 1. / self.camera.zoom;
         let frame = |rect: Rect, by: f32, width: f32| Primitive::Rect {
