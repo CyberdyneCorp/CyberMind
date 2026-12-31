@@ -417,6 +417,10 @@ pub struct Topic {
     /// Centre of a floating topic, or of a shape that was placed by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<(f32, f32)>,
+    /// Centre of a topic that was moved by hand but keeps its parent, seen from
+    /// the centre of the parent. Only used by maps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<(f32, f32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<Boundary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -437,6 +441,10 @@ pub struct Relationship {
     pub start: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub end: String,
+    /// Where the middle of a line that was bent by hand is, seen from the
+    /// middle between its topics. Only used by maps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend: Option<(f32, f32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<Arc<Original>>,
 }
@@ -475,6 +483,8 @@ pub struct TopicTree {
     pub content: Content,
     /// Only used by diagrams.
     pub position: Option<(f32, f32)>,
+    /// Only used by maps, below the top of the tree.
+    pub offset: Option<(f32, f32)>,
     pub children: Vec<TopicTree>,
     /// Titled frames.
     pub boundaries: Vec<Span<String>>,
@@ -784,6 +794,7 @@ impl Sheet {
             copy_of: Some(id),
             content: topic.content.clone(),
             position: topic.position,
+            offset: topic.offset,
             children: topic.children.iter().map(|c| self.tree(*c)).collect(),
             boundaries: topic
                 .boundaries
@@ -933,6 +944,7 @@ impl Sheet {
             children,
             content: tree.content,
             position: tree.position.filter(|_| self.diagram.is_some()),
+            offset: tree.offset.filter(|_| self.diagram.is_none()),
             boundaries,
             summaries,
         };
@@ -962,6 +974,7 @@ impl Sheet {
         if let Some(topic) = self.topic_mut(id) {
             topic.parent = Some(parent);
             topic.position = topic.position.filter(|_| in_diagram);
+            topic.offset = None;
         }
         if let Some(topic) = self.topic_mut(parent) {
             let index = index.min(topic.children.len());
@@ -974,6 +987,7 @@ impl Sheet {
         if let Some(topic) = self.topic_mut(id) {
             topic.parent = None;
             topic.position = Some(position);
+            topic.offset = None;
         }
         self.floating.push(id);
     }
@@ -1132,6 +1146,17 @@ impl Sheet {
         true
     }
 
+    /// Moves a topic with everything below it and keeps its parent. Without an
+    /// offset it goes back to its automatic place.
+    pub fn move_beside_parent(&mut self, id: TopicId, offset: Option<(f32, f32)>) -> bool {
+        let has_parent = self.get(id).is_some_and(|topic| topic.parent.is_some());
+        if self.is_diagram() || !has_parent {
+            return false;
+        }
+        self.topic_mut(id).expect("topic exists").offset = offset;
+        true
+    }
+
     /// Puts a new topic between `id` and its parent.
     pub fn insert_parent(&mut self, id: TopicId, content: Content) -> Option<TopicId> {
         let parent = self.get(id)?.parent?;
@@ -1140,7 +1165,9 @@ impl Sheet {
             content,
             ..Default::default()
         };
+        let offset = self.topic(id).offset;
         let inserted = self.insert(parent, index, tree);
+        self.move_beside_parent(inserted, offset);
         // Boundaries and summaries go on with the new topic, or those that
         // cover only `id` would go away.
         let above = self.topic_mut(parent)?;
@@ -1294,7 +1321,7 @@ impl Sheet {
                 id.0
             );
             ensure!(
-                topic.position.is_none_or(is_finite),
+                topic.position.is_none_or(is_finite) && topic.offset.is_none_or(is_finite),
                 "topic {} has an invalid position",
                 id.0
             );
@@ -1314,6 +1341,8 @@ impl Sheet {
             self.relationships.iter().all(linked),
             "a relationship points to a missing topic"
         );
+        let mut bends = self.relationships.iter().filter_map(|line| line.bend);
+        ensure!(bends.all(is_finite), "a relationship has an invalid bend");
         ensure!(
             self.diagram.is_none() || self.is_sound_diagram(),
             "the diagram has parts that only maps can have"

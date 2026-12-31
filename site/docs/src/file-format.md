@@ -24,7 +24,7 @@ A `.cybermind` file is JSON in UTF-8. You can read it, compare versions of it, a
 | `topics` | All topics of the sheet, as a flat list |
 | `next_id` | Higher than every number in use |
 | `floating` | Numbers of the floating topics |
-| `relationships` | Lines: `from`, `to` and `title`. In diagrams also `style`, and `start` and `end` for the texts at the ends |
+| `relationships` | Lines: `from`, `to` and `title`. In diagrams also `style`, and `start` and `end` for the texts at the ends. In maps also `bend`: where the middle of a line bent by hand is, seen from the middle between its topics |
 | `structure` | `mind-map`, `logic-right`, `logic-left`, `brace`, `org-down`, `org-up`, `tree`, `timeline`, `fishbone`, `table` or `matrix` |
 | `theme` | `aurora`, `midnight`, `neon`, `paper`, `mono`, `ocean`, `sunset`, `forest`, `blueprint` or `candy` |
 | `own_theme` | A theme made by the user, used instead |
@@ -51,6 +51,7 @@ Only `id` is needed. Fields that are empty are left out.
 | `structure` | Structure of this branch |
 | `collapsed` | Hides the subtopics |
 | `position` | Centre of a floating topic, or of a shape placed by hand |
+| `offset` | Centre of a topic that was moved by hand, seen from the centre of its parent. Only in maps |
 | `boundaries` | Frames: `first` and `last` subtopic, and `title` |
 | `summaries` | Brackets: `first` and `last` subtopic, and the number of the summary `topic` |
 | `rows` | Attributes of an entity or members of a class |

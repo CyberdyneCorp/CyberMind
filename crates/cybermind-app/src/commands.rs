@@ -85,6 +85,8 @@ pub enum Command {
     AddRemark,
     AddActivation,
     AddBranch,
+    Detach,
+    ArrangeAutomatically,
     MoveLeft,
     MoveRight,
     TidyUp,
@@ -269,6 +271,13 @@ pub static COMMANDS: &[Entry] = &[
     ),
     on_map(C::MoveUp, "Move Up", G::Topic, &["alt-up"]),
     on_map(C::MoveDown, "Move Down", G::Topic, &["alt-down"]),
+    on_map(C::Detach, "Detach from Parent", G::Topic, &[]),
+    on_map(
+        C::ArrangeAutomatically,
+        "Back to Automatic Place",
+        G::Topic,
+        &[],
+    ),
     on_map(C::SortChildren, "Sort Subtopics A–Z", G::Topic, &[]),
     on_map(C::TurnIntoFlowchart, "Turn Into Flowchart", G::Topic, &[]),
     on_map(C::AddLane, "Add Lane", G::Diagram, &["alt-n"]),
@@ -515,6 +524,8 @@ impl Command {
                 | C::AddParent
                 | C::Summary
                 | C::SortChildren
+                | C::Detach
+                | C::ArrangeAutomatically
                 | C::ToggleCollapse
                 | C::CollapseAll
                 | C::ExpandAll
@@ -532,7 +543,8 @@ impl Command {
             C::Boundary | C::DeleteSingle => !kind.groups().is_empty(),
             C::AddRow => kind.has_rows(),
             C::MoveUp | C::MoveDown => kind.has_rows() || is_sequence,
-            C::AddRemark | C::AddActivation | C::AddBranch => is_sequence,
+            C::AddRemark | C::AddActivation => is_sequence,
+            C::AddBranch => is_sequence || kind == Kind::Flowchart,
             // The order says where everything is.
             C::TidyUp | C::Align(_) => !is_sequence,
             _ => !only_map,
@@ -628,8 +640,8 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(bindings);
 }
 
-/// The macOS menu bar.
-pub fn menus(can_share: bool) -> Vec<Menu> {
+/// The macOS menu bar, with the commands that do something in this kind of sheet.
+pub fn menus(can_share: bool, kind: Option<Kind>) -> Vec<Menu> {
     let groups = [
         ("File", G::File),
         ("Edit", G::Edit),
@@ -642,9 +654,12 @@ pub fn menus(can_share: bool) -> Vec<Menu> {
     std::iter::once(app)
         .chain(groups.map(|(name, group)| {
             let entries = COMMANDS.iter().filter(move |entry| {
-                entry.group == group && (can_share || !entry.command.is_for_sharing())
+                let is_offered = can_share || !entry.command.is_for_sharing();
+                entry.group == group && is_offered && entry.command.fits(kind)
             });
-            Menu::new(name).items(entries.map(|e| MenuItem::action(e.name, Run(e.command))))
+            let items = entries.map(|e| MenuItem::action(e.command.name(kind), Run(e.command)));
+            Menu::new(name).items(items)
         }))
+        .filter(|menu| !menu.items.is_empty())
         .collect()
 }

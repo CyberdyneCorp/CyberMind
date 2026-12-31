@@ -221,3 +221,126 @@ fn labels_are_the_columns_of_a_matrix() {
     }
     assert_eq!(empty.columns(empty.root), ["Mon", "Tue"]);
 }
+
+fn trip(structure: Structure) -> (Sheet, [TopicId; 3]) {
+    let travel = TopicTree::new("Travel").with(["Train", "Tickets"].map(TopicTree::new));
+    let topics = [TopicTree::new("Plan"), TopicTree::new("Pack"), travel];
+    let mut sheet = Sheet::from_tree("t", TopicTree::new("Weekend trip").with(topics));
+    sheet.structure = structure;
+    let children = sheet.topic(sheet.root).children.clone();
+    (sheet, children.try_into().unwrap())
+}
+
+fn compute(sheet: &Sheet) -> Layout {
+    Layout::compute(sheet, sheet.look(), None)
+}
+
+#[test]
+fn what_a_topic_shows_does_not_send_others_to_the_other_side() {
+    let (mut sheet, topics) = trip(Structure::MindMap);
+    let sides = |sheet: &Sheet| topics.map(|id| compute(sheet).nodes[&id].rect.x > 0.);
+    let before = sides(&sheet);
+    assert_eq!(before, [true, true, false]);
+    let callout = Callout {
+        title: "a remark that goes on for a while ".repeat(6),
+        original: None,
+    };
+    sheet.edit(topics[0], |content| {
+        content.callouts = vec![callout; 3];
+        content.labels = vec!["label".into()];
+        content.title = "Plan ".repeat(60);
+    });
+    assert_eq!(sides(&sheet), before);
+    sheet.edit(topics[2], |content| content.collapsed = true);
+    assert_eq!(sides(&sheet), before);
+}
+
+#[test]
+fn a_topic_moved_by_hand_takes_only_its_branch_along() {
+    for structure in Structure::ALL {
+        let (mut sheet, [plan, pack, travel]) = trip(structure);
+        let before = compute(&sheet);
+        let below = sheet.topic(travel).children.clone();
+        if !before.nodes[&travel].is_movable() {
+            continue;
+        }
+        let place = before.nodes[&travel].rect.center();
+        let root = before.nodes[&sheet.root].rect.center();
+        // A little further, so nothing turns around.
+        let offset = (place.x - root.x + 10., place.y - root.y + 20.);
+        assert!(sheet.move_beside_parent(travel, Some(offset)));
+        sheet.validate().unwrap();
+        let after = compute(&sheet);
+        for id in [sheet.root, plan, pack] {
+            assert_eq!(
+                after.nodes[&id].rect, before.nodes[&id].rect,
+                "{structure:?}"
+            );
+        }
+        for id in below.into_iter().chain([travel]) {
+            let (old, new) = (
+                before.nodes[&id].rect.center(),
+                after.nodes[&id].rect.center(),
+            );
+            assert!(old.offset(10., 20.).distance(new) < 0.1, "{structure:?}");
+        }
+        assert!(matches!(after.nodes[&travel].link, layout::Link::Side(_)));
+        // Every kind of line can be drawn.
+        let scene = Scene::build(&sheet, sheet.look(), &after);
+        assert!(scene.bounds().w.is_finite());
+    }
+}
+
+#[test]
+fn a_branch_turns_around_on_the_other_side() {
+    let (mut sheet, [.., travel]) = trip(Structure::LogicRight);
+    sheet.move_beside_parent(travel, Some((-300., 40.)));
+    let layout = compute(&sheet);
+    let topic = &layout.nodes[&travel];
+    assert_eq!(topic.link, layout::Link::Side(layout::Dir::Left));
+    for child in &sheet.topic(travel).children {
+        assert!(layout.nodes[child].rect.right() < topic.rect.x);
+    }
+}
+
+#[test]
+fn relationships_go_around_other_topics() {
+    for structure in [
+        Structure::LogicRight,
+        Structure::MindMap,
+        Structure::OrgDown,
+    ] {
+        let (mut sheet, [plan, pack, travel]) = trip(structure);
+        sheet.relate(plan, travel);
+        sheet.relationships[0].title = "Book after planning".into();
+        let layout = compute(&sheet);
+        let curve = layout.relationship(&sheet, 0).unwrap();
+        let title = layout::title_area("Book after planning", scene::bezier(&curve, 0.5)).unwrap();
+        for id in [pack, sheet.root] {
+            let rect = layout.nodes[&id].rect;
+            assert!(
+                !rect.intersects(&title),
+                "{structure:?}: the title covers a topic"
+            );
+            let struck = (0..=50).any(|i| rect.contains(scene::bezier(&curve, i as f32 / 50.)));
+            assert!(!struck, "{structure:?}: the line crosses a topic");
+        }
+    }
+}
+
+#[test]
+fn relationships_bent_by_hand_stay_bent() {
+    let (mut sheet, [plan, _, travel]) = trip(Structure::LogicRight);
+    sheet.relate(plan, travel);
+    sheet.relationships[0].bend = Some((150., -30.));
+    for structure in Structure::ALL {
+        sheet.structure = structure;
+        let layout = compute(&sheet);
+        let middle = scene::bezier(&layout.relationship(&sheet, 0).unwrap(), 0.5);
+        let bend = layout.bend_to(&sheet.relationships[0], middle).unwrap();
+        assert!(
+            bend.distance(Point { x: 150., y: -30. }) < 0.1,
+            "{structure:?}"
+        );
+    }
+}

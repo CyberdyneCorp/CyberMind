@@ -40,6 +40,32 @@ pub fn show_icon_in_dock() {
     };
 }
 
+/// GPUI does not know what menus call these keys, and macOS then shows the
+/// first letter of their names: "T" for Tab.
+#[cfg(target_os = "macos")]
+const KEYS_IN_MENUS: [(&str, &str); 2] = [("tab", "\t"), ("enter", "\r")];
+
+/// Corrects the keys that the menu bar shows. For after every change of it.
+#[cfg(target_os = "macos")]
+pub fn name_keys_in_menus() {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSString;
+
+    let bar =
+        MainThreadMarker::new().and_then(|main| NSApplication::sharedApplication(main).mainMenu());
+    let menus = bar.iter().flat_map(|bar| bar.itemArray());
+    let items = menus
+        .filter_map(|menu| menu.submenu())
+        .flat_map(|menu| menu.itemArray());
+    for item in items {
+        let key = item.keyEquivalent().to_string();
+        if let Some((_, symbol)) = KEYS_IN_MENUS.iter().find(|(name, _)| *name == key) {
+            item.setKeyEquivalent(&NSString::from_str(symbol));
+        }
+    }
+}
+
 pub fn toggle_full_screen(window: &Window) {
     window.toggle_fullscreen();
 }

@@ -13,6 +13,8 @@ use crate::shapes::port;
 
 /// Between lines that meet the same side of a shape.
 const PORT_GAP: f32 = 16.;
+/// Between the bend of a line and the lane below it.
+const GATE: f32 = 6.;
 /// Length of an arrowhead, and radius of a circle at the end of a line.
 pub(super) const ARROW: f32 = 10.;
 pub(super) const RING: f32 = 4.5;
@@ -36,6 +38,9 @@ pub struct Route {
     at: f32,
     /// For connectors that lead back to their shape.
     round: Option<usize>,
+    /// How far above its shapes the line has to be straight, because it goes
+    /// through the titles of their lanes there.
+    gates: (Option<f32>, Option<f32>),
 }
 
 /// A connector ready to be painted.
@@ -49,15 +54,6 @@ pub struct Drawn {
 }
 
 impl Dir {
-    fn opposite(self) -> Dir {
-        match self {
-            Dir::Right => Dir::Left,
-            Dir::Left => Dir::Right,
-            Dir::Down => Dir::Up,
-            Dir::Up => Dir::Down,
-        }
-    }
-
     /// Away from a shape on this side.
     fn vector(self) -> Point {
         match self {
@@ -123,8 +119,27 @@ pub(super) fn routes(
             routes[*index].at = if turned { 1. - along } else { along };
         }
     }
+    for (route, line) in routes.iter_mut().zip(&sheet.relationships) {
+        route.gates = (
+            gate(sheet, layout, line.from, line.to),
+            gate(sheet, layout, line.to, line.from),
+        );
+    }
     share_sides(sheet, &mut routes);
     routes
+}
+
+/// How far above a shape its lane begins, for lines from outside of the lane.
+fn gate(sheet: &Sheet, layout: &Layout, inside: TopicId, outside: TopicId) -> Option<f32> {
+    let lane = sheet
+        .ancestors(inside)
+        .into_iter()
+        .find(|id| sheet.is_lane(*id))?;
+    if sheet.is_ancestor(lane, outside) {
+        return None;
+    }
+    let top = |id: TopicId| layout.nodes.get(&id).map(|node| node.rect.y);
+    Some(top(inside)? - top(lane)? + GATE)
 }
 
 fn progress(from: Point, to: Point, flow: Dir) -> f32 {
@@ -242,6 +257,7 @@ impl Route {
         let mut points = vec![start.offset(from_mark.x, from_mark.y)];
         points.extend(bends);
         points.push(end.offset(to_mark.x, to_mark.y));
+        self.pass_titles(&mut points, (leave, from.0), (arrive, to.0));
 
         let horizontal = leave.is_horizontal();
         let segments = match line.style.route {
@@ -270,6 +286,25 @@ impl Route {
             end: (end, directions.1),
             label,
         })
+    }
+
+    /// Lets a line that comes into a lane from above bend before the title of
+    /// the lane, not in it.
+    fn pass_titles(&self, points: &mut Vec<Point>, from: (Dir, Rect), to: (Dir, Rect)) {
+        let above = |(side, rect): (Dir, Rect), gate: Option<f32>| {
+            gate.filter(|_| side == Dir::Up).map(|gate| rect.y - gate)
+        };
+        if let Some(y) = above(to, self.gates.1)
+            && points[points.len() - 2].y < y
+        {
+            let x = points[points.len() - 1].x;
+            points.insert(points.len() - 1, pt(x, y));
+        }
+        if let Some(y) = above(from, self.gates.0)
+            && points[1].y < y
+        {
+            points.insert(1, pt(points[0].x, y));
+        }
     }
 
     fn draw_loop(

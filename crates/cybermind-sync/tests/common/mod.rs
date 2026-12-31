@@ -184,6 +184,7 @@ pub fn full_map() -> Sheet {
     topic.boundaries[1].original = original("frame");
     topic.summaries[0].original = original("summary");
     sheet.edit(b, |content| *content = full_content(floating));
+    sheet.move_beside_parent(a1, Some((-120.5, 33.)));
     let links = [
         Target::Address("https://example.org/?a=\"b\"".into()),
         Target::Sheet { sheet: 77 },
@@ -205,6 +206,7 @@ pub fn full_map() -> Sheet {
         style: Connector::REMARK,
         start: "0..*".into(),
         end: "1".into(),
+        bend: Some((12.5, -40.)),
         original: original("line"),
     };
     sheet.structure = Structure::OrgDown;

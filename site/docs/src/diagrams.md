@@ -20,6 +20,7 @@ own; the rest of this page is about the other five.
 |---|---|
 | Add the next shape, already connected | <kbd>Tab</kbd>. With a group selected, it adds a separate shape inside the group, and in state diagrams a connected one |
 | Add another one after the same shape | <kbd>Enter</kbd> |
+| Add another branch to a decision in a flowchart | Select it and press <kbd>Alt</kbd>+<kbd>E</kbd> |
 | Add a separate shape | Double-click empty space |
 | Connect two shapes | Drag from a dot around the first to the second, or select both and press <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> |
 | Connect to a new shape | Drag from a dot and drop on empty space |

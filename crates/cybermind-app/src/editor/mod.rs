@@ -193,6 +193,10 @@ pub struct Editor {
     /// Show only this branch.
     focus: Option<TopicId>,
     title_edit: Option<TitleEdit>,
+    /// The kind of sheet that the menu bar is for.
+    menus_for: Option<Kind>,
+    /// What the Alt key is called on this system.
+    alt_key: &'static str,
     /// Waiting for a click on the topic to connect this one to.
     connecting: Option<(Connect, TopicId)>,
     drag: Drag,
@@ -340,6 +344,8 @@ impl Editor {
             selection,
             focus: None,
             title_edit: None,
+            menus_for: None,
+            alt_key: crate::ui::alt_key(cx),
             connecting: None,
             drag: Drag::None,
             hovered: None,
@@ -515,6 +521,7 @@ impl Editor {
         self.sheet = self.sheet.min(self.history.document().sheets.len() - 1);
         self.drop_stale_references();
         self.relayout(true);
+        self.follow_card(cx);
         self.restage();
         self.sync_fields(cx);
         cx.notify();
@@ -723,6 +730,7 @@ impl Editor {
             equation: false,
             _events: events,
         });
+        self.bring_into_view(id);
         cx.notify();
     }
 
@@ -779,6 +787,7 @@ impl Editor {
             InputEvent::Changed => {
                 let text = input.read(cx).text().to_owned();
                 self.edit_merged(&key, cx, |sheet| sheet.edit(id, |c| c.title = text));
+                self.bring_into_view(id);
             }
             InputEvent::Cancel => {
                 let original = edit.original.clone();
@@ -840,6 +849,10 @@ impl Editor {
     // ---- commands ------------------------------------------------------
 
     fn on_run(&mut self, action: &Run, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu bar has keys such as Tab, which also work outside of the map.
+        if self.dialog.is_some() && !action.0.entry().global {
+            return;
+        }
         self.run(action.0, window, cx);
     }
 
@@ -940,7 +953,9 @@ impl Editor {
             Command::Boundary if in_diagram => self.group_shapes(window, cx),
             Command::AddRemark => self.add_remark(window, cx),
             Command::AddActivation => self.add_activation(cx),
-            Command::AddBranch => self.add_branch(window, cx),
+            Command::AddBranch if is_sequence => self.add_branch(window, cx),
+            // Another way on from the same shape.
+            Command::AddBranch => self.add_shape(Command::AddChild, window, cx),
             Command::MoveUp | Command::MoveDown if is_sequence => {
                 self.move_steps(command == Command::MoveDown, cx)
             }
@@ -960,6 +975,8 @@ impl Editor {
             Command::Boundary => self.add_boundary(cx),
             Command::MoveUp => self.move_among_siblings(-1, cx),
             Command::MoveDown => self.move_among_siblings(1, cx),
+            Command::Detach => self.detach_selected(cx),
+            Command::ArrangeAutomatically => self.arrange_automatically(cx),
             Command::SortChildren => {
                 if let Some(id) = self.primary() {
                     self.edit(cx, |sheet| sheet.sort_children(id));
@@ -1180,6 +1197,63 @@ impl Editor {
         if let Some(target) = target.filter(|target| *target <= last) {
             self.edit(cx, |sheet| sheet.move_to(id, parent, target));
         }
+    }
+
+    /// Sets the selected topics free where they are.
+    fn detach_selected(&mut self, cx: &mut Context<Self>) {
+        let sheet = self.current();
+        let mut ids = sheet.topmost(self.topics());
+        ids.retain(|id| sheet.topic(*id).parent.is_some());
+        if ids.is_empty() {
+            return self.show_message("Select a topic that has a parent", cx);
+        }
+        let layout = self.layout.clone();
+        self.edit(cx, |sheet| {
+            for id in &ids {
+                if let Some(node) = layout.nodes.get(id) {
+                    let center = node.rect.center();
+                    sheet.move_floating(*id, (center.x, center.y));
+                }
+            }
+        });
+    }
+
+    /// Whether the selection has something that was moved or bent by hand.
+    fn is_placed_by_hand(&self) -> bool {
+        let sheet = self.current();
+        match &self.selection {
+            Selection::Relationship(index) => sheet.relationships[*index].bend.is_some(),
+            Selection::Topics(ids) => ids.iter().any(|id| sheet.topic(*id).offset.is_some()),
+            _ => false,
+        }
+    }
+
+    /// Whether a command of the context menu can do something with the selection.
+    fn applies(&self, command: Command) -> bool {
+        match command {
+            Command::ArrangeAutomatically => self.is_placed_by_hand(),
+            Command::Detach => {
+                let id = self.primary();
+                id.is_some_and(|id| self.current().topic(id).parent.is_some())
+            }
+            _ => true,
+        }
+    }
+
+    fn arrange_automatically(&mut self, cx: &mut Context<Self>) {
+        if !self.is_placed_by_hand() {
+            return self.show_message("Select a topic or line that was moved by hand", cx);
+        }
+        let selection = self.selection.clone();
+        self.edit(cx, |sheet| match selection {
+            Selection::Relationship(index) => sheet.relationships[index].bend = None,
+            Selection::Topics(ids) => {
+                for id in ids {
+                    sheet.move_beside_parent(id, None);
+                }
+            }
+            _ => {}
+        });
     }
 
     fn toggle_collapse(&mut self, cx: &mut Context<Self>) {

@@ -28,6 +28,10 @@ impl Render for Editor {
         let palette = self.palette();
         self.style_fields(palette, cx);
         self.update_window_title(window);
+        if self.menus_for != self.kind() {
+            self.menus_for = self.kind();
+            crate::show_menus(self.menus_for, cx);
+        }
         let root = div()
             .key_context(EDITOR_CONTEXT)
             .on_action(cx.listener(Self::on_run))
@@ -617,6 +621,8 @@ impl Editor {
             &[
                 Command::ToggleCollapse,
                 Command::SortChildren,
+                Command::Detach,
+                Command::ArrangeAutomatically,
                 Command::FocusBranch,
                 Command::TurnIntoFlowchart,
             ],
@@ -629,7 +635,7 @@ impl Editor {
             &[Command::CopyStyle, Command::PasteStyle, Command::ResetStyle],
             &[Command::Delete],
         ];
-        const ON_LINE: &[&[Command]] = &[&[Command::Delete]];
+        const ON_LINE: &[&[Command]] = &[&[Command::ArrangeAutomatically], &[Command::Delete]];
         const ON_ROW: &[&[Command]] = &[
             &[Command::AddRow, Command::MoveUp, Command::MoveDown],
             &[Command::Delete],
@@ -667,8 +673,9 @@ impl Editor {
         };
         let kind = self.kind();
         let fitting = groups.iter().map(|group| {
-            let commands = group.iter().copied();
-            let commands = commands.filter(|command| command.fits(kind) && self.offers(*command));
+            let commands = group.iter().copied().filter(|command| {
+                command.fits(kind) && self.offers(*command) && self.applies(*command)
+            });
             commands.collect::<Vec<_>>()
         });
         let groups: Vec<Vec<Command>> = fitting.filter(|group| !group.is_empty()).collect();

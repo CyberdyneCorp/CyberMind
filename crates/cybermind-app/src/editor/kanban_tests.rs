@@ -340,3 +340,36 @@ fn boards_without_tasks_and_of_diagrams(cx: &mut TestAppContext) {
     run(&editor, Command::PreviousSheet, cx);
     assert!(editor.read_with(cx, |editor, _| editor.board.is_none()));
 }
+
+#[gpui::test]
+fn a_card_that_changes_its_column_stays_in_view(cx: &mut TestAppContext) {
+    let tasks = (1..=5).map(|priority| {
+        let mut tree = task(&format!("P{priority}"), false, &[]);
+        tree.content.markers.priority = Some(priority);
+        tree
+    });
+    let tree = TopicTree::new("Root").with(tasks);
+    let (editor, cx) = open_sheet(Sheet::from_tree("Test", tree), cx);
+    run(&editor, Command::GroupCards(Grouping::Priority), cx);
+    cx.simulate_resize(gpui::size(px(900.), px(500.)));
+    settle(&editor, cx);
+    run(&editor, Command::GoToRoot, cx);
+    let first = find(&editor, "P1", cx);
+    editor.update(cx, |editor, cx| {
+        assert_eq!(editor.primary(), Some(first));
+        editor.edit(cx, |sheet| {
+            sheet.edit(first, |content| content.markers.priority = Some(5));
+        });
+    });
+    settle(&editor, cx);
+    let cards = editor.read_with(cx, |editor, _| editor.cards_on_screen());
+    let (_, _, card) = cards
+        .into_iter()
+        .find(|(_, title, _)| title == "P1")
+        .unwrap();
+    let board = editor.read_with(cx, |editor, _| editor.board.as_ref().unwrap().bounds());
+    assert!(
+        card.left() >= board.left() && card.right() <= board.right(),
+        "{card:?} {board:?}"
+    );
+}

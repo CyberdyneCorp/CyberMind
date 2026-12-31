@@ -13,6 +13,10 @@ A relationship is a line between any two topics.
 
 Double-click the line to give it a title. Select it and press <kbd>Delete</kbd> to remove it.
 
+The line goes around topics that are in its way. Drag the line or its title to bend it yourself. It keeps the bend when the
+map changes its structure, and in saved files and exports. **Back to Automatic Place** in its menu undoes that. XMind files do
+not keep the bend.
+
 ## Boundaries
 
 A boundary is a frame around neighbouring topics with the same parent. Select them and press <kbd>Alt</kbd>+<kbd>B</kbd>.

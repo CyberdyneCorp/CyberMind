@@ -1,6 +1,9 @@
 //! Mouse interaction with the map: selecting, panning and rearranging topics.
 
-use cybermind_core::scene::{bezier, relationship_curve};
+use std::rc::Rc;
+
+use cybermind_core::layout::title_area;
+use cybermind_core::scene::bezier;
 use cybermind_core::topic_box::Icon;
 use cybermind_core::{Point, Rect, TopicId, TopicTree};
 use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window};
@@ -45,6 +48,15 @@ pub enum Drag {
     },
     /// The size of the image in a topic.
     Image(Stretch),
+    /// The middle of a relationship of a map.
+    Bend {
+        index: usize,
+        start: gpui::Point<Pixels>,
+        /// From the pointer to the middle of the line.
+        grip: Point,
+        /// The new bend, once the drag has really begun.
+        to: Option<Point>,
+    },
 }
 
 /// Whether the pointer has moved enough for a drag.
@@ -136,6 +148,13 @@ impl Editor {
             self.select(Selection::Relationship(index), cx);
             if event.click_count == 2 {
                 self.edit_caption(window, cx);
+            } else if let Some(middle) = self.middle_of(index) {
+                self.drag = Drag::Bend {
+                    index,
+                    start: event.position,
+                    grip: middle.offset(-at.x, -at.y),
+                    to: None,
+                };
             }
             return;
         }
@@ -308,9 +327,23 @@ impl Editor {
             Drag::Topics(carried) => {
                 if carried.at.is_some() || is_far(carried.start, position) {
                     let carried = carried.clone();
-                    self.topics_dragged(carried, at, cx);
+                    self.topics_dragged(carried, at, event.modifiers.alt, cx);
                 }
                 return;
+            }
+            Drag::Bend {
+                index,
+                start,
+                grip,
+                to,
+            } => {
+                if to.is_some() || is_far(*start, position) {
+                    let middle = at.offset(grip.x, grip.y);
+                    let line = &self.history.document().sheets[self.sheet].relationships[*index];
+                    *to = self.layout.bend_to(line, middle);
+                    let (index, bend) = (*index, *to);
+                    self.show_bend(index, bend);
+                }
             }
         }
         cx.notify();
@@ -323,6 +356,13 @@ impl Editor {
             Drag::Shapes(shapes) => self.shapes_dropped(shapes, cx),
             Drag::Topics(carried) => self.topics_dropped(carried, cx),
             Drag::Image(stretch) => self.edit(cx, |sheet| stretch.apply(sheet)),
+            Drag::Bend {
+                index,
+                to: Some(bend),
+                ..
+            } => self.edit(cx, |sheet| {
+                sheet.relationships[*index].bend = Some((bend.x, bend.y));
+            }),
             Drag::Connector { from, at, to } => {
                 self.connector_dropped(*from, *to, *at, window, cx);
             }
@@ -337,6 +377,24 @@ impl Editor {
             }
             _ => {}
         }
+    }
+
+    /// Shows a relationship as it will be after it is let go.
+    fn show_bend(&mut self, index: usize, bend: Option<Point>) {
+        let layout = Rc::make_mut(&mut self.layout);
+        if let Some(shown) = layout.bends.get_mut(index) {
+            *shown = bend;
+            self.scene = None;
+        }
+    }
+
+    /// The middle of a relationship of a map, which is where it is bent.
+    pub(super) fn middle_of(&self, index: usize) -> Option<Point> {
+        if self.in_diagram() {
+            return None;
+        }
+        let curve = self.shown_layout().relationship(self.current(), index)?;
+        Some(bezier(&curve, 0.5))
     }
 
     // ---- hit testing ---------------------------------------------------
@@ -371,14 +429,17 @@ impl Editor {
         if self.in_diagram() {
             return self.layout.connector_at(self.current(), at, reach);
         }
-        self.current().relationships.iter().position(|r| {
-            let rect = |id| self.layout.nodes.get(&id).map(|node| node.rect);
-            let (Some(from), Some(to)) = (rect(r.from), rect(r.to)) else {
-                return false;
-            };
-            let curve = relationship_curve(from, to);
-            (0..=40).any(|i| bezier(&curve, i as f32 / 40.).distance(at) < reach.max(9.))
-        })
+        let lines = self.current().relationships.iter().enumerate();
+        let mut lines = lines.filter_map(|(index, line)| {
+            let curve = self.layout.relationship(self.current(), index)?;
+            Some((index, line, curve))
+        });
+        let hit = lines.find(|(_, line, curve)| {
+            let title = title_area(&line.title, bezier(curve, 0.5));
+            title.is_some_and(|title| title.contains(at))
+                || (0..=40).any(|i| bezier(curve, i as f32 / 40.).distance(at) < reach.max(9.))
+        });
+        hit.map(|(index, ..)| index)
     }
 
     /// Boundaries react on their frame and title, not on their whole area.

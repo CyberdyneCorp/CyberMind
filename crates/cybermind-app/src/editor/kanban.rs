@@ -82,6 +82,11 @@ impl BoardView {
         self.computed.take();
     }
 
+    #[cfg(test)]
+    pub fn bounds(&self) -> Bounds<Pixels> {
+        self.viewport.get()
+    }
+
     /// Width and height of the visible part.
     fn size(&self) -> (f32, f32) {
         let size = self.viewport.get().size;
@@ -271,6 +276,21 @@ impl Editor {
         if let Some(view) = &mut self.board {
             view.chosen = Some(column.group.clone());
             view.show(card.rect);
+        }
+    }
+
+    /// Scrolls to the chosen card when a change has put it into another column.
+    pub(super) fn follow_card(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = &self.board else { return };
+        let (Some(id), Some(column)) = (self.primary(), &view.chosen) else {
+            return;
+        };
+        let board = self.board_of(view);
+        let Some(place) = board.find(id, Some(column)) else {
+            return;
+        };
+        if board.columns[place.0].group != *column {
+            self.choose_card(&board, place, cx);
         }
     }
 

@@ -55,6 +55,8 @@
 | Add Summary<br>only in maps | <span class="keys"><kbd>Cmd</kbd>+<kbd>]</kbd></span><br><span class="keys"><kbd>Option</kbd>+<kbd>S</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>]</kbd></span><br><span class="keys"><kbd>Alt</kbd>+<kbd>S</kbd></span> |
 | Move Up | <span class="keys"><kbd>Option</kbd>+<kbd>Up</kbd></span> | <span class="keys"><kbd>Alt</kbd>+<kbd>Up</kbd></span> |
 | Move Down | <span class="keys"><kbd>Option</kbd>+<kbd>Down</kbd></span> | <span class="keys"><kbd>Alt</kbd>+<kbd>Down</kbd></span> |
+| Detach from Parent<br>only in maps | in the menus and the command palette | in the menus and the command palette |
+| Back to Automatic Place<br>only in maps | in the menus and the command palette | in the menus and the command palette |
 | Sort Subtopics A–Z<br>only in maps | in the menus and the command palette | in the menus and the command palette |
 | Turn Into Flowchart<br>only in maps | in the menus and the command palette | in the menus and the command palette |
 

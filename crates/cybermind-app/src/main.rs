@@ -19,6 +19,7 @@ use futures::StreamExt;
 use gpui::prelude::*;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
+use cybermind_core::diagram::Kind;
 use editor::{Editor, Session};
 
 fn main() {
@@ -28,6 +29,13 @@ fn main() {
     #[cfg(target_family = "wasm")]
     let files = futures::stream::pending();
     app.run(|cx| start(files, cx));
+}
+
+/// Shows the menu bar for a mind map or a kind of diagram.
+fn show_menus(kind: Option<Kind>, cx: &App) {
+    cx.set_menus(commands::menus(platform::account().is_some(), kind));
+    #[cfg(target_os = "macos")]
+    platform::name_keys_in_menus();
 }
 
 fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
@@ -40,7 +48,7 @@ fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
     commands::bind_keys(cx);
     text_input::bind_keys(cx);
     cx.on_action(|_: &commands::Quit, cx| cx.quit());
-    cx.set_menus(commands::menus(platform::account().is_some()));
+    show_menus(None, cx);
 
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
