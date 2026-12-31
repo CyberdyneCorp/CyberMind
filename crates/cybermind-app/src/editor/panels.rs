@@ -14,7 +14,7 @@ use super::pictures::Place;
 use super::{Connect, Editor, Menu, Selection};
 use crate::commands::{Command, EDITOR_CONTEXT, MAP_CONTEXT, Run};
 use crate::text_input::{InputEvent, TextInput};
-use crate::ui::{Palette, hsla, icon, icon_button};
+use crate::ui::{Palette, hsla, icon, icon_button, logo};
 
 const MINIMAP: (f32, f32) = (190., 124.);
 
@@ -189,7 +189,7 @@ impl Editor {
             .px(px(10.))
             .border_b_1()
             .border_color(palette.border)
-            .child(icon("brain-circuit", 20., palette.accent))
+            .child(logo(24.))
             .child(
                 div()
                     .mx(px(8.))
