@@ -1,13 +1,18 @@
 //! Drives the real editor in a test window: keys, mouse and rendering.
 
-use cybermind_core::{Color, Content, Date, Document, Sheet, Structure, TopicId, TopicTree};
+use cybermind_core::diagram::Kind;
+use cybermind_core::layout::Link;
+use cybermind_core::{Color, Content, Date, Document, Point, Sheet, Structure, TopicId, TopicTree};
 use gpui::{
     Entity, Focusable, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
 
+use super::diagram_tests::drag;
 use super::dialogs::Dialog;
+use super::drag::Drag;
 use super::files::Session;
 use super::inspector::Tab;
+use super::rearrange::DropTarget;
 use super::{Editor, Selection};
 use crate::commands::{COMMANDS, Command};
 
@@ -197,7 +202,11 @@ fn pick_up(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) {
 
 /// Moves the pointer and waits until the map has made room.
 fn drag_to(at: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
-    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    drag_with(Modifiers::none(), at, cx);
+}
+
+fn drag_with(held: Modifiers, at: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(at, MouseButton::Left, held);
     cx.executor().advance_clock(super::rearrange::REST);
     cx.run_until_parked();
 }
@@ -318,20 +327,27 @@ fn a_map_stands_still_until_the_pointer_rests_on_a_topic(cx: &mut TestAppContext
 
 /// When the map goes back, another topic can come under the pointer.
 #[gpui::test]
-fn a_dragged_topic_never_floats_over_another(cx: &mut TestAppContext) {
+fn a_dragged_topic_is_never_put_on_another(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx);
+    let dragged = find(&editor, "A1", cx);
     let corner = screen(&editor, "Root", cx) - point(px(60.), px(120.));
     pick_up(&editor, "A1", cx);
     for step in 0..400 {
         let at = corner + point(px((step * 37 % 300) as f32), px((step * 53 % 240) as f32));
-        drag_to(at, cx);
+        let held = Modifiers {
+            alt: step % 2 == 0,
+            ..Modifiers::none()
+        };
+        drag_with(held, at, cx);
         editor.read_with(cx, |editor, _| {
-            let floating = editor.preview.iter().flat_map(|sheet| &sheet.floating);
-            let Some(floating) = floating.copied().next() else {
-                return; // It has landed.
+            let Drag::Topics(carried) = &editor.drag else {
+                panic!("the drag goes on");
             };
+            if !matches!(carried.target, DropTarget::Free | DropTarget::Place) {
+                return; // It has landed.
+            }
             let pointer = editor.camera.to_map(at, editor.viewport.get());
-            let mut others = editor.layout.iter().filter(|node| node.id != floating);
+            let mut others = editor.layout.iter().filter(|node| node.id != dragged);
             assert!(
                 !others.any(|node| node.rect.contains(pointer)),
                 "step {step}"
@@ -366,10 +382,18 @@ fn a_topic_dragged_to_empty_space_follows_the_pointer(cx: &mut TestAppContext) {
     let corner = editor.read_with(cx, |editor, _| editor.viewport.get().origin);
     pick_up(&editor, "A", cx);
     let child = find(&editor, "A1", cx);
-    for by in [40., 80.] {
+    for (by, alt) in [(40., false), (80., false), (60., true)] {
         let at = corner + point(px(by + 60.), px(by));
-        drag_to(at, cx);
-        assert_eq!(preview(&editor, cx), "Root\n\tB\nA\n\tA1\n\tA2\n");
+        let held = Modifiers {
+            alt,
+            ..Modifiers::none()
+        };
+        drag_with(held, at, cx);
+        let expected = match alt {
+            false => "Root\n\tA\n\t\tA1\n\t\tA2\n\tB\n",
+            true => "Root\n\tB\nA\n\tA1\n\tA2\n",
+        };
+        assert_eq!(preview(&editor, cx), expected);
         let id = find(&editor, "A", cx);
         editor.read_with(cx, |editor, _| {
             let pointer = editor.camera.to_map(at, editor.viewport.get());
@@ -377,6 +401,208 @@ fn a_topic_dragged_to_empty_space_follows_the_pointer(cx: &mut TestAppContext) {
             assert_eq!(editor.shown[&child], editor.layout.nodes[&child].rect);
         });
     }
+}
+
+fn hint(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> String {
+    editor.read_with(cx, |editor, _| match &editor.drag {
+        Drag::Topics(carried) => editor.drop_hint(carried, "Alt"),
+        _ => String::new(),
+    })
+}
+
+fn center(editor: &Entity<Editor>, title: &str, cx: &mut VisualTestContext) -> Point {
+    let id = find(editor, title, cx);
+    editor.read_with(cx, |editor, _| editor.layout.nodes[&id].rect.center())
+}
+
+#[gpui::test]
+fn a_topic_moves_without_leaving_its_parent(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    let titles = ["Root", "A", "A1", "A2", "B"];
+    let places = titles.map(|title| center(&editor, title, cx));
+    let empty = screen(&editor, "B", cx) + point(px(30.), px(130.));
+    pick_up(&editor, "B", cx);
+    drag_to(empty, cx);
+    assert_eq!(hint(&editor, cx), "Move, still in “Root” · Alt detaches");
+    let shown = center(&editor, "B", cx);
+    cx.simulate_mouse_up(empty, MouseButton::Left, Modifiers::none());
+    settle(&editor, cx);
+
+    assert_eq!(outline(&editor, cx), before, "the hierarchy stays");
+    let moved = titles.map(|title| center(&editor, title, cx));
+    assert_eq!(moved[..4], places[..4], "nothing else has moved");
+    assert!(
+        moved[4].distance(shown) < 0.1,
+        "it stays where it was let go"
+    );
+    assert!(moved[4].y > places[4].y + 50.);
+    let b = find(&editor, "B", cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.current().floating.is_empty());
+        assert_ne!(editor.layout.nodes[&b].link, Link::None);
+        assert!(editor.applies(Command::ArrangeAutomatically));
+    });
+
+    run(&editor, Command::Undo, cx);
+    assert_eq!(titles.map(|title| center(&editor, title, cx)), places);
+    run(&editor, Command::Redo, cx);
+    assert!(center(&editor, "B", cx).distance(moved[4]) < 0.1);
+    click(&editor, "B", cx);
+    run(&editor, Command::ArrangeAutomatically, cx);
+    assert_eq!(titles.map(|title| center(&editor, title, cx)), places);
+}
+
+#[gpui::test]
+fn a_topic_is_only_detached_on_purpose(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let (before, place) = (outline(&editor, cx), center(&editor, "B", cx));
+    let empty = screen(&editor, "B", cx) + point(px(30.), px(130.));
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::none()
+    };
+    pick_up(&editor, "B", cx);
+    drag_with(alt, empty, cx);
+    assert_eq!(hint(&editor, cx), "Detach from “Root”");
+    cx.simulate_mouse_up(empty, MouseButton::Left, alt);
+    let b = find(&editor, "B", cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.current().floating, [b]));
+    run(&editor, Command::Undo, cx);
+    assert_eq!(outline(&editor, cx), before);
+    assert_eq!(center(&editor, "B", cx), place);
+
+    click(&editor, "B", cx);
+    run(&editor, Command::Detach, cx);
+    editor.read_with(cx, |editor, _| assert_eq!(editor.current().floating, [b]));
+    assert_eq!(center(&editor, "B", cx), place, "it stays where it is");
+}
+
+#[gpui::test]
+fn a_drag_says_what_letting_go_does(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let (b, a2) = (screen(&editor, "B", cx), screen(&editor, "A2", cx));
+    pick_up(&editor, "A1", cx);
+    cx.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
+    assert_eq!(hint(&editor, cx), "Move into “B”");
+    let below = editor.read_with(cx, |editor, _| editor.camera.zoom) * 14.;
+    let after = a2 + point(px(0.), px(below));
+    cx.simulate_mouse_move(after, MouseButton::Left, Modifiers::none());
+    assert_eq!(hint(&editor, cx), "Change the order in “A”");
+}
+
+#[gpui::test]
+fn a_relationship_is_bent_with_the_mouse(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let [a, b] = ["A", "B"].map(|title| find(&editor, title, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(cx, |sheet| {
+            sheet.relate(a, b);
+            sheet.relationships[0].title = "because".into();
+        });
+    });
+    settle(&editor, cx);
+    let middle = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            let middle = editor.middle_of(0).unwrap();
+            editor.camera.to_screen(middle, editor.viewport.get())
+        })
+    };
+    let before = middle(cx);
+    let to = before + point(px(-60.), px(90.));
+    drag(before, to, cx);
+    let near = |a: gpui::Point<gpui::Pixels>, b| (a - b).magnitude() < 1.;
+    assert!(near(middle(cx), to));
+    settle(&editor, cx);
+    assert!(near(middle(cx), to), "the drop changes nothing more");
+    assert!(editor.read_with(cx, |editor, _| {
+        editor.applies(Command::ArrangeAutomatically)
+    }));
+
+    run(&editor, Command::Undo, cx);
+    assert!(near(middle(cx), before));
+    run(&editor, Command::Redo, cx);
+    assert!(near(middle(cx), to));
+    let bend = editor.read_with(cx, |editor, _| editor.current().relationships[0].bend);
+    editor.update(cx, |editor, cx| {
+        editor.edit(cx, |sheet| sheet.structure = Structure::OrgDown);
+    });
+    let after = editor.read_with(cx, |editor, _| editor.current().relationships[0].bend);
+    assert_eq!(after, bend, "another structure keeps it");
+    editor.update(cx, |editor, cx| {
+        editor.select(Selection::Relationship(0), cx)
+    });
+    run(&editor, Command::ArrangeAutomatically, cx);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.current().relationships[0].bend, None);
+    });
+}
+
+/// The topic and its field, while text and equations grow at each edge.
+#[gpui::test]
+fn what_is_typed_stays_in_view(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    for structure in [
+        Structure::LogicLeft,
+        Structure::LogicRight,
+        Structure::OrgDown,
+    ] {
+        for command in [Command::AddEquation, Command::Summary, Command::AddChild] {
+            editor.update(cx, |editor, cx| {
+                editor.edit(cx, |sheet| sheet.structure = structure);
+            });
+            settle(&editor, cx);
+            click(&editor, "A1", cx);
+            let place = center(&editor, "A1", cx);
+            editor.update(cx, |editor, _| {
+                // Each edge in turn, with the topic right beside it.
+                let (w, h) = (
+                    editor.viewport.get().size.width,
+                    editor.viewport.get().size.height,
+                );
+                editor.camera.zoom = 1.2;
+                let (w, h) = (f32::from(w) / 2.4 - 40., f32::from(h) / 2.4 - 30.);
+                let (dx, dy) = match structure {
+                    Structure::LogicLeft => (w, 0.),
+                    Structure::LogicRight => (-w, 0.),
+                    _ => (0., -h),
+                };
+                editor.camera.center = place.offset(dx, dy);
+            });
+            editor.update_in(cx, |editor, window, cx| editor.run(command, window, cx));
+            cx.simulate_input("abcdefghijklmnopqrst + uvwxyz");
+            cx.run_until_parked();
+            editor.read_with(cx, |editor, _| {
+                let edit = editor.title_edit.as_ref().expect("a title is typed");
+                let rect = editor.layout.nodes[&edit.id].rect;
+                let camera = editor.camera_goal.unwrap_or(editor.camera);
+                let seen = camera.visible(editor.viewport.get());
+                let field = editor.title_field(edit, rect).union(&rect);
+                assert_eq!(seen.union(&field), seen, "{structure:?} {command:?}");
+            });
+            cx.simulate_keystrokes("escape");
+            run(&editor, Command::Undo, cx);
+        }
+    }
+}
+
+#[test]
+fn the_menu_bar_offers_only_what_does_something() {
+    let names = |kind| {
+        let menus = crate::commands::menus(false, kind);
+        let items = menus.into_iter().flat_map(|menu| menu.items);
+        let names = items.filter_map(|item| match item {
+            gpui::MenuItem::Action { name, .. } => Some(name.to_string()),
+            _ => None,
+        });
+        names.collect::<Vec<_>>()
+    };
+    let has = |kind, name: &str| names(kind).iter().any(|other| other == name);
+    assert!(has(None, "Add Summary") && !has(None, "Add Branch"));
+    assert!(has(Some(Kind::Flowchart), "Add Branch"));
+    assert!(has(Some(Kind::Flowchart), "Add Next Shape"));
+    assert!(!has(Some(Kind::Flowchart), "Add Summary"));
+    assert!(!has(Some(Kind::Class), "Add Branch"));
 }
 
 #[gpui::test]
@@ -1154,4 +1380,22 @@ fn dialogs_stay_inside_a_low_window(cx: &mut TestAppContext) {
         assert!(card.bottom() <= px(420.), "{card:?}");
         assert!(body.bottom() <= card.bottom(), "{body:?} in {card:?}");
     }
+}
+
+#[gpui::test]
+fn keys_of_the_map_do_nothing_behind_a_dialog(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = outline(&editor, cx);
+    click(&editor, "B", cx);
+    run(&editor, Command::Shortcuts, cx);
+    for command in [Command::AddChild, Command::AddSibling, Command::Delete] {
+        // As the menu bar does it.
+        cx.dispatch_action(crate::commands::Run(command));
+    }
+    assert_eq!(outline(&editor, cx), before);
+    let b = find(&editor, "B", cx);
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.dialog.is_some() && editor.title_edit.is_none());
+        assert_eq!(editor.primary(), Some(b));
+    });
 }

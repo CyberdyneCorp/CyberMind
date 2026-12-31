@@ -28,6 +28,9 @@ impl Painter<'_> {
         for index in 0..self.sheet.relationships.len() {
             self.piece(ends(index), true, |painter| painter.line(index));
         }
+        for node in layout.iter().filter(is_group) {
+            self.piece(node.id, false, |painter| painter.lane_title(node));
+        }
         for node in layout.iter().filter(|node| !is_group(node)) {
             self.piece(node.id, false, |painter| painter.node(node));
         }
@@ -166,11 +169,34 @@ impl Painter<'_> {
                 stroke: border,
             });
         }
-        let text = style.text.unwrap_or(match style.fill {
+        if !is_lane {
+            self.inside(node, self.group_text(style));
+        }
+    }
+
+    fn group_text(&self, style: &TopicStyle) -> Color {
+        style.text.unwrap_or(match style.fill {
             Some(fill) => fill.readable_text(),
             None => self.theme.text,
+        })
+    }
+
+    /// Over the lines that go through the strip with the title.
+    fn lane_title(&mut self, node: &Node) {
+        let title = &self.layout.boxes[&node.id];
+        if title.shape != Shape::Lane {
+            return;
+        }
+        let style = &self.sheet.content(node.id).style;
+        let strip = title.room(node.rect);
+        let below = style.fill.unwrap_or(self.theme.background);
+        self.items.push(Primitive::Rect {
+            rect: Rect::centered(strip.center(), title.width - 12., strip.h - 4.),
+            radius: 4.,
+            fill: Some(below.mix(node.color, 0.2)),
+            stroke: None,
         });
-        self.inside(node, text);
+        self.inside(node, self.group_text(style));
     }
 
     fn line(&mut self, index: usize) {

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::layout::Layout;
-use crate::model::{Shape, Sheet, Structure, TopicId, TopicStyle, TopicTree};
+use crate::model::{Relationship, Shape, Sheet, Structure, TopicId, TopicStyle, TopicTree};
 use crate::scene::{Primitive, Scene};
 use crate::theme::{LineStyle, Paint, Theme, c, level};
 
@@ -96,7 +96,10 @@ pub fn on_stage(sheet: &Sheet, slide: &Slide, restyle: bool) -> Sheet {
             let lines = sheet.relationships.iter();
             stage.relationships = lines
                 .filter(|line| shown(&line.from) && shown(&line.to))
-                .cloned()
+                .map(|line| Relationship {
+                    bend: None,
+                    ..line.clone()
+                })
                 .collect();
             stage
         }
@@ -106,6 +109,10 @@ pub fn on_stage(sheet: &Sheet, slide: &Slide, restyle: bool) -> Sheet {
         topic.content.collapsed = false;
         // Notes are for who presents, so there is no mark for them.
         topic.content.note.clear();
+        if slide.topic.is_some() {
+            // A slide has an arrangement of its own.
+            topic.offset = None;
+        }
         if restyle && !sheet.is_diagram() {
             let style = &topic.content.style;
             topic.content.style = TopicStyle {

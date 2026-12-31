@@ -38,6 +38,8 @@ that they do not update themselves.
 | Add a floating topic or a shape | Double-click empty space |
 | Open the menu | Right-click |
 | Move a topic | Drag it onto a topic, to the edge of a topic, or to empty space |
+| Detach a topic | Hold <kbd>Alt</kbd> and drag it to empty space |
+| Bend a relationship | Drag its line or its title |
 | Resize an image | Drag the handle at its corner |
 | Connect shapes | Drag from a dot around a shape |
 

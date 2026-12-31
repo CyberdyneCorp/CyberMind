@@ -315,3 +315,28 @@ fn refuses_to_move_a_topic_into_its_own_summary() {
     assert_eq!(titles(&sheet, "below"), ["a"]);
     sheet.validate().unwrap();
 }
+
+#[test]
+fn places_by_hand_are_saved_and_end_with_the_parent() {
+    let mut sheet = sheet();
+    let id = sheet.topic(sheet.root).children[0];
+    let other = sheet.topic(sheet.root).children[1];
+    sheet.relate(id, other);
+    sheet.relationships[0].bend = Some((3., -4.5));
+    assert!(!sheet.move_beside_parent(sheet.root, Some((1., 1.))));
+    assert!(sheet.move_beside_parent(id, Some((-120., 40.5))));
+    let document = Document::from_sheet(sheet.clone());
+    let opened = Document::from_json(&document.to_json().unwrap()).unwrap();
+    assert_eq!(opened.sheets[0].topic(id).offset, Some((-120., 40.5)));
+    assert_eq!(opened.sheets[0].relationships[0].bend, Some((3., -4.5)));
+
+    let mut moved = sheet.clone();
+    moved.move_to(id, other, 0);
+    assert_eq!(moved.topic(id).offset, None);
+    let mut freed = sheet.clone();
+    freed.move_floating(id, (9., 9.));
+    assert_eq!(freed.topic(id).offset, None);
+
+    sheet.move_beside_parent(id, Some((f32::NAN, 0.)));
+    assert!(sheet.validate().is_err());
+}

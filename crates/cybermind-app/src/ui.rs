@@ -174,3 +174,11 @@ impl Render for Tooltip {
             .child(self.text.clone())
     }
 }
+
+/// What keyboards of this system call the Alt key.
+pub fn alt_key(cx: &App) -> &'static str {
+    match cx.platform_info().os {
+        gpui::OperatingSystem::Mac => "Option",
+        _ => "Alt",
+    }
+}

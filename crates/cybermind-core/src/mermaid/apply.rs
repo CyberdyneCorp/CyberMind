@@ -182,6 +182,7 @@ fn joined(line: Line, ids: &[TopicId], old: &mut Vec<Relationship>) -> Relations
         style,
         start: line.start,
         end: line.end,
+        bend: None,
         original: None,
     }
 }

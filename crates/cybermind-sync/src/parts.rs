@@ -43,6 +43,7 @@ const ORIGINAL: &str = "original";
 /// Without this, a sheet is a map.
 const KIND: &str = "diagram.kind";
 const POSITION: &str = "position";
+const OFFSET: &str = "offset";
 const VALUE: &str = "value";
 /// What a topic is in a sequence.
 const STEP: &str = "part";
@@ -218,6 +219,7 @@ pub(crate) fn split_topic(
         children: _,
         content,
         position,
+        offset,
         // Items of their own.
         boundaries: _,
         // Kept in the topic they lead to.
@@ -257,6 +259,9 @@ pub(crate) fn split_topic(
     if let Some(position) = position {
         fields.insert(POSITION.to_owned(), json(position)?);
     }
+    if let Some(offset) = offset {
+        fields.insert(OFFSET.to_owned(), json(offset)?);
+    }
     if let Some(summary) = summary {
         let Summary {
             first,
@@ -278,6 +283,7 @@ pub(crate) fn split_topic(
 pub(crate) struct ReadTopic {
     pub content: Content,
     pub position: Option<(f32, f32)>,
+    pub offset: Option<(f32, f32)>,
     /// First and last topic, if it was made as the end of a summary.
     pub covers: Option<(TopicId, TopicId)>,
     pub bracket: Option<Arc<Original>>,
@@ -375,13 +381,16 @@ pub(crate) fn join_topic(
     visit_content(&mut content, &mut |c| are_digests &= is_digest(c));
     ensure!(are_digests, "a picture or file has no digest");
     let position: Option<(f32, f32)> = parse(fields, POSITION)?;
+    let offset: Option<(f32, f32)> = parse(fields, OFFSET)?;
+    let mut places = position.into_iter().chain(offset);
     ensure!(
-        position.is_none_or(|(x, y)| x.is_finite() && y.is_finite()),
+        places.all(|(x, y)| x.is_finite() && y.is_finite()),
         "a topic has an invalid position"
     );
     Ok(ReadTopic {
         content,
         position,
+        offset,
         covers: parse(fields, COVERS)?,
         bracket: read_original(fields, BRACKET)?,
         is_half: step.is.is_some() && part.is_none(),
@@ -458,6 +467,7 @@ pub(crate) fn split_line(line: &Relationship, shelf: &mut Shelf) -> Result<Field
         style,
         start,
         end,
+        bend,
         original,
     } = line;
     let Connector {
@@ -475,6 +485,7 @@ pub(crate) fn split_line(line: &Relationship, shelf: &mut Shelf) -> Result<Field
         .field("style", style)?
         .field("start", start)?
         .field("end", end)?
+        .field("bend", bend)?
         .field(ORIGINAL, &original)?;
     Ok(writer.fields())
 }

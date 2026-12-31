@@ -327,6 +327,10 @@ impl Shown<'_> {
             children: hung.children.clone(),
             content,
             position,
+            // Someone else may have moved it elsewhere in the tree meanwhile.
+            offset: read
+                .offset
+                .filter(|_| !self.is_diagram && hung.parent.is_some()),
             boundaries: Vec::new(),
             summaries: summaries
                 .map(|(first, last, topic)| Summary {

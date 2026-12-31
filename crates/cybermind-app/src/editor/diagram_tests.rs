@@ -475,3 +475,15 @@ fn no_command_breaks_the_other_diagrams(cx: &mut TestAppContext) {
         run_every_command(&editor, &titles, cx);
     }
 }
+
+#[gpui::test]
+fn a_decision_gets_another_branch(cx: &mut TestAppContext) {
+    let (editor, cx) = open(FLOW, cx);
+    click(&editor, "Paid?", cx);
+    run(&editor, Command::AddBranch, cx);
+    cx.simulate_input("Wait");
+    cx.simulate_keystrokes("enter");
+    let all = lines(&editor, cx);
+    assert_eq!(all.last().unwrap(), "Paid? > Wait");
+    assert_eq!(all.len(), 4);
+}

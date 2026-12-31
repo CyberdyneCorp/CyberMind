@@ -2,6 +2,8 @@
 //! rectangles, and parents only ever place whole blocks. That keeps topics from
 //! overlapping no matter how structures are mixed inside one map.
 
+mod by_hand;
+mod relationships;
 mod table;
 
 use std::collections::HashMap;
@@ -12,6 +14,7 @@ use crate::geometry::{Point, Rect, pt};
 use crate::model::{Sheet, Structure, Topic, TopicId};
 use crate::theme::Theme;
 use crate::topic_box::TopicBox;
+pub use relationships::title_area;
 pub use table::Cell;
 
 const BOUNDARY_PAD: f32 = 12.;
@@ -96,6 +99,9 @@ pub struct Layout {
     pub cells: Vec<Cell>,
     /// Lines of a diagram, one for each relationship.
     pub paths: Vec<diagram::Path>,
+    /// Where the middles of the relationships of a map are, seen from the middle
+    /// between their topics. The others take the short way.
+    pub bends: Vec<Option<Point>>,
 }
 
 impl Layout {
@@ -120,7 +126,10 @@ impl Layout {
                 builder.place(*id, pt(x, y), Structure::MindMap);
             }
         }
-        builder.layout
+        let mut layout = builder.layout;
+        layout.place_by_hand(sheet);
+        layout.bend_relationships(sheet);
+        layout
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Node> {
@@ -414,23 +423,40 @@ impl Builder<'_> {
         self.attach_side(id, block, blocks, 0, dir);
     }
 
-    /// Children split between right and left so both sides weigh the same.
+    /// Children split between right and left so both sides have about as many
+    /// topics. Heights do not count: a note or an image must not send branches
+    /// to the other side.
     fn mind_map(&self, id: TopicId, block: &mut Block) {
-        let children = &self.sheet.topic(id).children;
-        let right = self.child_blocks(id, Structure::LogicRight, Link::Side(Dir::Right));
-        let total: f32 = right.iter().map(|b| b.bounds.h).sum();
-        let mut sum = 0.;
-        let mut split = right
-            .iter()
-            .position(|b| {
-                let middle = sum + b.bounds.h / 2.;
-                sum += b.bounds.h;
-                middle > total / 2.
-            })
-            .unwrap_or(children.len())
-            .max(1);
-        // A boundary or summary must stay on one side.
+        let split = self.split(id);
+        let (right, left) = self.sheet.topic(id).children.split_at(split);
+        let blocks = |children: &[TopicId], structure, dir| {
+            let block = |child: &TopicId| self.block(*child, structure).set_link(Link::Side(dir));
+            children.iter().map(block).collect()
+        };
+        let right = blocks(right, Structure::LogicRight, Dir::Right);
+        let left = blocks(left, Structure::LogicLeft, Dir::Left);
+        self.attach_side(id, block, right, 0, Dir::Right);
+        self.attach_side(id, block, left, split, Dir::Left);
+    }
+
+    /// How many children of a mind map are on its right side.
+    fn split(&self, id: TopicId) -> usize {
         let topic = self.sheet.topic(id);
+        let children = &topic.children;
+        let has_ranges = !topic.boundaries.is_empty() || !topic.summaries.is_empty();
+        if children.len() <= 2 && !has_ranges {
+            return children.len();
+        }
+        let weights: Vec<usize> = children.iter().map(|child| self.leaves(*child)).collect();
+        let total: usize = weights.iter().sum();
+        let mut sum = 0;
+        let beyond_half = weights.iter().position(|weight| {
+            let doubled_middle = sum * 2 + weight;
+            sum += weight;
+            doubled_middle > total
+        });
+        let mut split = beyond_half.unwrap_or(children.len()).max(1);
+        // A boundary or summary must stay on one side.
         let at = |id| children.iter().position(|c| *c == id).unwrap_or(0);
         let ranges = topic.boundaries.iter().map(|b| (at(b.first), at(b.last)));
         let summaries = topic.summaries.iter().map(|s| (at(s.first), at(s.last)));
@@ -439,21 +465,16 @@ impl Builder<'_> {
                 split = last + 1;
             }
         }
-        if children.len() <= 2 && topic.boundaries.is_empty() && topic.summaries.is_empty() {
-            split = children.len();
-        }
-        let mut right = right;
-        let left_ids = &children[split..];
-        right.truncate(split);
-        let left = left_ids
-            .iter()
-            .map(|child| {
-                self.block(*child, Structure::LogicLeft)
-                    .set_link(Link::Side(Dir::Left))
-            })
-            .collect();
-        self.attach_side(id, block, right, 0, Dir::Right);
-        self.attach_side(id, block, left, split, Dir::Left);
+        split
+    }
+
+    /// Topics at the ends of a branch, also of a closed one.
+    fn leaves(&self, id: TopicId) -> usize {
+        let children = self.sheet.topic(id).children.iter();
+        children
+            .map(|child| self.leaves(*child))
+            .sum::<usize>()
+            .max(1)
     }
 
     fn attach_side(

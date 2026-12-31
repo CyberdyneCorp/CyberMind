@@ -239,7 +239,7 @@ impl Arranger<'_> {
             size: self.spot(block.bounds.w, block.bounds.h),
             band: *band,
         });
-        let items: Vec<Item> = items.collect();
+        let mut items: Vec<Item> = items.collect();
         let numbers = members.iter().enumerate();
         let numbers: HashMap<TopicId, usize> = numbers.map(|(n, (id, _))| (*id, n)).collect();
         let (lines, edges) = self.edges(group, &numbers);
@@ -252,7 +252,10 @@ impl Arranger<'_> {
                 ..Band::default()
             }])
             .collect();
-        let arranged = layers::arrange(&items, &edges, &bands);
+        let mut arranged = layers::arrange(&items, &edges, &bands);
+        if self.make_room_for_titles(&lanes, &mut items, &arranged.items) {
+            arranged = layers::arrange(&items, &edges, &bands);
+        }
 
         let mut all = Block::default();
         for (mut block, spot) in blocks.into_iter().zip(&arranged.items) {
@@ -291,6 +294,32 @@ impl Arranger<'_> {
         });
         all.bounds = Rect::union_all(areas.chain(bends)).unwrap_or_default();
         all
+    }
+
+    /// The titles of lanes are above their first shapes. What is in no lane can
+    /// be further up, and its lines need room to bend before the titles.
+    fn make_room_for_titles(&self, lanes: &[TopicId], items: &mut [Item], spots: &[Spot]) -> bool {
+        if self.flow != Dir::Down {
+            return false;
+        }
+        let in_lane = |item: &Item| item.band < lanes.len();
+        let all = items.iter().zip(spots);
+        let inside = all.clone().filter(|(item, _)| in_lane(item));
+        let first = inside
+            .map(|(_, spot)| spot.along)
+            .fold(f32::INFINITY, f32::min);
+        let mut outside = all.filter(|(item, _)| !in_lane(item));
+        if !outside.any(|(_, spot)| spot.along < first - 1.) {
+            return false;
+        }
+        let heights = lanes.iter().map(|lane| self.layout.boxes[lane].height);
+        let room = heights.fold(0., f32::max) + PAD;
+        for (item, spot) in items.iter_mut().zip(spots) {
+            if item.band < lanes.len() && spot.along < first + 1. {
+                item.size.along += room * 2.;
+            }
+        }
+        true
     }
 
     /// Connectors between the members of a group.

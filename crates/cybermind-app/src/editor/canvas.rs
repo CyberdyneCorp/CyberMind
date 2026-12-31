@@ -2,8 +2,9 @@
 
 use cybermind_core::font;
 use cybermind_core::geometry::pt;
+use cybermind_core::layout::title_area;
 use cybermind_core::math;
-use cybermind_core::scene::{Segment, Stroke, TextRun as MapText, relationship_curve};
+use cybermind_core::scene::{Segment, Stroke, TextRun as MapText, bezier};
 use cybermind_core::{Color, Point, Primitive, Rect};
 use gpui::prelude::*;
 use gpui::{
@@ -14,8 +15,8 @@ use gpui::{
 
 use super::camera::Camera;
 use super::drag::Drag;
-use super::rearrange::Carried;
-use super::{Editor, Selection};
+use super::rearrange::{Carried, short_title};
+use super::{Editor, Selection, TitleEdit};
 use crate::ui::hsla;
 
 /// Text smaller than this on screen is drawn as a bar.
@@ -73,6 +74,26 @@ impl Editor {
         }
     }
 
+    /// Where the text field for the title of a topic at `rect` is, on the map.
+    pub(super) fn title_field(&self, edit: &TitleEdit, rect: Rect) -> Rect {
+        let Some(measured) = self.layout.boxes.get(&edit.id) else {
+            return rect;
+        };
+        let width = match measured.is_header() {
+            true => measured.width,
+            false => measured.room(rect).w,
+        };
+        let width = (width + 28.).max(measured.font_size * 7.);
+        let title = measured.title_area(rect);
+        let area = Rect::centered(title.center(), width, title.h);
+        // The topic itself is the preview of a formula, so keep it visible.
+        if edit.equation || has_formula(&self.current().content(edit.id).title) {
+            let top = rect.bottom() + 10. / self.camera.zoom;
+            return Rect::new(area.x, top, area.w, measured.font_size * font::LINE_HEIGHT);
+        }
+        area
+    }
+
     /// The text field over the topic being edited.
     pub(super) fn render_title_edit(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let edit = self.title_edit.as_ref()?;
@@ -81,24 +102,11 @@ impl Editor {
         let viewport = self.viewport.get();
         let zoom = self.camera.zoom;
         let palette = self.palette();
-        let width = measured.room(rect).w;
-        let width = if measured.is_header() {
-            measured.width
-        } else {
-            width
-        };
-        let width = (width + 28.).max(measured.font_size * 7.);
-        let title = measured.title_area(rect);
-        let area = Rect::centered(title.center(), width, title.h);
-        let mut bounds = self.camera.rect_to_screen(area, viewport);
+        let bounds = self.title_field(edit, rect);
+        let bounds = self.camera.rect_to_screen(bounds, viewport);
         let text = edit.input.read(cx).text();
-        // The topic itself is the preview of a formula, so keep it visible.
         let has_math = edit.equation || has_formula(text);
         let hint = has_math.then(|| formula_hint(text)).flatten();
-        if has_math {
-            bounds.origin.y = self.camera.rect_to_screen(rect, viewport).bottom() + px(10.);
-            bounds.size.height = px(measured.font_size * zoom * font::LINE_HEIGHT);
-        }
         let position = bounds.origin - viewport.origin;
         let weight = if measured.bold {
             FontWeight::SEMIBOLD
@@ -191,17 +199,7 @@ impl Editor {
                     stroke: Stroke::solid(accent.alpha(0.45), 7. * unit),
                 }));
             }
-            Selection::Relationship(index) => {
-                let r = &self.current().relationships[index];
-                if let (Some(from), Some(to)) = (shown(r.from), shown(r.to)) {
-                    let [a, b, c, d] = relationship_curve(from, to);
-                    items.push(Primitive::Path {
-                        segments: vec![Segment::Move(a), Segment::Cubic(b, c, d)],
-                        fill: None,
-                        stroke: Stroke::solid(accent.alpha(0.45), 7. * unit),
-                    });
-                }
-            }
+            Selection::Relationship(index) => self.overlay_bend(index, accent, unit, &mut items),
             Selection::Boundary(id, index) => {
                 let sheet = self.current();
                 let topic = sheet.topic(id);
@@ -234,6 +232,36 @@ impl Editor {
         }
         self.overlay_drag(accent, unit, &mut items);
         items
+    }
+
+    /// The selected relationship, with a dot where it is bent.
+    fn overlay_bend(&self, index: usize, accent: Color, unit: f32, items: &mut Vec<Primitive>) {
+        let Some(curve) = self.shown_layout().relationship(self.current(), index) else {
+            return;
+        };
+        let ([a, b, c, d], middle) = (curve, bezier(&curve, 0.5));
+        items.push(Primitive::Path {
+            segments: vec![Segment::Move(a), Segment::Cubic(b, c, d)],
+            fill: None,
+            stroke: Stroke::solid(accent.alpha(0.45), 7. * unit),
+        });
+        // The title is a handle as well.
+        let title = title_area(&self.current().relationships[index].title, middle);
+        let size = 11. * unit;
+        items.push(match title {
+            Some(title) => Primitive::Rect {
+                rect: title.inflate(2. * unit, 2. * unit),
+                radius: 7.,
+                fill: None,
+                stroke: Stroke::solid(accent, 2. * unit),
+            },
+            None => Primitive::Rect {
+                rect: Rect::centered(middle, size, size),
+                radius: size / 2.,
+                fill: Some(self.theme().background),
+                stroke: Stroke::solid(accent, 2. * unit),
+            },
+        });
     }
 
     /// Connectors that an assistant has added.
@@ -365,7 +393,13 @@ impl Editor {
                 fill: Some(accent.alpha(0.1)),
                 stroke: Stroke::solid(accent, unit),
             }),
-            Drag::Topics(carried) => self.overlay_topics(carried, accent, unit, items),
+            Drag::Topics(carried) => {
+                let Some(at) = carried.at else { return };
+                self.overlay_topics(carried, accent, unit, items);
+                let hint = self.drop_hint(carried, self.alt_key);
+                let below = at.offset(4. * unit, 16. * unit);
+                self.pointer_label(hint, below, accent, unit, items);
+            }
             _ => self.overlay_shapes(accent, unit, items),
         }
     }
@@ -379,7 +413,6 @@ impl Editor {
         unit: f32,
         items: &mut Vec<Primitive>,
     ) {
-        let Some(at) = carried.at else { return };
         let parent = carried.target.parent();
         if let Some(rect) = parent.and_then(|id| self.shown.get(&id)) {
             items.push(Primitive::Rect {
@@ -409,9 +442,6 @@ impl Editor {
             fill: Some(veil),
             stroke: None,
         }));
-        if !places.iter().any(|rect| rect.contains(at)) {
-            self.drag_ghost(&carried.ids, at, accent, unit, items);
-        }
     }
 
     /// A label under the pointer naming what is being dragged.
@@ -424,16 +454,21 @@ impl Editor {
         items: &mut Vec<Primitive>,
     ) {
         let title = match ids {
-            [id] => {
-                let title = self.current().content(*id).caption();
-                let mut short: String = title.chars().take(32).collect();
-                if short.len() < title.len() {
-                    short.push('…');
-                }
-                short.replace('\n', " ")
-            }
+            [id] => short_title(self.current().content(*id).caption()),
             _ => format!("{} topics", ids.len()),
         };
+        self.pointer_label(title, at, accent, unit, items);
+    }
+
+    /// A line of text next to the pointer.
+    fn pointer_label(
+        &self,
+        title: String,
+        at: Point,
+        accent: Color,
+        unit: f32,
+        items: &mut Vec<Primitive>,
+    ) {
         let size = 13. * unit;
         let width = font::width(&title, size, false);
         let rect = Rect::new(

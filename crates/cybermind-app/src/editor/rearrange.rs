@@ -33,6 +33,8 @@ pub struct Carried {
     pub target: DropTarget,
     /// The target that the map shows, which follows `target` after a moment.
     pub shown: DropTarget,
+    /// Whether empty space sets the topics free, because Alt is held.
+    pub detach: bool,
     /// Area that keeps `target`. Topics move when the map makes room, and
     /// without it the target would change under a pointer that rests.
     zone: Option<Rect>,
@@ -43,8 +45,10 @@ pub enum DropTarget {
     /// The topics stay where they are.
     #[default]
     Nowhere,
-    /// Empty space: the topics become floating.
+    /// Empty space, away from the parent: the topics become floating.
     Free,
+    /// Empty space: the topics stay there and keep their parents.
+    Place,
     /// Last child of a topic.
     Into(TopicId),
     /// Child of `parent` at `index`.
@@ -56,7 +60,7 @@ impl DropTarget {
     pub fn parent(self) -> Option<TopicId> {
         match self {
             DropTarget::Into(parent) | DropTarget::Between { parent, .. } => Some(parent),
-            DropTarget::Free | DropTarget::Nowhere => None,
+            DropTarget::Free | DropTarget::Place | DropTarget::Nowhere => None,
         }
     }
 }
@@ -76,6 +80,7 @@ impl Carried {
             at: None,
             target: DropTarget::Nowhere,
             shown: DropTarget::Nowhere,
+            detach: false,
             zone: None,
         }
     }
@@ -101,6 +106,36 @@ impl Carried {
         )
     }
 
+    /// Whether a topic keeps its parent in empty space.
+    fn keeps_parent(&self, id: TopicId) -> bool {
+        !self.detach && self.base.nodes.get(&id).is_some_and(Node::is_movable)
+    }
+
+    /// What empty space does with the topics.
+    fn in_empty_space(&self) -> DropTarget {
+        match self.ids.iter().any(|id| self.keeps_parent(*id)) {
+            true => DropTarget::Place,
+            false => DropTarget::Free,
+        }
+    }
+
+    /// Puts a topic where it is under the pointer.
+    fn put_down(&self, sheet: &mut Sheet, id: TopicId, at: Point) {
+        let home = self.base.nodes.get(&id);
+        let center = home.map_or(at, |node| self.follow(node.rect).center());
+        let parent = home.filter(|_| self.keeps_parent(id));
+        let parent = parent.and_then(|node| self.base.nodes.get(&node.parent?));
+        match parent.map(|parent| parent.rect.center()) {
+            Some(parent) => {
+                let offset = (center.x - parent.x, center.y - parent.y);
+                sheet.move_beside_parent(id, Some(offset));
+            }
+            None => {
+                sheet.move_floating(id, (center.x, center.y));
+            }
+        }
+    }
+
     /// The map before the drag, with only the dragged topics elsewhere.
     fn lifted(&self, sheet: &Sheet) -> Layout {
         let mut layout = (*self.base).clone();
@@ -109,18 +144,30 @@ impl Carried {
         layout.nodes.retain(|id, _| sheet.get(*id).is_some());
         let moved = self.ids.iter().flat_map(|id| sheet.subtree(*id));
         let moved: HashSet<TopicId> = moved.collect();
-        for id in &moved {
-            if let Some(node) = layout.nodes.get_mut(id) {
+        let (attached, free): (Vec<TopicId>, Vec<TopicId>) =
+            self.ids.iter().partition(|id| self.keeps_parent(**id));
+        for id in attached {
+            let center = layout
+                .nodes
+                .get(&id)
+                .map(|node| self.follow(node.rect).center());
+            if let Some(center) = center {
+                layout.move_branch(sheet, id, center);
+            }
+        }
+        for id in free.iter().flat_map(|id| sheet.subtree(*id)) {
+            if let Some(node) = layout.nodes.get_mut(&id) {
                 node.rect = self.follow(node.rect);
             }
         }
         // On top of the others.
         layout.order.sort_by_key(|id| moved.contains(id));
-        for id in &self.ids {
+        for id in &free {
             if let Some(node) = layout.nodes.get_mut(id) {
                 (node.parent, node.link) = (None, Link::None);
             }
         }
+        layout.bend_relationships(sheet);
         layout
     }
 
@@ -142,11 +189,9 @@ impl Carried {
                     }
                 }
             }
-            DropTarget::Free => {
+            DropTarget::Free | DropTarget::Place => {
                 for id in &self.ids {
-                    let home = self.base.nodes.get(id);
-                    let center = home.map_or(at, |node| self.follow(node.rect).center());
-                    sheet.move_floating(*id, (center.x, center.y));
+                    self.put_down(sheet, *id, at);
                 }
             }
         }
@@ -160,9 +205,11 @@ impl Editor {
         &mut self,
         mut carried: Carried,
         at: Point,
+        detach: bool,
         cx: &mut Context<Self>,
     ) {
         carried.at = Some(at);
+        carried.detach = detach;
         let before = carried.target;
         self.aim(&mut carried, at);
         if carried.target.parent().is_none() && !carried.is_lifted() {
@@ -226,9 +273,9 @@ impl Editor {
     /// after the drop: a map that arranged itself anew whenever something is
     /// picked up would be hard to aim at.
     fn lift(&mut self, carried: &mut Carried) {
-        carried.shown = DropTarget::Free;
+        carried.shown = carried.in_empty_space();
         let mut sheet = self.current().clone();
-        carried.drop_on(&mut sheet, DropTarget::Free);
+        carried.drop_on(&mut sheet, carried.shown);
         self.show_layout(carried.lifted(&sheet), true);
         // Without gliding, so they stay under the pointer.
         for id in carried.ids.iter().flat_map(|id| sheet.subtree(*id)) {
@@ -237,6 +284,31 @@ impl Editor {
             }
         }
         self.preview = Some(sheet);
+    }
+
+    /// What dropping the topics now does, for a label at the pointer.
+    pub(super) fn drop_hint(&self, carried: &Carried, alt: &str) -> String {
+        let sheet = self.current();
+        let name = |id: TopicId| format!("“{}”", short_title(sheet.content(id).caption()));
+        let mut parents = carried.ids.iter().map(|id| sheet.topic(*id).parent);
+        let first = parents.next().flatten();
+        let parent = first.filter(|first| parents.all(|other| other == Some(*first)));
+        match (carried.target, parent) {
+            (DropTarget::Nowhere, _) => "Leave where it is".into(),
+            (DropTarget::Into(new), _) => format!("Move into {}", name(new)),
+            (DropTarget::Between { parent: new, .. }, old) if old == Some(new) => {
+                format!("Change the order in {}", name(new))
+            }
+            (DropTarget::Between { parent: new, .. }, _) => {
+                format!("Move here, into {}", name(new))
+            }
+            (DropTarget::Place, Some(old)) => {
+                format!("Move, still in {} · {alt} detaches", name(old))
+            }
+            (DropTarget::Place, None) => format!("Move, still connected · {alt} detaches"),
+            (DropTarget::Free, Some(old)) => format!("Detach from {}", name(old)),
+            (DropTarget::Free, None) => "Move".into(),
+        }
     }
 
     /// Where topics go when they are dropped at a point of the map as it is
@@ -267,9 +339,19 @@ impl Editor {
             None if carried.home().any(|node| node.rect.contains(at)) => {
                 (DropTarget::Nowhere, None)
             }
-            None => (DropTarget::Free, None),
+            None => (carried.in_empty_space(), None),
         }
     }
+}
+
+/// The beginning of a title, on one line.
+pub(super) fn short_title(title: impl AsRef<str>) -> String {
+    let title = title.as_ref().replace('\n', " ");
+    let mut short: String = title.chars().take(32).collect();
+    if short.len() < title.len() {
+        short.push('…');
+    }
+    short
 }
 
 /// Near the edge facing the next or previous sibling means "between", the rest

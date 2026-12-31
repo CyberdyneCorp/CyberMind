@@ -1,8 +1,9 @@
 use cybermind_core::diagram::{Align, Direction, Kind, LineKind, Mark, Route};
 use cybermind_core::export::{Format, export};
 use cybermind_core::mermaid::{Chart, is_diagram_text, text, text_of};
+use cybermind_core::scene::Segment;
 use cybermind_core::templates::TEMPLATES;
-use cybermind_core::{Document, Layout, Rect, Shape, Sheet, Target, TopicId, TopicTree};
+use cybermind_core::{Document, Layout, Point, Rect, Shape, Sheet, Target, TopicId, TopicTree};
 use cybermind_core::{import, tools, xmind};
 use serde_json::json;
 
@@ -628,4 +629,39 @@ fn large_diagrams_are_laid_out() {
     let begin = std::time::Instant::now();
     layout(&sheet);
     println!("1,000 shapes: {:?}", begin.elapsed());
+}
+
+/// A line that enters a lane from above bends before the title.
+#[test]
+fn lines_bend_before_the_titles_of_lanes() {
+    let mut sheet = read(
+        "flowchart TD\n S[Start]-->D{Ready?}\n D-->|Yes|G[Go]\n D-.->|No|W[Wait]\n W-->D\n subgraph Delay\n W\n end\n",
+    );
+    let lane = find(&sheet, "Delay");
+    sheet.edit(lane, |content| content.style.shape = Some(Shape::Lane));
+    let layout = layout(&sheet);
+    let top = layout.nodes[&lane].rect.y;
+    let strip = layout.boxes[&lane].room(layout.nodes[&lane].rect);
+    let wait = find(&sheet, "Wait");
+    let into = sheet.relationships.iter().enumerate();
+    let touching = into.filter(|(_, line)| line.from == wait || line.to == wait);
+    for (index, _) in touching {
+        let drawn = layout.connector(&sheet, index).unwrap();
+        let mut at = Point::default();
+        for segment in &drawn.segments {
+            let to = match segment {
+                Segment::Move(p) | Segment::Line(p) | Segment::Cubic(_, _, p) => *p,
+                Segment::Close => at,
+            };
+            let is_first = matches!(segment, Segment::Move(_));
+            let aside = (to.x - at.x).abs() > 1.;
+            let in_title = at.y.max(to.y) > top + 1. && at.y.min(to.y) < strip.bottom();
+            assert!(
+                is_first || !(aside && in_title),
+                "line {index} bends in the title"
+            );
+            at = to;
+        }
+        assert!(!strip.contains(drawn.label), "a label covers the title");
+    }
 }

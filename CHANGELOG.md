@@ -2,6 +2,19 @@
 
 What is new for people who use CyberMind, by version.
 
+## Not yet published
+
+- Dragging a topic to empty space moves it and keeps it connected. Hold Alt (Option on a Mac) to detach it. A label at the
+  pointer says what letting go does.
+- Relationships go around topics. Drag a relationship or its title to bend it.
+- "Back to Automatic Place" undoes what was moved or bent by hand.
+- A callout, note or image no longer sends branches of a mind map to the other side.
+- The field for a title or equation stays in view while it grows.
+- The menu bar of the Mac shows the right keys for adding topics, and only what works in the open sheet.
+- "Add Branch" works in flowcharts, and lines no longer run through the titles of lanes.
+- The task board follows a card that moves to another column.
+- Keys such as Enter no longer change the map behind an open dialog.
+
 ## 0.1.0-beta.2 (31 December 2026)
 
 A test version. It is not signed, and does not look for updates. Install it over the version before; your maps stay.

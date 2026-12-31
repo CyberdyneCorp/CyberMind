@@ -38,11 +38,15 @@ Colours, markers and most other settings change all selected topics together.
 ## Move
 
 Drag a topic to one of these places. After a moment the map shows how it will be; let go to keep it, or press
-<kbd>Esc</kbd> to leave everything as it was.
+<kbd>Esc</kbd> to leave everything as it was. A label at the pointer says what letting go does.
 
 - The middle of another topic: it becomes a subtopic there.
 - The edge of another topic: it goes before or after it.
-- Empty space: it becomes a floating topic.
+- Empty space: it stays there with everything below it, still connected to its parent. Nothing else moves.
+- Empty space with <kbd>Alt</kbd> held (<kbd>Option</kbd> on a Mac): it leaves its parent and becomes a [floating topic](#floating-topics).
+
+**Back to Automatic Place** in the menu of a topic undoes a place chosen by hand. Cells of tables and summaries have fixed places,
+so they always become floating. XMind files do not keep these places.
 
 <kbd>Alt</kbd>+<kbd>Up</kbd> and <kbd>Alt</kbd>+<kbd>Down</kbd> change the order from the keyboard. **Sort Subtopics
 A–Z** in the menu of a topic sorts what is directly below it. Sorting removes the
@@ -61,7 +65,7 @@ topic and gives its subtopics to its parent.
 ## Floating topics
 
 A floating topic has no parent and stays where you put it. It can have subtopics. Drag it onto a topic to make it a part
-of the tree, or drag any topic to empty space to set it free. The central topic stays where it is.
+of the tree, or choose **Detach from Parent** in the menu of any topic to set it free. The central topic stays where it is.
 
 ## What a topic can hold
 

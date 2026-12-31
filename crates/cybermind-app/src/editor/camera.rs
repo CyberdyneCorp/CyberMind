@@ -156,7 +156,10 @@ impl Editor {
         let from = self.camera_goal.unwrap_or(self.camera);
         let margin = 40. / from.zoom;
         let area = from.visible(self.viewport.get()).inflate(-margin, -margin);
-        let rect = node.rect;
+        let rect = match self.title_edit.as_ref().filter(|edit| edit.id == id) {
+            Some(edit) => self.title_field(edit, node.rect).union(&node.rect),
+            None => node.rect,
+        };
         let shift = |low: f32, high: f32, min: f32, max: f32| {
             if low < min || high - low > max - min {
                 low - min

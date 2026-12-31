@@ -7,7 +7,7 @@ use std::ops::Range;
 use crate::color::Color;
 use crate::font;
 use crate::geometry::{Point, Rect, pt};
-use crate::layout::{BONE_SLANT, Dir, Layout, Link, Node};
+use crate::layout::{BONE_SLANT, Dir, Layout, Link, Node, title_area};
 use crate::math::Formula;
 use crate::model::{Shape, Sheet, Topic, TopicId};
 use crate::picture::Picture;
@@ -185,13 +185,22 @@ impl Scene {
     }
 }
 
-/// Control points of a relationship line between two topics.
-pub fn relationship_curve(from: Rect, to: Rect) -> [Point; 4] {
-    let start = from.edge_towards(to.center());
-    let end = to.edge_towards(from.center());
-    let (dx, dy) = (end.x - start.x, end.y - start.y);
-    let bend = |t: f32| pt(start.x + dx * t - dy * 0.22, start.y + dy * t + dx * 0.22);
-    [start, bend(0.3), bend(0.7), end]
+/// Control points of a relationship line between two topics. `bend` is where
+/// its middle is, seen from the middle between the topics.
+pub fn relationship_curve(from: Rect, to: Rect, bend: Option<Point>) -> [Point; 4] {
+    let Some(bend) = bend else {
+        let start = from.edge_towards(to.center());
+        let end = to.edge_towards(from.center());
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let bend = |t: f32| pt(start.x + dx * t - dy * 0.22, start.y + dy * t + dx * 0.22);
+        return [start, bend(0.3), bend(0.7), end];
+    };
+    let middle = from.center().lerp(to.center(), 0.5).offset(bend.x, bend.y);
+    let (start, end) = (from.edge_towards(middle), to.edge_towards(middle));
+    // A curve gets three quarters of the way to its control points.
+    let between = start.lerp(end, 0.5);
+    let (dx, dy) = ((middle.x - between.x) / 0.75, (middle.y - between.y) / 0.75);
+    [start, start.offset(dx, dy), end.offset(dx, dy), end]
 }
 
 pub fn bezier(curve: &[Point; 4], t: f32) -> Point {
@@ -338,14 +347,11 @@ impl Painter<'_> {
 
     /// Titles and curves of the relationships between visible topics.
     fn visible_relationships(&self) -> Vec<(&str, [Point; 4])> {
-        let rect = |id: TopicId| Some(self.layout.nodes.get(&id)?.rect);
-        let relationships = self.sheet.relationships.iter();
+        let relationships = self.sheet.relationships.iter().enumerate();
         relationships
-            .filter_map(|r| {
-                Some((
-                    r.title.as_str(),
-                    relationship_curve(rect(r.from)?, rect(r.to)?),
-                ))
+            .filter_map(|(index, line)| {
+                let curve = self.layout.relationship(self.sheet, index)?;
+                Some((line.title.as_str(), curve))
             })
             .collect()
     }
@@ -377,9 +383,11 @@ impl Painter<'_> {
             .map(|(title, curve)| (title.to_owned(), bezier(&curve, 0.5)))
             .collect();
         for (title, middle) in titles {
-            let width = font::width(&title, 12., false) + 14.;
+            let Some(rect) = title_area(&title, middle) else {
+                continue;
+            };
             self.items.push(Primitive::Rect {
-                rect: Rect::centered(middle, width, 20.),
+                rect,
                 radius: 6.,
                 fill: Some(self.theme.background),
                 stroke: Stroke::solid(color.alpha(0.5), 1.),
@@ -420,11 +428,11 @@ impl Painter<'_> {
             }
             Link::Axis => {
                 let siblings = &self.sheet.topic(parent.id).children;
-                let index = siblings.iter().position(|s| *s == node.id).unwrap_or(0);
-                let previous = index
-                    .checked_sub(1)
-                    .and_then(|i| self.layout.nodes.get(&siblings[i]))
-                    .unwrap_or(parent);
+                // Those that were moved by hand are not on the axis.
+                let before = siblings.iter().take_while(|id| **id != node.id);
+                let before = before.filter_map(|id| self.layout.nodes.get(id));
+                let previous = before.filter(|other| other.link == Link::Axis).last();
+                let previous = previous.unwrap_or(parent);
                 let (start, end) = (previous.rect, node.rect);
                 let path = vec![
                     Segment::Move(pt(start.right(), start.center().y)),
@@ -508,14 +516,16 @@ impl Painter<'_> {
     /// Drawn once per parent, when its first child comes up.
     fn brace_link(&mut self, parent: &Node, node: &Node) {
         let topic: &Topic = self.sheet.topic(parent.id);
-        if topic.children.first() != Some(&node.id) {
+        let children = topic.children.iter();
+        let children = children.filter_map(|c| self.layout.nodes.get(c));
+        // Those that were moved by hand have lines of their own.
+        let mut braced = children
+            .filter(|child| child.link == Link::Brace)
+            .peekable();
+        if braced.peek().map(|first| first.id) != Some(node.id) {
             return;
         }
-        let rects = topic
-            .children
-            .iter()
-            .filter_map(|c| self.layout.nodes.get(c));
-        let Some(span) = Rect::union_all(rects.map(|n| n.rect)) else {
+        let Some(span) = Rect::union_all(braced.map(|n| n.rect)) else {
             return;
         };
         let tip = self.anchor(parent, Dir::Right);
