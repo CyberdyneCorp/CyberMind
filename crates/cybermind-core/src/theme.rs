@@ -127,7 +127,7 @@ impl Theme {
     }
 }
 
-const fn level(shape: Shape, paint: Paint, font_size: f32, bold: bool) -> Level {
+pub(crate) const fn level(shape: Shape, paint: Paint, font_size: f32, bold: bool) -> Level {
     Level {
         shape,
         paint,
@@ -136,7 +136,7 @@ const fn level(shape: Shape, paint: Paint, font_size: f32, bold: bool) -> Level 
     }
 }
 
-const fn c(rgb: u32) -> Color {
+pub(crate) const fn c(rgb: u32) -> Color {
     Color::hex(rgb)
 }
 

@@ -125,6 +125,7 @@ impl Gantt {
         Scene {
             background: theme.background,
             items,
+            pieces: Vec::new(),
         }
     }
 

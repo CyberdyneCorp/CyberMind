@@ -5,6 +5,7 @@
 pub mod blob;
 pub mod color;
 pub mod date;
+pub mod deck;
 pub mod diagram;
 pub mod export;
 pub mod font;

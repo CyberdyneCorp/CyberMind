@@ -144,7 +144,7 @@ impl Editor {
             Command::Cancel if self.dialog.is_none() && self.connecting.is_none() => {
                 self.timeline = None;
             }
-            Command::Present => {
+            Command::Present | Command::PresentHere => {
                 self.timeline = None;
                 return false;
             }

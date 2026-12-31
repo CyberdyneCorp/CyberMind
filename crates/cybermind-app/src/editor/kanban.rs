@@ -219,7 +219,7 @@ impl Editor {
             Command::Cancel if self.dialog.is_none() && self.connecting.is_none() => {
                 self.board = None;
             }
-            Command::Present => {
+            Command::Present | Command::PresentHere => {
                 self.board = None;
                 return false;
             }

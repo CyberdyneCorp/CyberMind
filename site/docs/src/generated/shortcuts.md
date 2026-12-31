@@ -102,6 +102,7 @@
 | Assistant | <span class="keys"><kbd>Cmd</kbd>+<kbd>J</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>J</kbd></span> |
 | Zen Mode | <span class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span> |
 | Present | <span class="keys"><kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>P</kbd></span><br><span class="keys"><kbd>F5</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd></span><br><span class="keys"><kbd>F5</kbd></span> |
+| Present from Selection | <span class="keys"><kbd>Shift</kbd>+<kbd>F5</kbd></span> | <span class="keys"><kbd>Shift</kbd>+<kbd>F5</kbd></span> |
 | Command Palette… | <span class="keys"><kbd>Cmd</kbd>+<kbd>K</kbd></span><br><span class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></span> | <span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span><br><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></span> |
 | Keyboard Shortcuts | <span class="keys"><kbd>F1</kbd></span> | <span class="keys"><kbd>F1</kbd></span> |
 

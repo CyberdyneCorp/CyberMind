@@ -4,6 +4,9 @@ What is new for people who use CyberMind, by version.
 
 ## Not yet published
 
+- Presenting is new. The slides are made from the map and light up one subtopic after the other, and the view zooms into
+  the next topic or flies over the map. There are four looks, an overview of all slides, a laser pointer, notes, a black
+  screen, a clock, and it can play by itself. Shift+F5 starts at the selected topic.
 - The desktop app starts with a small map, "Great Idea", instead of the welcome tour.
 - The app shows the logo of the website in its toolbar, in the browser tab, and in the taskbar of Windows and Linux.
 

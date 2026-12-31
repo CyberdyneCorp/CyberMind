@@ -97,6 +97,23 @@ test("makes a flowchart sheet with shapes and a connector", async ({ page }) => 
   });
 });
 
+test("presents in full screen and still hears the keyboard", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium goes to full screen without a screen");
+  await start(page);
+  const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+  await page.keyboard.press("F5");
+  await expect.poll(isFull).toBe(true);
+  await expect(page.getByRole("navigation", { name: "Site" })).toBeHidden();
+  const canvas = await map(page).boundingBox();
+  expect(canvas.height).toBeCloseTo(page.viewportSize().height, 0);
+  await page.keyboard.press("f");
+  await expect.poll(isFull).toBe(false);
+  // Ends the presentation, or the topic would not be added.
+  await page.keyboard.press("Escape");
+  await addTopic(page, "After presenting");
+  await expectStored(page, (document) => titles(document.sheets[0]).includes("After presenting"));
+});
+
 test("still has the map after a reload", async ({ page }) => {
   await start(page);
   await addTopic(page, "Before the reload");

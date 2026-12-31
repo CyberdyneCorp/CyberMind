@@ -148,7 +148,8 @@ own; see [Working together](#working-together).
 - **Editing**: keyboard-first outlining, drag and drop that shows the new map when you rest on a place,
   rubber-band selection, copy and paste of topics and styles, undo of up to 500 steps.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
-- **Presenting**: steps through the map branch by branch.
+- **Presenting**: slides made from the map, which zoom from topic to topic, or a flight over the map itself.
+  With an overview of all slides, a laser pointer, notes, a clock, and four looks.
 - **Flowcharts, swimlanes, concept maps, state, database, class and sequence diagrams** as sheets beside
   the maps; see below.
 - **Sheets**: several maps and diagrams in one file, links between them, and fifteen templates.

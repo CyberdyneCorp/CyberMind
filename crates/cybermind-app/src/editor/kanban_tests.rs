@@ -310,7 +310,7 @@ fn no_command_breaks_the_board(cx: &mut TestAppContext) {
                     assert!(valid.is_ok(), "{:?}: {valid:?}", entry.command);
                 }
                 assert!(editor.board.is_none() || editor.timeline.is_none());
-                (editor.slide, editor.dialog, editor.zen) = (None, None, false);
+                (editor.stage, editor.dialog, editor.zen) = (None, None, false);
                 editor.finish_editing(window, cx);
                 while editor.history.undo() {}
                 editor.focus = None;

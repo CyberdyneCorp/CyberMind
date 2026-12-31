@@ -33,6 +33,18 @@ pub fn application() -> Application {
     Application::with_platform(Rc::new(platform))
 }
 
+/// Enlarges the whole page. GPUI would take only its canvas, and then the
+/// browser does not let any key through to the text field that GPUI listens to.
+pub fn toggle_full_screen(_: &gpui::Window) {
+    let document = web_sys::window().and_then(|window| window.document());
+    let Some(document) = document else { return };
+    if document.fullscreen_element().is_some() {
+        document.exit_fullscreen();
+    } else if let Some(page) = document.document_element() {
+        page.request_fullscreen().ok();
+    }
+}
+
 fn js_error(error: JsValue) -> anyhow::Error {
     anyhow!("{error:?}")
 }

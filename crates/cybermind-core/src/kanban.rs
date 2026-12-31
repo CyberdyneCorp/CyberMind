@@ -291,6 +291,7 @@ impl Board {
             theme,
             layout: &layout,
             items: Vec::new(),
+            pieces: Vec::new(),
         };
         let colors = branch_colors(sheet);
         // A topic can have thousands of names, and a card for each.
@@ -392,6 +393,7 @@ impl Board {
         Scene {
             background: theme.background,
             items,
+            pieces: Vec::new(),
         }
     }
 }
