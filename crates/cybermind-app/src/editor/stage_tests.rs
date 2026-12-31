@@ -337,3 +337,147 @@ fn settings_of_an_older_session_are_complete() {
         Settings::default()
     );
 }
+
+// ---- presenter view ------------------------------------------------------
+
+/// Starts with a window for the audience, and returns that window.
+fn with_audience(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> VisualTestContext {
+    let main = cx.update(|window, _| window.window_handle());
+    run(editor, Command::Present, cx);
+    cx.simulate_keystrokes("v");
+    cx.run_until_parked();
+    let windows = cx.update(|_, cx| cx.windows());
+    let other = windows.into_iter().find(|window| *window != main);
+    VisualTestContext::from_window(other.expect("there is a second window"), cx)
+}
+
+fn count_windows(cx: &mut VisualTestContext) -> usize {
+    cx.run_until_parked();
+    cx.update(|_, cx| cx.windows().len())
+}
+
+#[gpui::test]
+fn the_audience_has_its_own_window(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let mut audience = with_audience(&editor, cx);
+    // The large slide is over there.
+    assert!(!cx.update(|window, _| window.is_fullscreen()));
+    cx.simulate_keystrokes("right");
+    expect(&editor, "Root", "A", cx);
+    audience.simulate_keystrokes("pagedown");
+    expect(&editor, "Root", "B", cx);
+    audience.simulate_keystrokes("right");
+    expect(&editor, "A", "", cx);
+    let place = gpui::point(gpui::px(3.), gpui::px(3.));
+    audience.simulate_click(place, Modifiers::none());
+    expect(&editor, "A", "A1", cx);
+    audience.simulate_keystrokes("escape");
+    assert_eq!(count_windows(cx), 1);
+    editor.read_with(cx, |editor, _| assert!(editor.stage.is_none()));
+    // It is remembered.
+    cx.simulate_keystrokes("f5");
+    assert_eq!(count_windows(cx), 2);
+    cx.simulate_keystrokes("v");
+    assert_eq!(count_windows(cx), 1);
+    expect(&editor, "Root", "", cx);
+}
+
+#[gpui::test]
+fn closing_the_window_of_the_audience_ends_it(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let mut audience = with_audience(&editor, cx);
+    assert!(audience.simulate_close());
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| assert!(editor.stage.is_none()));
+}
+
+#[gpui::test]
+fn the_picture_for_the_presenter_is_the_slide(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let audience = with_audience(&editor, cx);
+    audience.simulate_resize(gpui::size(gpui::px(800.), gpui::px(800.)));
+    cx.run_until_parked();
+    arrive(&editor, cx);
+    let a = find(&editor, "A", cx);
+    let place = editor.read_with(cx, |editor, _| {
+        let stage = editor.stage.as_ref().unwrap();
+        let slide = stage.viewport.get();
+        let picture = stage.screen.as_ref().unwrap().picture.get();
+        assert_eq!(slide.size.width, gpui::px(800.));
+        assert!((picture.size.width - picture.size.height).abs() < gpui::px(0.1));
+        let center = stage.shot.layout.nodes[&a].rect.center();
+        let at = stage.camera.to_screen(center, slide);
+        super::presenter::carry(at, slide, picture)
+    });
+    cx.simulate_click(place, Modifiers::none());
+    expect(&editor, "A", "", cx);
+}
+
+// ---- pen and controls ----------------------------------------------------
+
+#[gpui::test]
+fn lines_stay_on_their_slide(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    let before = editor.read_with(cx, |editor, _| editor.history.document().clone());
+    run(&editor, Command::Present, cx);
+    arrive(&editor, cx);
+    let count = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |editor, _| {
+            let stage = editor.stage.as_ref().unwrap();
+            stage
+                .ink
+                .items(stage.current_page(editor.stage_settings))
+                .len()
+        })
+    };
+    let draw = |cx: &mut VisualTestContext| {
+        let at = |x: f32| gpui::point(gpui::px(x), gpui::px(200.));
+        cx.simulate_mouse_down(at(100.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at(150.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(at(150.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at(300.), None, Modifiers::none());
+    };
+    cx.simulate_keystrokes("d");
+    draw(cx);
+    draw(cx);
+    assert_eq!(count(cx), 2);
+    // Drawing does not turn the page.
+    expect(&editor, "Root", "", cx);
+    cx.simulate_keystrokes("alt-right");
+    assert_eq!(count(cx), 0);
+    draw(cx);
+    cx.simulate_keystrokes("e");
+    assert_eq!(count(cx), 0);
+    cx.simulate_keystrokes("alt-left secondary-z");
+    assert_eq!(count(cx), 1);
+    // Puts the pen away first.
+    cx.simulate_keystrokes("escape");
+    expect(&editor, "Root", "", cx);
+    cx.simulate_keystrokes("escape");
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.stage.is_none());
+        assert_eq!(editor.history.document(), &before);
+    });
+}
+
+#[gpui::test]
+fn controls_stay_under_the_pointer(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx);
+    run(&editor, Command::Present, cx);
+    let rest = |cx: &mut VisualTestContext| {
+        editor.update(cx, |editor, cx| {
+            editor.stage.as_mut().unwrap().pointer_moved -= Duration::from_secs(60);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, _| {
+            editor.stage.as_ref().unwrap().shows_controls()
+        })
+    };
+    let size = cx.update(|window, _| window.viewport_size());
+    let bar = gpui::point(size.width / 2., size.height - gpui::px(40.));
+    cx.simulate_mouse_move(bar, None, Modifiers::none());
+    assert!(rest(cx));
+    cx.simulate_mouse_move(gpui::point(bar.x, bar.y / 2.), None, Modifiers::none());
+    assert!(!rest(cx));
+}

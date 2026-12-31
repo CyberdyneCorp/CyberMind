@@ -149,7 +149,7 @@ own; see [Working together](#working-together).
   rubber-band selection, copy and paste of topics and styles, undo of up to 500 steps.
 - **Finding your way**: search, command palette, outline, overview map, branch focus, zen mode.
 - **Presenting**: slides made from the map, which zoom from topic to topic, or a flight over the map itself.
-  With an overview of all slides, a laser pointer, notes, a clock, and four looks.
+  With a presenter view on a second screen, a pen and a laser pointer, an overview of all slides, and four looks.
 - **Flowcharts, swimlanes, concept maps, state, database, class and sequence diagrams** as sheets beside
   the maps; see below.
 - **Sheets**: several maps and diagrams in one file, links between them, and fifteen templates.

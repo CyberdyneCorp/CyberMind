@@ -37,6 +37,9 @@ subtopics of its own to go straight to its slide.
 | Play by itself, or pause | <kbd>P</kbd> |
 | Use the laser pointer | <kbd>L</kbd> |
 | Show the notes of the topic | <kbd>N</kbd> |
+| Draw on the slide | <kbd>D</kbd>, then drag |
+| Take back the last line, or erase all lines | <kbd>Ctrl</kbd>+<kbd>Z</kbd> or <kbd>Cmd</kbd>+<kbd>Z</kbd>, <kbd>E</kbd> |
+| Open or close the presenter view | <kbd>V</kbd> |
 | Turn the screen black | <kbd>B</kbd> or <kbd>.</kbd> |
 | Change the settings | <kbd>,</kbd> |
 | Leave or enter full screen | <kbd>F</kbd> |
@@ -47,7 +50,23 @@ On a Mac, <kbd>Alt</kbd> is <kbd>Option</kbd>. In a browser, the first <kbd>Esc<
 controls that send these keys work too. Move the pointer to see the same controls, the number of the slide and the time
 since the start; they disappear after three seconds.
 
-Notes appear on the same screen, so your audience sees them as well.
+What you draw stays on its slide until you end the presentation. It does not become part of the map.
+
+### The presenter view
+
+Notes that you open with <kbd>N</kbd> are on the slide, so your audience sees them as well. In the desktop app, press
+<kbd>V</kbd> to keep them to yourself. The slides move to a window of their own, and CyberMind shows you the slide, what
+comes next, your notes and the time. Draw, point and click on your picture of the slide, and the audience sees it on
+theirs. CyberMind remembers the choice for the next time.
+
+- **With a second screen**, such as a projector, the slides fill that screen.
+- **With one screen**, the slides open in an ordinary window, which you can share in a video call. Do not cover it
+  completely: macOS stops drawing windows that nobody can see.
+
+Closing the window with the slides ends the presentation. In the browser there is no presenter view, because the app has
+only one window there.
+
+### Settings
 
 The settings are kept for the next time:
 

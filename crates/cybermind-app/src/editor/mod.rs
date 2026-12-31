@@ -11,6 +11,7 @@ mod diagram_tests;
 mod dialogs;
 mod drag;
 mod files;
+mod ink;
 mod inspector;
 mod kanban;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod notes;
 mod panels;
 mod people;
 mod pictures;
+mod presenter;
 mod rearrange;
 mod remote;
 mod rows;

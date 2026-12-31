@@ -74,9 +74,11 @@ fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
         }
         cx.update(|cx| {
             cx.activate(true);
-            // One window is the whole app, so closing it ends the program.
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
+            // The program ends with its main window. The one for an audience
+            // cannot be used alone.
+            let main = window.window_id();
+            cx.on_window_closed(move |cx, closed| {
+                if closed == main {
                     cx.quit();
                 }
             })
