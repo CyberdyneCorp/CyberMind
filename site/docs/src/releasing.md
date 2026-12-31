@@ -1,7 +1,7 @@
 # Publishing a version
 
 The steps to publish a version, and who does them. **Automatic** steps are done by GitHub or a script. **Owner** steps need a decision, an
-account or a secret, and nothing does them by itself. Only a [test version](https://github.com/CyberdyneCorp/CyberMind/releases/tag/v0.1.0-beta.1) has been published yet.
+account or a secret, and nothing does them by itself. Only [test versions](https://github.com/CyberdyneCorp/CyberMind/releases) have been published yet.
 
 | | Step | Who |
 |---|---|---|
