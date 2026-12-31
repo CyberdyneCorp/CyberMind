@@ -18,6 +18,28 @@ pub fn application() -> Application {
     gpui_platform::application()
 }
 
+/// The Dock takes the icon from the installed app. A program started without
+/// one, as while developing, has to bring its own.
+#[cfg(target_os = "macos")]
+pub fn show_icon_in_dock() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::{NSBundle, NSData};
+
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    if NSBundle::mainBundle().bundleIdentifier().is_some() {
+        return;
+    }
+    let picture = NSData::with_bytes(include_bytes!("../../../../packaging/icon.png"));
+    let icon = NSImage::initWithData(NSImage::alloc(), &picture);
+    // SAFETY: this is the main thread, and the image is a valid one or none.
+    unsafe {
+        NSApplication::sharedApplication(main_thread).setApplicationIconImage(icon.as_deref())
+    };
+}
+
 pub fn read_file(path: &Path) -> Result<OpenedFile> {
     let bytes =
         std::fs::read(path).with_context(|| format!("{} cannot be read", path.display()))?;

@@ -3,8 +3,8 @@
 use cybermind_core::{Color, Theme};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, Hsla, Render, SharedString, Stateful, Window, div, px, rgba,
-    svg,
+    AnyElement, App, ClickEvent, Div, Hsla, Render, SharedString, Stateful, Window, div,
+    linear_color_stop, linear_gradient, px, rgb, rgba, svg,
 };
 
 pub fn hsla(color: Color) -> Hsla {
@@ -61,6 +61,21 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
         .flex_none()
         .text_color(color)
         .into_any_element()
+}
+
+/// The logo of the project, as in `packaging/icon.svg` and on the website.
+pub fn logo(size: f32) -> impl IntoElement {
+    let light = linear_color_stop(rgb(0x5a7dff), 0.);
+    let dark = linear_color_stop(rgb(0x2a2f7a), 1.);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size * 0.225))
+        .bg(linear_gradient(135., light, dark))
+        .child(icon("brain-circuit", size * 0.73, gpui::white()))
 }
 
 /// A square button with an icon and a tooltip.

@@ -19,6 +19,7 @@ import os
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -251,6 +252,14 @@ def linked_libraries(programs: list[Path]) -> str:
 # ---- Windows ----------------------------------------------------------------
 
 
+def has_icon(program: Path, icon: Path) -> bool:
+    """Whether every picture of the icon file is in the program."""
+    content, pictures = program.read_bytes(), icon.read_bytes()
+    count = int.from_bytes(pictures[4:6], "little")
+    entries = [struct.unpack_from("<II", pictures, 6 + 16 * number + 8) for number in range(count)]
+    return all(pictures[start : start + size] in content for size, start in entries)
+
+
 def package_windows(programs: list[Path], work: Path) -> None:
     folder = work / "CyberMind"
     folder.mkdir()
@@ -258,7 +267,10 @@ def package_windows(programs: list[Path], work: Path) -> None:
         if b"VCRUNTIME140.dll\0" in program.read_bytes():
             raise SystemExit(f"{program.name} needs the Visual C++ runtime; see .cargo/config.toml")
         shutil.copy2(program, folder)
-    shutil.copy2(PACKAGING / "windows/CyberMind.ico", folder)
+    icon = PACKAGING / "windows/CyberMind.ico"
+    if not has_icon(folder / "cybermind.exe", icon):
+        raise SystemExit("cybermind.exe has no icon; see crates/cybermind-app/build.rs")
+    shutil.copy2(icon, folder)
     write_licences(folder / "licences")
     write_update_archive(folder, f"windows-{MACHINE}")
     if compiler := shutil.which("iscc"):

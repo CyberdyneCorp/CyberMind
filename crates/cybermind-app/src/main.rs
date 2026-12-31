@@ -35,6 +35,8 @@ fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
     cx.text_system()
         .add_fonts(fonts.into())
         .expect("the bundled fonts are valid");
+    #[cfg(target_os = "macos")]
+    platform::show_icon_in_dock();
     commands::bind_keys(cx);
     text_input::bind_keys(cx);
     cx.on_action(|_: &commands::Quit, cx| cx.quit());
@@ -51,6 +53,8 @@ fn start(files: impl Stream<Item = PathBuf> + 'static, cx: &mut App) {
             cx,
         ))),
         window_min_size: Some(size(px(640.), px(420.))),
+        // Linux finds the icon of the window in the menu entry with this name.
+        app_id: Some("cybermind".into()),
         ..Default::default()
     };
     cx.spawn(async move |cx| {

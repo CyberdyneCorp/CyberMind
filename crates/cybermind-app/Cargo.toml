@@ -45,6 +45,14 @@ web-sys = { version = "0.3", features = [
     "Location", "Storage", "Url", "Window",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSString"] }
+
+[build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 anthropic = { version = "0.5", features = ["test-util"] }
 cybermind-sync = { path = "../cybermind-sync" }

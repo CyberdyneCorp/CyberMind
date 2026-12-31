@@ -89,6 +89,16 @@ class Programs(unittest.TestCase):
             package.refuse_home_folder(program, Path("/root"))
 
 
+    def test_the_icon_is_looked_for_in_the_windows_program(self):
+        icon = package.PACKAGING / "windows/CyberMind.ico"
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder, "cybermind.exe")
+            program.write_bytes(b"MZ" + icon.read_bytes()[6 + 4 * 16 :])
+            self.assertTrue(package.has_icon(program, icon))
+            program.write_bytes(b"MZ")
+            self.assertFalse(package.has_icon(program, icon))
+
+
 class Versions(unittest.TestCase):
     def test_a_test_version_is_older_than_the_version_itself(self):
         self.assertEqual(package.debian_version("0.1.0-beta.1"), "0.1.0~beta.1")
