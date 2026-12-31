@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-agent"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anthropic",
  "anyhow",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-app"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anthropic",
  "anyhow",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-core"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-live"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-mcp"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-server"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-sync"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "cybermind-core",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "cybermind-update"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
