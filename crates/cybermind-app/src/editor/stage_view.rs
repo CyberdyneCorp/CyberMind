@@ -1,5 +1,6 @@
 //! Drawing the stage, and the controls on it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use cybermind_core::deck::{ARRANGEMENTS, LOOKS, Slide};
@@ -9,19 +10,20 @@ use cybermind_core::{Color, Point, Primitive, TopicId, note};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Div, Entity, MouseButton, MouseMoveEvent,
-    PinchEvent, Pixels, ScrollEvent, Window, canvas, div, fill, linear_color_stop, linear_gradient,
-    px, quad,
+    PinchEvent, Pixels, ScrollEvent, Stateful, Window, canvas, div, fill, linear_color_stop,
+    linear_gradient, px, quad,
 };
 use web_time::Instant;
 
 use super::Editor;
 use super::camera::Camera;
 use super::canvas::{paint_items, scrolled, zoom_factor};
+use super::ink::COLORS;
+use super::presenter;
 use super::stage::{
     Arrangement, Look, Movement, PAST, Panel, Reveal, Settings, Shot, Stage, TRAIL,
 };
 use crate::commands::{Command, MAP_CONTEXT};
-use crate::platform::toggle_full_screen;
 use crate::ui::{Palette, chip, hsla, icon_button, row, section};
 
 /// Intervals for playing by itself, in seconds.
@@ -246,7 +248,7 @@ fn paint_laser(trail: &[(gpui::Point<Pixels>, Instant)], window: &mut Window) {
     }
 }
 
-fn clock(seconds: u64) -> String {
+pub(super) fn clock(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")
@@ -263,25 +265,74 @@ impl Editor {
         if self.stage.as_mut().is_some_and(|s| s.frame(settings)) {
             window.request_animation_frame();
         }
+        if self.stage.as_ref().is_some_and(|s| s.screen.is_some()) {
+            return self.render_desk(palette, window, cx);
+        }
         let Some(stage) = &self.stage else {
             return div();
         };
-        let leads_on = stage.laser.is_none()
-            && stage.panel.is_none()
-            && stage.leads_on(window.mouse_position());
-        let view = div()
-            .id("stage")
-            .relative()
+        let picture = stage_picture(cx.entity(), false).size_full();
+        let view = self
+            .stage_surface(stage, window, cx)
             .size_full()
-            .overflow_hidden()
+            .child(picture)
+            .child(self.stage_progress(stage, palette))
+            .children(
+                stage
+                    .shows_notes
+                    .then(|| self.stage_notes(stage, palette, cx)),
+            )
+            .children(self.stage_panel(stage, palette, cx))
+            .children(stage.shows_controls().then(|| {
+                let bar = self.stage_bar(stage, palette, cx);
+                at_bottom(20.).child(bar)
+            }));
+        let is_black = stage.is_black;
+        self.stage_root(cx)
+            .relative()
+            .text_color(palette.text)
+            .child(view)
+            .when(is_black, |view| view.child(black_screen(cx)))
+    }
+
+    /// Hears the keyboard.
+    pub(super) fn stage_root(&self, cx: &Context<Self>) -> Div {
+        div()
+            .size_full()
             .key_context(MAP_CONTEXT)
             .track_focus(&self.focus_handle)
-            .when(leads_on, |view| view.cursor_pointer())
             .on_key_down(cx.listener(Self::stage_key))
+    }
+
+    /// Hears the mouse, on the slide itself or on the picture of it.
+    pub(super) fn stage_surface(
+        &self,
+        stage: &Stage,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let leads = |stage: &Stage, at| {
+            let is_free = stage.laser.is_none() && stage.pen.is_none() && stage.panel.is_none();
+            is_free && stage.leads_on(stage.on_slide(at))
+        };
+        let leads_on = leads(stage, window.mouse_position());
+        div()
+            .id("stage")
+            .relative()
+            .overflow_hidden()
+            .when(leads_on, |view| view.cursor_pointer())
+            .when(stage.pen.is_some(), |view| view.cursor_crosshair())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                    this.stage_clicked(event.position, cx)
+                    let settings = this.stage_settings;
+                    let Some(stage) = &mut this.stage else { return };
+                    let at = stage.on_slide(event.position);
+                    if stage.press_pen(at, settings) {
+                        cx.notify();
+                    } else {
+                        this.stage_clicked(at, cx);
+                    }
                 }),
             )
             .on_mouse_down(
@@ -290,8 +341,11 @@ impl Editor {
             )
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 let Some(stage) = &mut this.stage else { return };
-                let changes = stage.pointer(event.position);
-                if changes || stage.leads_on(event.position) != leads_on {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    stage.ink.end();
+                }
+                let changes = stage.pointer(stage.on_slide(event.position));
+                if changes || leads(stage, event.position) != leads_on {
                     cx.notify();
                 }
             }))
@@ -299,7 +353,7 @@ impl Editor {
                 let Some(stage) = &mut this.stage else { return };
                 let delta = scrolled(event);
                 if event.modifiers.platform || event.modifiers.control {
-                    stage.zoom_at(event.position, zoom_factor(delta));
+                    stage.zoom_at(stage.on_slide(event.position), zoom_factor(delta));
                 } else {
                     stage.pan(delta);
                 }
@@ -307,61 +361,61 @@ impl Editor {
             }))
             .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| {
                 if let Some(stage) = &mut this.stage {
-                    stage.zoom_at(event.position, 1. + event.delta);
+                    stage.zoom_at(stage.on_slide(event.position), 1. + event.delta);
                     cx.notify();
                 }
             }))
-            .child(self.stage_picture(cx).size_full())
-            .child(self.stage_progress(stage, palette))
-            .children(self.stage_notes(stage, palette, cx))
-            .children(match stage.panel {
-                Some(Panel::Overview) => Some(self.stage_overview(stage, palette, cx)),
-                Some(Panel::Settings) => Some(self.stage_settings_panel(palette, cx)),
-                None => None,
-            })
-            .children(
-                stage
-                    .shows_controls()
-                    .then(|| self.stage_bar(stage, palette, cx)),
-            );
-        let black = div().absolute().inset_0().bg(gpui::black()).occlude();
-        let black = black.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                if let Some(stage) = &mut this.stage {
-                    stage.is_black = false;
-                    cx.notify();
-                }
-            }),
-        );
-        let is_black = stage.is_black;
-        div()
-            .size_full()
-            .relative()
-            .text_color(palette.text)
-            .child(view)
-            .when(is_black, |view| view.child(black))
     }
 
-    fn stage_picture(&self, cx: &Context<Self>) -> gpui::Canvas<Entity<Editor>> {
-        let editor = cx.entity();
-        canvas(
-            move |bounds, _, cx| {
-                editor.update(cx, |this, cx| {
-                    let viewport = this.stage.as_ref().map(|stage| stage.viewport.clone());
-                    if viewport.is_some_and(|viewport| viewport.replace(bounds) != bounds) {
-                        this.stage_resized(cx);
-                    }
-                });
-                editor
-            },
-            |bounds, editor, window, cx| {
-                Self::paint_stage(bounds, &editor, window, cx);
-            },
-        )
+    pub(super) fn stage_panel(
+        &self,
+        stage: &Stage,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        match stage.panel? {
+            Panel::Overview => Some(self.stage_overview(stage, palette, cx)),
+            Panel::Settings => Some(self.stage_settings_panel(palette, cx)),
+        }
     }
 
-    fn paint_stage(
+    /// What comes after the next step, as large as it fits.
+    pub(super) fn paint_next(
+        bounds: Bounds<Pixels>,
+        editor: &Entity<Editor>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let this = editor.read(cx);
+        let settings = this.stage_settings;
+        let Some(stage) = &this.stage else { return };
+        let (Some(at), Some((_, shot))) = (stage.upcoming(settings), &stage.next) else {
+            return;
+        };
+        let shot = shot.clone();
+        let ids = shot.layout.order.iter();
+        let light: HashMap<_, _> = ids.map(|id| (*id, stage.goal(at, *id, settings))).collect();
+        let background = this.stage_theme().background;
+        paint_background(settings.look, background, bounds, window);
+        let drawing = Drawing {
+            editor,
+            background,
+            viewport: bounds,
+            grows: false,
+        };
+        let view = View {
+            camera: super::stage::fitted(shot.layout.bounds(), bounds),
+            alpha: 1.,
+            steady: None,
+        };
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            drawing.shot(&shot, view, |id| light[&id], window, cx);
+        });
+    }
+
+    /// Draws the slide. In the presenter view it is smaller than the audience
+    /// sees it, but shows the same.
+    pub(super) fn paint_stage(
         bounds: Bounds<Pixels>,
         editor: &Entity<Editor>,
         window: &mut Window,
@@ -372,18 +426,25 @@ impl Editor {
         let settings = this.stage_settings;
         let theme = this.stage_theme();
         let (background, is_dark) = (theme.background, theme.is_dark());
+        let viewport = stage.viewport.get();
+        let scale = bounds.size.width / viewport.size.width.max(px(1.));
+        let scaled = |camera: Camera| Camera {
+            zoom: camera.zoom * scale,
+            ..camera
+        };
         let shot = stage.shot.clone();
         let light = stage.light.clone();
         let light = move |id| light.get(&id).copied().unwrap_or(1.);
-        let (camera, arrival) = (stage.camera, stage.arrival());
+        let (camera, arrival) = (scaled(stage.camera), stage.arrival());
         let leaving = stage.departure().map(|(leaving, camera, alpha)| {
             let steady = leaving.shared.map(|id| (id, 0.));
+            let page = stage.page(leaving.topic, &leaving.shot, settings);
             let view = View {
-                camera,
+                camera: scaled(camera),
                 alpha,
                 steady,
             };
-            (leaving.shot.clone(), view)
+            (leaving.shot.clone(), view, stage.ink.items(page))
         });
         let shared = stage.leaving.as_ref().and_then(|leaving| leaving.shared);
         let view = View {
@@ -393,7 +454,11 @@ impl Editor {
         };
         let spot = stage.current().and_then(|id| shot.layout.nodes.get(&id));
         let spot = spot.map(|node| (stage.glow, node.color));
-        let laser = stage.laser.clone();
+        let ink = stage.ink.items(stage.current_page(settings));
+        let mut laser = stage.laser.clone();
+        for (at, _) in laser.iter_mut().flatten() {
+            *at = presenter::carry(*at, viewport, bounds);
+        }
 
         paint_background(settings.look, background, bounds, window);
         if let Some((at, color)) = spot.filter(|_| settings.look != Look::Map) {
@@ -408,10 +473,19 @@ impl Editor {
             viewport: bounds,
             grows: settings.reveal == Reveal::Hidden && settings.movement == Movement::Slides,
         };
-        if let Some((shot, view)) = leaving {
+        let on_top = |view: &View| Part {
+            camera: view.camera,
+            alpha: view.alpha,
+            length: 1.,
+        };
+        if let Some((shot, view, ink)) = leaving {
+            let part = on_top(&view);
             drawing.shot(&shot, view, |_| 1., window, cx);
+            drawing.items(&ink, &part, window, cx);
         }
+        let part = on_top(&view);
         drawing.shot(&shot, view, light, window, cx);
+        drawing.items(&ink, &part, window, cx);
         if let Some(trail) = laser {
             paint_laser(&trail, window);
         }
@@ -420,7 +494,7 @@ impl Editor {
     // ---- controls ------------------------------------------------------
 
     /// A thin line at the bottom.
-    fn stage_progress(&self, stage: &Stage, palette: Palette) -> Div {
+    pub(super) fn stage_progress(&self, stage: &Stage, palette: Palette) -> Div {
         let steps = stage.slide().steps.len().max(1) as f32;
         let part = stage.step as f32 / (steps + 1.);
         let last = stage.is_at_end(self.stage_settings);
@@ -436,7 +510,13 @@ impl Editor {
             .opacity(0.7)
     }
 
-    fn stage_bar(&self, stage: &Stage, palette: Palette, cx: &Context<Self>) -> Div {
+    pub(super) fn stage_bar(
+        &self,
+        stage: &Stage,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let has_screen = stage.screen.is_some();
         let button =
             |icon: &'static str,
              hint: &'static str,
@@ -457,8 +537,14 @@ impl Editor {
         let gap = || div().w(px(1.)).h(px(18.)).mx(px(5.)).bg(palette.border);
         let is_playing = stage.playing.is_some();
         let (current, count) = (stage.index + 1, stage.slides.len());
-        let bar = div()
+        div()
             .id("stage-bar")
+            .on_hover(cx.listener(|this, is_on: &bool, _, _| {
+                this.on_stage(|stage| {
+                    stage.is_on_bar = *is_on;
+                    stage.pointer_moved = Instant::now();
+                })
+            }))
             .flex()
             .items_center()
             .gap(px(2.))
@@ -522,15 +608,40 @@ impl Editor {
                 },
             ))
             .child(button(
-                "notebook-pen",
-                "Notes (N)",
-                stage.shows_notes,
-                |this, _, _| this.on_stage(|stage| stage.shows_notes = !stage.shows_notes),
+                "pencil",
+                "Draw (D)",
+                stage.pen.is_some(),
+                |this, _, _| this.on_stage(Stage::toggle_pen),
             ))
-            .child(button("moon", "Black Screen (B)", false, |this, _, _| {
-                this.on_stage(|stage| stage.is_black = true)
+            .children(stage.pen.map(|pen| pen_colors(pen, palette, cx)))
+            .children(stage.pen.map(|_| {
+                button("eraser", "Erase Drawing (E)", false, |this, _, _| {
+                    this.erase_ink()
+                })
             }))
+            .children((!has_screen).then(|| {
+                button(
+                    "notebook-pen",
+                    "Notes (N)",
+                    stage.shows_notes,
+                    |this, _, _| this.on_stage(|stage| stage.shows_notes = !stage.shows_notes),
+                )
+            }))
+            .child(button(
+                "moon",
+                "Black Screen (B)",
+                stage.is_black,
+                |this, _, _| this.on_stage(|stage| stage.is_black = !stage.is_black),
+            ))
             .child(gap())
+            .children(presenter::IS_POSSIBLE.then(|| {
+                button(
+                    "monitor",
+                    "Presenter View (V)",
+                    has_screen,
+                    |this, window, cx| this.toggle_presenter_view(window, cx),
+                )
+            }))
             .child(button(
                 "settings-2",
                 "Settings (,)",
@@ -541,42 +652,39 @@ impl Editor {
                 "maximize",
                 "Full Screen (F)",
                 false,
-                |_, window, _| toggle_full_screen(window),
+                |this, window, cx| this.toggle_stage_full_screen(window, cx),
             ))
-            .child(
+            // The presenter view has a large one.
+            .children((!has_screen).then(|| {
                 div()
                     .min_w(px(48.))
                     .text_center()
                     .text_color(palette.muted)
-                    .child(clock(stage.began.elapsed().as_secs())),
-            )
+                    .child(clock(stage.began.elapsed().as_secs()))
+            }))
             .child(button(
                 "x",
                 "End Presentation (Esc)",
                 false,
                 |this, window, cx| this.run(Command::Present, window, cx),
-            ));
-        div()
-            .absolute()
-            .bottom(px(20.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(bar)
+            ))
     }
 
-    fn on_stage(&mut self, change: impl FnOnce(&mut Stage)) {
+    pub(super) fn on_stage(&mut self, change: impl FnOnce(&mut Stage)) {
         if let Some(stage) = &mut self.stage {
             change(stage);
         }
     }
 
     /// The note of the current topic, or of the topic of the slide.
-    fn stage_notes(&self, stage: &Stage, palette: Palette, cx: &Context<Self>) -> Option<Div> {
-        if !stage.shows_notes {
-            return None;
-        }
+    pub(super) fn note_content(
+        &self,
+        stage: &Stage,
+        width: f32,
+        size: f32,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let sheet = self.current();
         let current = stage.current().or(Some(sheet.root)).into_iter();
         let topics = current.chain(stage.slide().topic);
@@ -584,25 +692,26 @@ impl Editor {
             .filter_map(|id| sheet.get(id))
             .map(|topic| topic.content.note.as_str())
             .find(|note| !note.trim().is_empty());
-        let width = 640_f32.min(f32::from(stage.viewport.get().size.width) - 80.);
+        let Some(text) = text else {
+            let nothing = div().text_color(palette.muted);
+            return nothing
+                .child("There is no note for this topic")
+                .into_any_element();
+        };
         let is_dark = self.stage_theme().is_dark();
         let colors = note::Colors {
             text: Color::hex(if is_dark { 0xf0f1f5 } else { 0x1f222b }),
             link: Color::hex(if is_dark { 0x7a9dff } else { 0x3a63e0 }),
         };
-        let content: AnyElement = match text {
-            None => div()
-                .text_color(palette.muted)
-                .child("There is no note for this topic")
-                .into_any_element(),
-            Some(text) => {
-                let (items, height) = note::layout(text, width - 32., 17., colors);
-                note_picture(items, cx.entity())
-                    .w_full()
-                    .h(px(height))
-                    .into_any_element()
-            }
-        };
+        let (items, height) = note::layout(text, width, size, colors);
+        note_picture(items, cx.entity())
+            .w_full()
+            .h(px(height))
+            .into_any_element()
+    }
+
+    fn stage_notes(&self, stage: &Stage, palette: Palette, cx: &Context<Self>) -> Div {
+        let width = 640_f32.min(f32::from(stage.viewport.get().size.width) - 80.);
         let paper = div()
             .id("stage-notes")
             .w(px(width))
@@ -614,17 +723,8 @@ impl Editor {
             .border_1()
             .border_color(palette.border)
             .occlude()
-            .child(content);
-        Some(
-            div()
-                .absolute()
-                .bottom(px(76.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(paper),
-        )
+            .child(self.note_content(stage, width - 32., 17., palette, cx));
+        at_bottom(76.).child(paper)
     }
 
     fn stage_overview(&self, stage: &Stage, palette: Palette, cx: &Context<Self>) -> AnyElement {
@@ -780,16 +880,71 @@ impl Editor {
             })
             .child(section("When playing, go on after", palette).child(row().children(seconds)))
             .child(section("At the start", palette).child(row().children(full)));
-        div()
-            .absolute()
-            .bottom(px(76.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(panel)
-            .into_any_element()
+        at_bottom(76.).child(panel).into_any_element()
     }
+}
+
+/// In the middle, so far from the lower edge.
+fn at_bottom(distance: f32) -> Div {
+    div()
+        .absolute()
+        .bottom(px(distance))
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+}
+
+/// Draws the slide for the audience. Its window decides about the size, and only
+/// one of them may: two would change it in turns and never stop drawing.
+pub(super) fn stage_picture(
+    editor: Entity<Editor>,
+    is_own_window: bool,
+) -> gpui::Canvas<Entity<Editor>> {
+    canvas(
+        move |bounds, _, cx| {
+            editor.update(cx, |this, cx| {
+                let stage = this.stage.as_ref();
+                let stage = stage.filter(|stage| stage.screen.is_some() == is_own_window);
+                let viewport = stage.map(|stage| stage.viewport.clone());
+                if viewport.is_some_and(|viewport| viewport.replace(bounds) != bounds) {
+                    this.stage_resized(cx);
+                }
+            });
+            editor
+        },
+        |bounds, editor, window, cx| Editor::paint_stage(bounds, &editor, window, cx),
+    )
+}
+
+fn black_screen(cx: &Context<Editor>) -> Div {
+    let black = div().absolute().inset_0().bg(gpui::black()).occlude();
+    black.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+            this.on_stage(|stage| stage.is_black = false);
+            cx.notify();
+        }),
+    )
+}
+
+fn pen_colors(pen: usize, palette: Palette, cx: &Context<Editor>) -> Div {
+    let dots = COLORS.into_iter().enumerate().map(|(index, color)| {
+        let is_on = index == pen;
+        div()
+            .id(("pen-color", index))
+            .size(px(20.))
+            .rounded_full()
+            .border_2()
+            .border_color(if is_on { palette.text } else { palette.raised })
+            .bg(hsla(Color::hex(color)))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.on_stage(|stage| stage.pen = Some(index));
+                cx.notify();
+            }))
+    });
+    div().flex().gap(px(4.)).px(px(4.)).children(dots)
 }
 
 fn paint_background(look: Look, color: Color, bounds: Bounds<Pixels>, window: &mut Window) {

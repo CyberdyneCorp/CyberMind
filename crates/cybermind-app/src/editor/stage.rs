@@ -13,6 +13,8 @@ use web_time::Instant;
 
 use super::Editor;
 use super::camera::Camera;
+use super::ink::{Ink, Page};
+use super::presenter::{self, Screen};
 use crate::commands::Command;
 use crate::platform::toggle_full_screen;
 
@@ -80,6 +82,10 @@ pub struct Settings {
     /// Between two steps when it plays by itself.
     pub seconds: u32,
     pub full_screen: bool,
+    /// The slides have a window of their own.
+    pub presenter_view: bool,
+    /// Of the notes in the presenter view.
+    pub note_size: u32,
 }
 
 impl Default for Settings {
@@ -91,6 +97,8 @@ impl Default for Settings {
             arrangement: Arrangement::default(),
             seconds: 5,
             full_screen: true,
+            presenter_view: false,
+            note_size: 18,
         }
     }
 }
@@ -119,6 +127,7 @@ pub(super) struct Leaving {
     pub shot: Rc<Shot>,
     /// The topic that both slides show. It stays while the rest changes.
     pub shared: Option<TopicId>,
+    pub topic: Option<TopicId>,
     way: Way,
 }
 
@@ -147,9 +156,17 @@ pub struct Stage {
     pub(super) panel: Option<Panel>,
     /// Where the laser pointer was.
     pub(super) laser: Option<Vec<(gpui::Point<Pixels>, Instant)>>,
+    /// The colour of the pen, while it is used.
+    pub(super) pen: Option<usize>,
+    pub(super) ink: Ink,
     pub(super) pointer_moved: Instant,
+    pub(super) is_on_bar: bool,
+    /// The window of the audience.
+    pub(super) screen: Option<Screen>,
+    /// The next slide for the presenter view, by its index.
+    pub(super) next: Option<(usize, Rc<Shot>)>,
     /// The window goes back to its size at the end.
-    enlarged: bool,
+    pub(super) enlarged: bool,
     pub(super) viewport: Rc<Cell<Bounds<Pixels>>>,
     _clock: Task<()>,
 }
@@ -166,22 +183,22 @@ impl Stage {
         step.map(|step| slide.steps[step]).or(slide.topic)
     }
 
-    /// How bright a topic should be.
-    fn goal(&self, id: TopicId, settings: Settings) -> f32 {
-        let slide = self.slide();
+    /// How bright a topic should be at a step of a slide.
+    pub(super) fn goal(&self, at: (usize, usize), id: TopicId, settings: Settings) -> f32 {
+        let (slide, step) = (&self.slides[at.0], at.1);
         let is_diagram = slide.topic.is_none() && !slide.steps.is_empty();
         if slide.topic == Some(id) || slide.steps.is_empty() && slide.topic.is_none() {
             return 1.;
         }
         let place = slide.steps.iter().position(|step| *step == id);
         match place {
-            _ if is_diagram && self.step == 0 => 1.,
+            _ if is_diagram && step == 0 => 1.,
             // Groups of a diagram.
             None if is_diagram => PAST,
             None => ASIDE,
             Some(_) if settings.reveal == Reveal::All => 1.,
-            Some(place) if place + 1 == self.step => 1.,
-            Some(place) if place < self.step => PAST,
+            Some(place) if place + 1 == step => 1.,
+            Some(place) if place < step => PAST,
             Some(_) if is_diagram || settings.movement == Movement::Flight => DIMMED,
             Some(_) if settings.reveal == Reveal::Hidden => 0.,
             Some(_) => DIMMED,
@@ -209,12 +226,34 @@ impl Stage {
     }
 
     pub(super) fn shows_controls(&self) -> bool {
-        self.panel.is_some() || self.pointer_moved.elapsed().as_secs_f32() < REST
+        self.panel.is_some() || self.is_on_bar || self.pointer_moved.elapsed().as_secs_f32() < REST
+    }
+
+    /// Where going on leads to.
+    pub(super) fn upcoming(&self, settings: Settings) -> Option<(usize, usize)> {
+        if self.step < self.last_step(settings) {
+            Some((self.index, self.step + 1))
+        } else {
+            let next = self.index + 1;
+            (next < self.slides.len()).then_some((next, 0))
+        }
+    }
+
+    /// What lines are drawn on. All slides of a flight are the same map.
+    pub(super) fn page(&self, topic: Option<TopicId>, shot: &Shot, settings: Settings) -> Page {
+        Page {
+            topic: topic.filter(|_| settings.movement == Movement::Slides),
+            area: shot.layout.bounds(),
+        }
+    }
+
+    pub(super) fn current_page(&self, settings: Settings) -> Page {
+        self.page(self.slide().topic, &self.shot, settings)
     }
 
     /// Whether going on is possible.
     pub(super) fn is_at_end(&self, settings: Settings) -> bool {
-        self.index + 1 == self.slides.len() && self.step >= self.last_step(settings)
+        self.upcoming(settings).is_none()
     }
 
     fn last_step(&self, settings: Settings) -> usize {
@@ -229,7 +268,7 @@ impl Stage {
 
     /// Goes on by one frame. Returns whether anything still moves.
     fn advance(&mut self, now: Instant, settings: Settings) -> bool {
-        let elapsed = (now - self.drawn_at).as_secs_f32().clamp(0.004, 0.05);
+        let elapsed = (now - self.drawn_at).as_secs_f32().min(0.05);
         self.drawn_at = now;
         let t = self.travelled(now);
         if let Some(way) = self.way {
@@ -242,7 +281,7 @@ impl Stage {
         let mut is_moving = self.way.is_some() || self.leaving.is_some();
         let share = 1. - (-SPEED * elapsed).exp();
         for id in self.shot.layout.order.clone() {
-            let goal = self.goal(id, settings);
+            let goal = self.goal((self.index, self.step), id, settings);
             let light = self.light.entry(id).or_insert(goal);
             if (*light - goal).abs() < 0.005 {
                 *light = goal;
@@ -455,7 +494,8 @@ impl Editor {
         )));
         let shot = Rc::new(self.shoot_for(&slides[index], viewport.get()));
         let now = Instant::now();
-        let enlarged = self.stage_settings.full_screen && !window.is_fullscreen();
+        let has_presenter = self.stage_settings.presenter_view && presenter::IS_POSSIBLE;
+        let enlarged = self.stage_settings.full_screen && !has_presenter && !window.is_fullscreen();
         if enlarged {
             toggle_full_screen(window);
         }
@@ -478,7 +518,12 @@ impl Editor {
             shows_notes: false,
             panel: None,
             laser: None,
+            pen: None,
+            ink: Ink::default(),
             pointer_moved: now,
+            is_on_bar: false,
+            screen: None,
+            next: None,
             enlarged,
             viewport,
             _clock: Self::stage_clock(cx),
@@ -491,6 +536,9 @@ impl Editor {
         stage.glow = stage.glow_goal().unwrap_or_default();
         stage.travel(view);
         self.stage = Some(stage);
+        if has_presenter {
+            self.open_audience(window, cx);
+        }
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -524,12 +572,15 @@ impl Editor {
         cx.notify();
     }
 
-    fn end_stage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn end_stage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(stage) = self.stage.take() else {
             return;
         };
         if stage.enlarged && window.is_fullscreen() {
             toggle_full_screen(window);
+        }
+        if let Some(screen) = stage.screen.as_ref() {
+            screen.close(cx);
         }
         window.focus(&self.focus_handle, cx);
         // A topic in a closed branch cannot be shown without a change.
@@ -559,6 +610,7 @@ impl Editor {
         stage.step = stage.step.min(stage.last_step(settings));
         stage.shot = shot;
         stage.leaving = None;
+        stage.next = None;
         let view = stage.view(settings);
         stage.travel(view);
     }
@@ -589,11 +641,9 @@ impl Editor {
 
     pub(super) fn stage_next(&mut self, cx: &mut Context<Self>) {
         let settings = self.stage_settings;
-        let Some(stage) = &self.stage else { return };
-        if stage.step < stage.last_step(settings) {
-            self.show_step(stage.index, stage.step + 1, cx);
-        } else if stage.index + 1 < stage.slides.len() {
-            self.show_step(stage.index + 1, 0, cx);
+        let stage = self.stage.as_ref();
+        if let Some((index, step)) = stage.and_then(|stage| stage.upcoming(settings)) {
+            self.show_step(index, step, cx);
         }
     }
 
@@ -663,6 +713,11 @@ impl Editor {
                 stage.panel = None;
             }
             Command::Cancel if stage.panel.is_some() => stage.panel = None,
+            Command::Cancel if stage.pen.is_some() => stage.pen = None,
+            Command::Undo => {
+                let page = stage.current_page(settings);
+                stage.ink.undo(page);
+            }
             Command::Cancel if stage.is_black => stage.is_black = false,
             Command::Cancel | Command::Present | Command::PresentHere => {
                 return self.end_stage(window, cx);
@@ -709,15 +764,26 @@ impl Editor {
             "end" => self.show_step(usize::MAX, 0, cx),
             "b" | "." => stage.is_black = !stage.is_black,
             "l" => stage.toggle_laser(window.mouse_position()),
+            "d" => stage.toggle_pen(),
+            "e" => self.erase_ink(),
+            "v" => self.toggle_presenter_view(window, cx),
             "n" => stage.shows_notes = !stage.shows_notes,
             "o" => stage.toggle_panel(Panel::Overview),
             "," => stage.toggle_panel(Panel::Settings),
             "p" => stage.toggle_playing(),
-            "f" => toggle_full_screen(window),
+            "f" => self.toggle_stage_full_screen(window, cx),
             _ => return,
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    pub(super) fn erase_ink(&mut self) {
+        let settings = self.stage_settings;
+        if let Some(stage) = &mut self.stage {
+            let page = stage.current_page(settings);
+            stage.ink.erase(page);
+        }
     }
 
     pub(super) fn stage_clicked(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
@@ -761,6 +827,7 @@ impl Stage {
         self.leaving = Some(Leaving {
             shot: old,
             shared: shared.map(|(id, ..)| id),
+            topic: before.1,
             way: Way {
                 from: self.camera,
                 to: goes_to,
@@ -794,11 +861,42 @@ impl Stage {
         self.moved = true;
     }
 
+    /// Takes the position of the pointer in the main window.
     pub(super) fn toggle_laser(&mut self, at: gpui::Point<Pixels>) {
+        let at = self.on_slide(at);
+        self.pen = None;
         self.laser = match self.laser {
             Some(_) => None,
             None => Some(vec![(at, Instant::now())]),
         };
+    }
+
+    pub(super) fn toggle_pen(&mut self) {
+        self.laser = None;
+        self.ink.end();
+        self.pen = match self.pen {
+            Some(_) => None,
+            None => Some(0),
+        };
+    }
+
+    /// Begins a line. Returns whether there is a pen.
+    pub(super) fn press_pen(&mut self, at: gpui::Point<Pixels>, settings: Settings) -> bool {
+        let Some(color) = self.pen.filter(|_| self.panel.is_none()) else {
+            return false;
+        };
+        let page = self.current_page(settings);
+        let at = self.camera.to_map(at, self.viewport.get());
+        self.ink.begin(page, color, 4. / self.camera.zoom, at);
+        true
+    }
+
+    /// From the main window to the window of the audience, if there is one.
+    pub(super) fn on_slide(&self, at: gpui::Point<Pixels>) -> gpui::Point<Pixels> {
+        match &self.screen {
+            Some(screen) => presenter::carry(at, screen.picture.get(), self.viewport.get()),
+            None => at,
+        }
     }
 
     pub(super) fn toggle_playing(&mut self) {
@@ -817,10 +915,11 @@ impl Stage {
         let was_hidden = !self.shows_controls();
         let now = Instant::now();
         self.pointer_moved = now;
+        let draws = self.ink.extend(self.camera.to_map(at, self.viewport.get()));
         if let Some(trail) = &mut self.laser {
             trail.push((at, now));
         }
-        was_hidden || self.laser.is_some()
+        was_hidden || draws || self.laser.is_some()
     }
 
     /// Called for every frame. Returns whether there should be another one.
