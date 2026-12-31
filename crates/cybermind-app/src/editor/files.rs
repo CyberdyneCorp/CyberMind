@@ -51,10 +51,19 @@ fn written(document: Document, mut session: Session) -> Result<String> {
     Ok(serde_json::to_string(&session)?)
 }
 
+/// A tour of the app, for people who only have a look at it in the browser.
+const WELCOME: &str = include_str!("welcome.md");
+/// A small map to start from, for people who installed the app.
+const GREAT_IDEA: &str = include_str!("great_idea.md");
+
 /// The map shown on the very first start.
-pub fn welcome() -> Document {
-    const OUTLINE: &str = include_str!("welcome.md");
-    import::open("Welcome.md", OUTLINE.as_bytes()).expect("the welcome map is valid")
+pub fn first_map() -> Document {
+    let is_web = cfg!(target_family = "wasm");
+    read_outline(if is_web { WELCOME } else { GREAT_IDEA })
+}
+
+fn read_outline(outline: &str) -> Document {
+    import::open("Map 1.md", outline.as_bytes()).expect("the first map is valid")
 }
 
 impl Editor {
@@ -319,5 +328,31 @@ impl Editor {
             }
             Err(error) => self.show_message(format!("Export failed: {error:#}"), cx),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn titles(document: &Document) -> Vec<&str> {
+        let sheet = &document.sheets[0];
+        let topics = &sheet.topic(sheet.root).children;
+        let ids = std::iter::once(&sheet.root).chain(topics);
+        ids.map(|id| sheet.content(*id).title.as_str()).collect()
+    }
+
+    #[test]
+    fn the_desktop_app_starts_with_a_simple_map() {
+        let expected = ["Great Idea", "Idea 1", "Idea 2", "Idea 3", "Idea 4"];
+        assert_eq!(titles(&first_map()), expected);
+    }
+
+    #[test]
+    fn the_browser_starts_with_a_tour() {
+        assert_eq!(
+            titles(&read_outline(WELCOME))[..2],
+            ["CyberMind", "Start here"]
+        );
     }
 }

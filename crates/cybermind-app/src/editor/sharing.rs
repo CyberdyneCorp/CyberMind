@@ -413,7 +413,7 @@ impl Editor {
             return false;
         }
         let aside = self.sharing.aside.take().unwrap_or_else(|| Aside {
-            history: History::new(files::welcome()),
+            history: History::new(files::first_map()),
             file_name: String::new(),
             path: None,
             unsaved: false,

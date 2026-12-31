@@ -264,7 +264,7 @@ impl Editor {
         let document = session
             .as_ref()
             .and_then(|s| Document::from_json(&s.document).ok())
-            .unwrap_or_else(files::welcome);
+            .unwrap_or_else(files::first_map);
         let session = session.unwrap_or_default();
         Self::with_document(document, session, window, cx)
     }
