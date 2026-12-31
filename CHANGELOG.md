@@ -2,7 +2,9 @@
 
 What is new for people who use CyberMind, by version.
 
-## Not yet published
+## 0.1.0-beta.2 (31 December 2026)
+
+A test version. It is not signed, and does not look for updates. Install it over the version before; your maps stay.
 
 - Presenting is new. The slides are made from the map and light up one subtopic after the other, and the view zooms into
   the next topic or flies over the map. There are four looks, an overview of all slides, a laser pointer, notes, a black

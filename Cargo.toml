@@ -5,7 +5,7 @@ members = ["crates/cybermind-core", "crates/cybermind-agent", "crates/cybermind-
 default-members = ["crates/cybermind-core", "crates/cybermind-agent", "crates/cybermind-live", "crates/cybermind-mcp", "crates/cybermind-sync", "crates/cybermind-update", "crates/cybermind-app"]
 
 [workspace.package]
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 edition = "2024"
 license = "MIT"
 rust-version = "1.100"
