@@ -1,7 +1,7 @@
 # Your first map
 
-[Open the app](../app/). The first time, it shows a welcome map. It is a map like any other, so you can click
-around in it and change it.
+[Open the app](../app/). The first time, it shows a welcome map in the browser, and a small map called
+"Great Idea" in the desktop app. They are maps like any other, so you can click around in them and change them.
 
 ## Make a map
 

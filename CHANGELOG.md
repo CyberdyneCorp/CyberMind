@@ -4,6 +4,7 @@ What is new for people who use CyberMind, by version.
 
 ## Not yet published
 
+- The desktop app starts with a small map, "Great Idea", instead of the welcome tour.
 - The app shows the logo of the website in its toolbar, in the browser tab, and in the taskbar of Windows and Linux.
 
 ## 0.1.0-beta.1 (30 December 2026)
